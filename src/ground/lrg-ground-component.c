@@ -290,6 +290,7 @@ struct _LrgGroundComponent
 	guint                strips;   /* and how many are left */
 	gboolean             refused;
 	GBytes              *saved;
+	GBytes              *saved_soles;
 	gchar               *save_id;
 };
 
@@ -903,6 +904,23 @@ put_saved (LrgGroundComponent *self)
 		g_warning ("ground3d: what was saved does not fit: %s", error->message);
 }
 
+/* Prints are only seen: they go into saved games and not into the state of a match. */
+static void
+put_saved_soles (LrgGroundComponent *self)
+{
+	g_autoptr(GBytes) bytes = g_steal_pointer (&self->saved_soles);
+	g_autoptr(GError) error = NULL;
+
+	if (!(self->sole_cell > 0.0f))
+		return;
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
+	self->soles = _lrg_ground_soles_new (self->ground, floor (self->sole_cell * 1e6 + 0.5) * 1e-6);
+	if (_lrg_ground_soles_unpack (self->soles, bytes, &error))
+		return;
+	g_warning ("ground3d: the footprints that were saved do not fit: %s", error->message);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
+}
+
 /* What the weather is now, and how many seconds of it a second is.  Nothing of it is kept:
  * so there is nothing to save. */
 static gdouble
@@ -989,6 +1007,8 @@ client_pre_step (GObject          *client,
 		return;
 	if (self->saved != NULL)
 		put_saved (self);
+	if (self->saved_soles != NULL)
+		put_saved_soles (self);
 	if (self->solid && self->bodies->len == 0)
 		build_bodies (self, physics);
 	else if (!self->solid && self->bodies->len > 0)
@@ -1160,6 +1180,18 @@ lrg_ground_component_save (LrgSaveable     *saveable,
 	data = g_bytes_get_data (bytes, &size);
 	text = g_base64_encode (data, size);
 	lrg_save_context_write_string (context, "ground", text);
+	{
+		g_autoptr(GBytes) soles = self->saved_soles != NULL ? g_bytes_ref (self->saved_soles) : self->soles != NULL ? _lrg_ground_soles_pack (self->soles) : NULL;
+
+		if (soles != NULL)
+		{
+			g_autofree gchar *prints = NULL;
+
+			data = g_bytes_get_data (soles, &size);
+			prints = g_base64_encode (data, size);
+			lrg_save_context_write_string (context, "soles", prints);
+		}
+	}
 	return TRUE;
 }
 
@@ -1180,6 +1212,14 @@ lrg_ground_component_load (LrgSaveable     *saveable,
 	data = g_base64_decode (text, &size);
 	g_clear_pointer (&self->saved, g_bytes_unref);
 	self->saved = g_bytes_new_take (data, size);
+	g_clear_pointer (&self->saved_soles, g_bytes_unref);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
+	text = lrg_save_context_read_string (context, "soles", NULL);
+	if (text != NULL)
+	{
+		data = g_base64_decode (text, &size);
+		self->saved_soles = g_bytes_new_take (data, size);
+	}
 	return TRUE;
 }
 
@@ -1462,6 +1502,7 @@ lrg_ground_component_finalize (GObject *object)
 	g_ptr_array_unref (self->shapes);
 	g_array_unref (self->known);
 	g_clear_pointer (&self->saved, g_bytes_unref);
+	g_clear_pointer (&self->saved_soles, g_bytes_unref);
 	g_free (self->terrain_name);
 	g_free (self->shaped);
 	g_clear_object (&self->given);

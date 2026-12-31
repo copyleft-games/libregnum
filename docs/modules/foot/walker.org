@@ -83,7 +83,7 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 - The ground of the wheels is not changed by feet. Where a wheel or a tool changes it, the prints there are gone; in a rut that has borne more than a foot weighs there are none.
 - What is pushed out stands up round the print, as far as the foot is deep, and settles at once: dry sand runs back, mud and snow keep the shape. Nothing is lost.
 - A print costs 1 to 5 ms when it is made and nothing after, and some 0.7 MB. Prints stay until the level ends.
-- They are not saved yet, and weather does not change them.
+- Weather does not change them.
 
 ** Dirty and wet soles
 :PROPERTIES:
@@ -103,6 +103,18 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 :CUSTOM_ID: walker-switch
 :END:
 =footsteps= switches the [[file:footsteps.org][sound]] of steps, =effort= people who get tired (off until it is asked for), and =footing= the feet, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
+
+** Saving
+:PROPERTIES:
+:CUSTOM_ID: walker-saving
+:END:
+| What | Saved game (=LrgSaveable=) | Match, replay, rollback (=LrgSimStateful=) |
+|------+----------------------------+--------------------------------------------|
+| feet, soles, breath | yes | yes: register the =walker3d= with your =LrgSimulation= |
+| marks on floors | yes | no: nothing feels them |
+| footprints in =ground3d= | yes, packed, with the ground | no: the same |
+
+A walker that was saved and goes on in another level is the same to the bit as one that never stopped.
 
 ** Limits
 :PROPERTIES:

@@ -45,4 +45,11 @@ G_GNUC_INTERNAL void             _lrg_ground_soles_follow (LrgGroundSoles *self,
                                                            gdouble         x1,
                                                            gdouble         z1);
 
+/* All prints, packed; NULL when there are none */
+G_GNUC_INTERNAL GBytes         * _lrg_ground_soles_pack   (LrgGroundSoles *self);
+/* Puts them back on the same coarse ground.  All or nothing. */
+G_GNUC_INTERNAL gboolean         _lrg_ground_soles_unpack (LrgGroundSoles *self,
+                                                           GBytes         *bytes,
+                                                           GError        **error);
+
 G_END_DECLS

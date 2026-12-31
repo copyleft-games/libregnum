@@ -29,6 +29,10 @@
 #include "../life/lrg-life-land-private.h"
 #include "../person/lrg-person-component-private.h"
 #include "../physics/lrg-dynamics.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-bridge.h"
 #include "../substance/lrg-substance-library.h"
@@ -88,6 +92,8 @@ struct _LrgWalkerComponent
 	LrgEffort          *effort;
 	LrgSoleMarks       *marks;
 	guint               max_marks;
+	GBytes             *saved;
+	gchar              *save_id;
 	gdouble             dirt[3];        /* the colour of what the soles were in last */
 	gdouble             slope;          /* of the ground the way that they go */
 	gdouble             terrain;
@@ -95,7 +101,12 @@ struct _LrgWalkerComponent
 	guint               n_steps;
 };
 
-G_DEFINE_FINAL_TYPE (LrgWalkerComponent, lrg_walker_component, LRG_TYPE_COMPONENT)
+static void lrg_walker_component_stateful_init (LrgSimStatefulInterface *iface);
+static void lrg_walker_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgWalkerComponent, lrg_walker_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SIM_STATEFUL, lrg_walker_component_stateful_init)
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_walker_component_saveable_init))
 
 enum
 {
@@ -820,6 +831,37 @@ get_tired (LrgWalkerComponent *self,
 }
 
 static void
+ensure_stride (LrgWalkerComponent *self,
+               LrgEntity3D        *entity)
+{
+	if (self->stride == NULL)
+	{
+		self->stride = lrg_stride_new (measure_leg (self, entity), (gdouble) self->mass);
+		lrg_stride_set_ground (self->stride, find_ground, self, NULL);
+		lrg_stride_set_care (self->stride, (gdouble) self->care);
+		self->stale = TRUE;
+	}
+	if (self->stale)
+	{
+		g_autoptr(LrgFootwear) shoe = find_footwear (self->footwear);
+
+		self->stale = FALSE;
+		lrg_stride_set_footwear (self->stride, shoe);
+	}
+}
+
+static void
+put_saved (LrgWalkerComponent *self)
+{
+	g_autoptr(GBytes)         bytes = g_steal_pointer (&self->saved);
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+	g_autoptr(GError)         error = NULL;
+
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), buffer, &error))
+		g_warning ("walker3d: what was saved does not fit: %s", error->message);
+}
+
+static void
 lrg_walker_component_fixed_update (LrgComponent *component,
                                    gfloat        step)
 {
@@ -845,20 +887,9 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 	if (!self->on)
 		return;
 	read_entity (entity, at, &turn);
-	if (self->stride == NULL)
-	{
-		self->stride = lrg_stride_new (measure_leg (self, entity), (gdouble) self->mass);
-		lrg_stride_set_ground (self->stride, find_ground, self, NULL);
-		lrg_stride_set_care (self->stride, (gdouble) self->care);
-		self->stale = TRUE;
-	}
-	if (self->stale)
-	{
-		g_autoptr(LrgFootwear) shoe = find_footwear (self->footwear);
-
-		self->stale = FALSE;
-		lrg_stride_set_footwear (self->stride, shoe);
-	}
+	ensure_stride (self, entity);
+	if (self->saved != NULL)
+		put_saved (self);
 	self->gives = NULL;
 	lrg_stride_step (self->stride, at[0], at[1], at[2], turn, (gdouble) step);
 	leave_prints (self);
@@ -970,6 +1001,234 @@ lrg_walker_component_get_up (LrgWalkerComponent *self)
 		return;
 	read_entity (entity, at, &turn);
 	lrg_stride_place (self->stride, at[0], at[1], at[2], turn);
+}
+
+/* ==========================================================================
+ * Saving
+ * ========================================================================== */
+
+#define STATE_VERSION (1u)
+
+static const gchar *
+lrg_walker_component_get_state_id (LrgSimStateful *stateful)
+{
+	(void) stateful;
+	return "walker3d";
+}
+
+static void
+lrg_walker_component_save_state (LrgSimStateful *stateful,
+                                 LrgStateBuffer *buffer)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (stateful);
+	guint               i;
+
+	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
+	lrg_state_buffer_write_uint8 (buffer, (self->stride != NULL ? 1u : 0u) | (self->effort != NULL ? 2u : 0u) | (self->fallen ? 4u : 0u) | (self->down[0] ? 8u : 0u) | (self->down[1] ? 16u : 0u));
+	lrg_state_buffer_write_uint32 (buffer, self->slips);
+	lrg_state_buffer_write_uint32 (buffer, self->n_steps);
+	/* what is worked out from the last step: how heavy the ground is */
+	lrg_state_buffer_write_uint32 (buffer, (guint32) self->last.ground);
+	lrg_state_buffer_write_double (buffer, self->slope);
+	lrg_state_buffer_write_double (buffer, self->terrain);
+	for (i = 0; i < 2u; i++)
+	{
+		lrg_state_buffer_write_uint32 (buffer, self->pressed[i]);
+		lrg_state_buffer_write_double (buffer, self->smeared[i]);
+	}
+	for (i = 0; i < 3u; i++)
+		lrg_state_buffer_write_double (buffer, self->dirt[i]);
+	if (self->stride != NULL)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->stride), buffer);
+	if (self->effort != NULL)
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->effort), buffer);
+}
+
+/* Reads it; what it changed before something was wrong is changed. */
+static gboolean
+read_state (LrgWalkerComponent  *self,
+            LrgStateBuffer      *buffer,
+            GError             **error)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const guint32 version = lrg_state_buffer_read_uint32 (buffer);
+	const guint8  flags = lrg_state_buffer_read_uint8 (buffer);
+	const guint32 slips = lrg_state_buffer_read_uint32 (buffer);
+	const guint32 n_steps = lrg_state_buffer_read_uint32 (buffer);
+	const guint32 ground = lrg_state_buffer_read_uint32 (buffer);
+	gdouble       numbers[7];
+	guint32       pressed[2];
+	gboolean      good = TRUE;
+	guint         i;
+
+	numbers[0] = lrg_state_buffer_read_double (buffer);
+	numbers[1] = lrg_state_buffer_read_double (buffer);
+	for (i = 0; i < 2u; i++)
+	{
+		pressed[i] = lrg_state_buffer_read_uint32 (buffer);
+		numbers[2u + i] = lrg_state_buffer_read_double (buffer);
+	}
+	for (i = 0; i < 3u; i++)
+		numbers[4u + i] = lrg_state_buffer_read_double (buffer);
+	if (!lrg_state_buffer_check (buffer, error))
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (numbers); i++)
+		good = good && isfinite (numbers[i]);
+	if (!good || version != STATE_VERSION || (flags & 0xe0u) != 0 || ground > (guint32) LRG_FOOTSTEP_GROUND_ICE || ((flags & 1u) != 0 && entity == NULL))
+	{
+		g_set_error (error, LRG_FOOTWEAR_ERROR, LRG_FOOTWEAR_ERROR_FILE, "this is no state of a walker");
+		return FALSE;
+	}
+	if ((flags & 1u) != 0)
+	{
+		ensure_stride (self, entity);
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->stride), buffer, error))
+			return FALSE;
+	}
+	else
+		g_clear_object (&self->stride);
+	if ((flags & 2u) != 0)
+	{
+		if (self->effort == NULL)
+			self->effort = lrg_effort_new ((gdouble) self->mass, (gdouble) self->fitness);
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->effort), buffer, error))
+			return FALSE;
+	}
+	else
+		g_clear_object (&self->effort);
+	self->fallen = (flags & 4u) != 0;
+	self->down[0] = (flags & 8u) != 0;
+	self->down[1] = (flags & 16u) != 0;
+	self->slips = slips;
+	self->n_steps = n_steps;
+	self->last.ground = (LrgFootstepGround) ground;
+	self->slope = numbers[0];
+	self->terrain = numbers[1];
+	for (i = 0; i < 2u; i++)
+	{
+		self->pressed[i] = pressed[i];
+		self->smeared[i] = numbers[2u + i];
+	}
+	for (i = 0; i < 3u; i++)
+		self->dirt[i] = numbers[4u + i];
+	return TRUE;
+}
+
+static gboolean
+lrg_walker_component_load_state (LrgSimStateful  *stateful,
+                                 LrgStateBuffer  *buffer,
+                                 GError         **error)
+{
+	LrgWalkerComponent       *self = LRG_WALKER_COMPONENT (stateful);
+	g_autoptr(LrgStateBuffer) before = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) back = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+
+	lrg_walker_component_save_state (stateful, before);
+	if (read_state (self, buffer, error))
+		return TRUE;
+	/* as if nothing had been */
+	bytes = lrg_state_buffer_to_bytes (before);
+	back = lrg_state_buffer_new_from_bytes (bytes);
+	(void) read_state (self, back, NULL);
+	return FALSE;
+}
+
+static void
+lrg_walker_component_stateful_init (LrgSimStatefulInterface *iface)
+{
+	iface->get_state_id = lrg_walker_component_get_state_id;
+	iface->save_state = lrg_walker_component_save_state;
+	iface->load_state = lrg_walker_component_load_state;
+}
+
+static const gchar *
+lrg_walker_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (saveable);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "walker";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("walker-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_walker_component_save (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (saveable);
+	g_autoptr(GBytes)   bytes = NULL;
+	g_autofree gchar   *text = NULL;
+	gconstpointer       data;
+	gsize               size;
+
+	(void) error;
+	if (self->saved != NULL)
+		bytes = g_bytes_ref (self->saved);
+	else
+	{
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+		lrg_walker_component_save_state (LRG_SIM_STATEFUL (self), buffer);
+		bytes = lrg_state_buffer_to_bytes (buffer);
+	}
+	data = g_bytes_get_data (bytes, &size);
+	text = g_base64_encode (data, size);
+	lrg_save_context_write_string (context, "walker", text);
+	/* marks are only seen: a match does without */
+	if (lrg_walker_component_get_n_marks (self) > 0)
+	{
+		g_autoptr(GBytes) marks = _lrg_sole_marks_pack (self->marks);
+		g_autofree gchar *all = NULL;
+
+		data = g_bytes_get_data (marks, &size);
+		all = g_base64_encode (data, size);
+		lrg_save_context_write_string (context, "marks", all);
+	}
+	return TRUE;
+}
+
+static gboolean
+lrg_walker_component_load (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (saveable);
+	const gchar        *text = lrg_save_context_read_string (context, "walker", NULL);
+	guchar             *data;
+	gsize               size;
+
+	(void) error;
+	if (text == NULL)
+		return TRUE;
+	data = g_base64_decode (text, &size);
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	self->saved = g_bytes_new_take (data, size);
+	g_clear_pointer (&self->marks, _lrg_sole_marks_free);
+	text = lrg_save_context_read_string (context, "marks", NULL);
+	if (text != NULL)
+	{
+		g_autoptr(GBytes) marks = NULL;
+
+		data = g_base64_decode (text, &size);
+		marks = g_bytes_new_take (data, size);
+		self->marks = _lrg_sole_marks_new (self->max_marks);
+		if (!_lrg_sole_marks_unpack (self->marks, marks))
+			g_warning ("walker3d: the marks that were saved are damaged");
+	}
+	return TRUE;
+}
+
+static void
+lrg_walker_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_walker_component_get_save_id;
+	iface->save = lrg_walker_component_save;
+	iface->load = lrg_walker_component_load;
 }
 
 /* ==========================================================================
@@ -1094,6 +1353,8 @@ lrg_walker_component_finalize (GObject *object)
 	LrgWalkerComponent *self = LRG_WALKER_COMPONENT (object);
 
 	g_free (self->footwear);
+	g_free (self->save_id);
+	g_clear_pointer (&self->saved, g_bytes_unref);
 	g_hash_table_unref (self->grips);
 	G_OBJECT_CLASS (lrg_walker_component_parent_class)->finalize (object);
 }

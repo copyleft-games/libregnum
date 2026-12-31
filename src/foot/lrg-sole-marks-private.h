@@ -31,6 +31,10 @@ G_GNUC_INTERNAL guint          _lrg_sole_marks_get_n (LrgSoleMarks       *self);
 /* From the oldest on */
 G_GNUC_INTERNAL const LrgSoleMark * _lrg_sole_marks_get (LrgSoleMarks    *self,
                                                          guint            index);
+G_GNUC_INTERNAL GBytes       * _lrg_sole_marks_pack  (LrgSoleMarks       *self);
+/* Adds them.  FALSE, and none, when they are damaged */
+G_GNUC_INTERNAL gboolean       _lrg_sole_marks_unpack (LrgSoleMarks      *self,
+                                                       GBytes            *bytes);
 /* Before each picture; does nothing without a window */
 G_GNUC_INTERNAL void           _lrg_sole_marks_show  (LrgSoleMarks       *self,
                                                       LrgWorld3D         *world,

@@ -542,6 +542,143 @@ test_marks (void)
 	close_course (&course);
 }
 
+static const gchar save_nodes[] =
+	"  - name: Field\n"
+	"    guid: 51000000-0000-4000-8000-000000000001\n"
+	"    transform: {location: [-3, 0, 0]}\n"
+	"    components:\n"
+	"      - {type: ground3d, props: {size-x: 6, size-z: 4, soil: mud, depth: 0.5}}\n"
+	"  - name: Floor\n"
+	"    transform: {location: [10, -1, 0]}\n"
+	"    physics: {body: static, shapes: [{kind: box, half_extents: [9.94, 1, 4]}]}\n";
+
+static void
+walk_on (Course *course,
+         guint   from,
+         guint   to)
+{
+	guint t;
+
+	for (t = from; t < to; t++)
+		move_to (course, -3.6f + 1.2f * t * DT, 0.0f);
+}
+
+static GBytes *
+state_of (gpointer stateful)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (stateful), buffer);
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+/* Saved, loaded into another level and gone on with is the same as never having stopped, by
+ * both ways to save; prints and marks come back with a saved game. */
+static void
+test_save (void)
+{
+	const guint half = 230, whole = 420;
+	Course      one, two;
+	guint       way, i;
+
+	for (way = 0; way < 2; way++)
+	{
+		LrgGroundComponent *field[2];
+
+		open_course (&one, FALSE, "mass: 100, load: 20, footwear: tennis", save_nodes);
+		open_course (&two, FALSE, "mass: 100, load: 20, footwear: tennis", save_nodes);
+		lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (one.who)), LRG_FOOT_SYSTEM_EFFORT, LRG_SUBSTANCE_SWITCH_ON);
+		lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (two.who)), LRG_FOOT_SYSTEM_EFFORT, LRG_SUBSTANCE_SWITCH_ON);
+		field[0] = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (one.world, "Field"), LRG_TYPE_GROUND_COMPONENT));
+		field[1] = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (two.world, "Field"), LRG_TYPE_GROUND_COMPONENT));
+		walk_on (&one, 0, half);
+		if (way == 0)
+		{
+			g_autoptr(GBytes)         bytes = state_of (one.walker);
+			g_autoptr(LrgStateBuffer) from = lrg_state_buffer_new_from_bytes (bytes);
+			g_autoptr(GError)         error = NULL;
+
+			g_assert_cmpstr (lrg_sim_stateful_get_state_id (LRG_SIM_STATEFUL (one.walker)), ==, "walker3d");
+			/* the first step makes its feet, and all of that is written over */
+			walk_on (&two, half - 1, half);
+			g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (two.walker), from, &error));
+			g_assert_no_error (error);
+		}
+		else
+		{
+			LrgSaveable *from[2] = { LRG_SAVEABLE (one.walker), LRG_SAVEABLE (field[0]) }, *to[2] = { LRG_SAVEABLE (two.walker), LRG_SAVEABLE (field[1]) };
+
+			for (i = 0; i < 2; i++)
+			{
+				g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save (), in = NULL;
+				g_autoptr(GError)         error = NULL;
+				g_autofree gchar         *text = NULL;
+
+				lrg_save_context_begin_section (out, "x");
+				g_assert_true (lrg_saveable_save (from[i], out, &error));
+				g_assert_no_error (error);
+				lrg_save_context_end_section (out);
+				text = lrg_save_context_to_string (out, &error);
+				g_assert_no_error (error);
+				in = lrg_save_context_new_for_load (text, &error);
+				g_assert_no_error (error);
+				g_assert_true (lrg_save_context_enter_section (in, "x"));
+				g_assert_true (lrg_saveable_load (to[i], in, &error));
+				g_assert_no_error (error);
+			}
+		}
+		walk_on (&one, half, whole);
+		walk_on (&two, half, whole);
+		{
+			g_autoptr(GBytes) a = state_of (one.walker), b = state_of (two.walker);
+
+			g_assert_cmpmem (g_bytes_get_data (a, NULL), g_bytes_get_size (a), g_bytes_get_data (b, NULL), g_bytes_get_size (b));
+		}
+		if (way == 1)
+		{
+			LrgGround  *prints[2] = { lrg_ground_component_get_soles (field[0]), lrg_ground_component_get_soles (field[1]) };
+			LrgSoleMark a, b;
+
+			g_assert_nonnull (prints[0]);
+			g_assert_nonnull (prints[1]);
+			g_assert_cmpuint (lrg_ground_get_n_tiles (prints[0]), >, 20);
+			{
+				g_autoptr(GBytes) x = state_of (prints[0]), y = state_of (prints[1]);
+
+				g_assert_cmpmem (g_bytes_get_data (x, NULL), g_bytes_get_size (x), g_bytes_get_data (y, NULL), g_bytes_get_size (y));
+			}
+			g_assert_cmpuint (lrg_walker_component_get_n_marks (one.walker), >, 4);
+			g_assert_cmpuint (lrg_walker_component_get_n_marks (one.walker), ==, lrg_walker_component_get_n_marks (two.walker));
+			for (i = 0; lrg_walker_component_get_mark (one.walker, i, &a); i++)
+			{
+				g_assert_true (lrg_walker_component_get_mark (two.walker, i, &b));
+				g_assert_cmpmem (a.at, sizeof a.at, b.at, sizeof b.at);
+				g_assert_cmpfloat (a.mud, ==, b.mud);
+				g_assert_cmpfloat (a.water, ==, b.water);
+			}
+		}
+		else
+		{
+			/* cut off anywhere it changes nothing */
+			g_autoptr(GBytes) whole_state = state_of (one.walker), after = NULL;
+
+			for (i = 0; i < g_bytes_get_size (whole_state); i += 5)
+			{
+				g_autoptr(GBytes)         part = g_bytes_new_from_bytes (whole_state, 0, i);
+				g_autoptr(LrgStateBuffer) from = lrg_state_buffer_new_from_bytes (part);
+				g_autoptr(GError)         error = NULL;
+
+				g_assert_false (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (one.walker), from, &error));
+				g_assert_nonnull (error);
+			}
+			after = state_of (one.walker);
+			g_assert_true (g_bytes_equal (whole_state, after));
+		}
+		close_course (&one);
+		close_course (&two);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -558,5 +695,6 @@ main (int   argc,
 	g_test_add_func ("/walker/steps-sound", test_steps_sound);
 	g_test_add_func ("/walker/effort", test_effort);
 	g_test_add_func ("/walker/marks", test_marks);
+	g_test_add_func ("/walker/save", test_save);
 	return g_test_run ();
 }

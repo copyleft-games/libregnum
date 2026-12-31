@@ -16,6 +16,7 @@
 #include <graylib.h>
 
 #include "../graphics/lrg-decal.h"
+#include "../replay/lrg-state-buffer.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 #include "../world3d/components/lrg-decal-component.h"
 #include "lrg-sole-marks-private.h"
@@ -144,6 +145,73 @@ _lrg_sole_marks_get (LrgSoleMarks *self,
                      guint         index)
 {
 	return index < self->marks->len ? &g_array_index (self->marks, Mark, index).is : NULL;
+}
+
+/* all numbers of a mark but its side, in one order */
+#define NUMBERS (15u)
+
+static void
+list_mark (LrgSoleMark *mark,
+           gdouble    **out)
+{
+	gdouble *const list[] = { &mark->at[0], &mark->at[1], &mark->at[2], &mark->normal[0], &mark->normal[1], &mark->normal[2], &mark->turn, &mark->length, &mark->width,
+		                  &mark->mud, &mark->water, &mark->color[0], &mark->color[1], &mark->color[2], &mark->time };
+
+	G_STATIC_ASSERT (G_N_ELEMENTS (list) == NUMBERS);
+	memcpy (out, list, sizeof list);
+}
+
+GBytes *
+_lrg_sole_marks_pack (LrgSoleMarks *self)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	gdouble                  *numbers[NUMBERS];
+	guint                     i, k;
+
+	lrg_state_buffer_write_uint32 (buffer, self->marks->len);
+	for (i = 0; i < self->marks->len; i++)
+	{
+		LrgSoleMark *mark = &g_array_index (self->marks, Mark, i).is;
+
+		lrg_state_buffer_write_uint8 (buffer, (guint8) mark->side);
+		list_mark (mark, numbers);
+		for (k = 0; k < NUMBERS; k++)
+			lrg_state_buffer_write_double (buffer, *numbers[k]);
+	}
+	return lrg_state_buffer_to_bytes (buffer);
+}
+
+gboolean
+_lrg_sole_marks_unpack (LrgSoleMarks *self,
+                        GBytes       *bytes)
+{
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (bytes);
+	g_autoptr(GArray)         read = g_array_new (FALSE, TRUE, sizeof (LrgSoleMark));
+	const guint32             n = lrg_state_buffer_read_uint32 (buffer);
+	gdouble                  *numbers[NUMBERS];
+	gboolean                  good = n <= 1000u;
+	guint                     i, k;
+
+	for (i = 0; good && i < n; i++)
+	{
+		LrgSoleMark mark;
+
+		memset (&mark, 0, sizeof mark);
+		mark.side = lrg_state_buffer_read_uint8 (buffer);
+		list_mark (&mark, numbers);
+		for (k = 0; k < NUMBERS; k++)
+		{
+			*numbers[k] = lrg_state_buffer_read_double (buffer);
+			good = good && isfinite (*numbers[k]);
+		}
+		good = good && mark.side <= 1u && mark.length > 0.0 && mark.width > 0.0;
+		g_array_append_val (read, mark);
+	}
+	if (!good || !lrg_state_buffer_check (buffer, NULL))
+		return FALSE;
+	for (i = 0; i < read->len; i++)
+		_lrg_sole_marks_add (self, &g_array_index (read, LrgSoleMark, i));
+	return TRUE;
 }
 
 /* 0 to 1, always the same for a texel */

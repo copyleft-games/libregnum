@@ -13,8 +13,11 @@
 #include "config.h"
 
 #include <math.h>
+#include <gio/gio.h>
 
 #include "../core/lrg-detmath-private.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../replay/lrg-state-buffer.h"
 #include "lrg-ground-private.h"
 #include "lrg-ground-soles-private.h"
 
@@ -147,4 +150,44 @@ _lrg_ground_soles_follow (LrgGroundSoles *self,
                           gdouble         z1)
 {
 	_lrg_ground_renew (self->fine, x0, z0, x1, z1, MOVED);
+}
+
+GBytes *
+_lrg_ground_soles_pack (LrgGroundSoles *self)
+{
+	g_autoptr(LrgStateBuffer)  buffer = NULL;
+	g_autoptr(GBytes)          bytes = NULL;
+	g_autoptr(GZlibCompressor) zip = NULL;
+
+	if (lrg_ground_get_n_tiles (self->fine) == 0)
+		return NULL;
+	buffer = lrg_state_buffer_new ();
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->fine), buffer);
+	bytes = lrg_state_buffer_to_bytes (buffer);
+	zip = g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB, -1);
+	return g_converter_convert_bytes (G_CONVERTER (zip), bytes, NULL);
+}
+
+gboolean
+_lrg_ground_soles_unpack (LrgGroundSoles  *self,
+                          GBytes          *packed,
+                          GError         **error)
+{
+	g_autoptr(GZlibDecompressor) zip = g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_ZLIB);
+	g_autoptr(GBytes)            bytes = g_converter_convert_bytes (G_CONVERTER (zip), packed, error);
+	g_autoptr(LrgStateBuffer)    buffer = NULL;
+	const gdouble                side = lrg_ground_get_cell (self->fine) * LRG_GROUND_TILE;
+	gint                         column;
+	gint                         row;
+	guint                        i;
+
+	if (bytes == NULL)
+		return FALSE;
+	buffer = lrg_state_buffer_new_from_bytes (bytes);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->fine), buffer, error))
+		return FALSE;
+	/* where they lie the coarse ground is drawn too */
+	for (i = 0; lrg_ground_get_tile (self->fine, i, &column, &row, NULL); i++)
+		_lrg_ground_show (self->coarse, column * lrg_ground_get_cell (self->fine) + 0.5 * side, row * lrg_ground_get_cell (self->fine) + 0.5 * side, 0.75 * side);
+	return TRUE;
 }
