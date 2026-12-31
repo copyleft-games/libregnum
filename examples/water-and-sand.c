@@ -325,7 +325,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"water-and-sand", "What water and sand do to bullets, and bullets to them.",
-		"water-and-sand.rlevel", 150.0, sizeof (Pool), open_pool, step_pool, look_pool, write_pool, check_pool
+		"water-and-sand.rlevel", 129.0, sizeof (Pool), open_pool, step_pool, look_pool, write_pool, check_pool
 	};
 
 	return example_drive_main (argc, argv, &show);
