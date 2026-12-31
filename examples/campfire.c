@@ -40,7 +40,6 @@ open_camp (ExampleDrive *drive)
 {
 	Camp *camp = (Camp *) drive->own;
 
-	camp->air = lrg_air_flow_component_find (drive->world);
 	camp->log = LRG_FLAME_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "Log0Fire"), LRG_TYPE_FLAME_COMPONENT));
 	/* a film waits for the graphics card */
 	lrg_flame_component_set_offline (drive->world, TRUE);
@@ -63,7 +62,11 @@ step_camp (ExampleDrive *drive)
 		camp->speed = winds[i].speed + soft * (winds[i + 1u].speed - winds[i].speed);
 		camp->heading = winds[i].heading + soft * (winds[i + 1u].heading - winds[i].heading);
 	}
-	g_object_set (camp->air, "wind-speed", (gdouble) camp->speed, "wind-heading", (gdouble) camp->heading, NULL);
+	/* the air is there from the first step of the level */
+	if (camp->air == NULL)
+		camp->air = lrg_air_flow_component_find (drive->world);
+	if (camp->air != NULL)
+		g_object_set (camp->air, "wind-speed", (gdouble) camp->speed, "wind-heading", (gdouble) camp->heading, NULL);
 	if (flame == NULL)
 		return;
 	lrg_flame_get_state (flame, &state);
