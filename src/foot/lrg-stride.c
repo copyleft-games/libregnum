@@ -40,6 +40,8 @@
 #define TOO_FAST      (0.5)     /* m/s: then one falls (the same) */
 #define SLIDES_WITH   (0.35)    /* of the body goes along when a foot slides; a guess */
 #define SLIDING       (0.85)    /* friction of a sole that slides, by that of one that holds; a guess */
+#define CATCHES       (1.7)     /* times as fast comes the next foot when one slips; a guess: 0.2 s instead of 0.35 */
+#define CROUCHES      (0.36)    /* of the leg that hips go down at the most */
 #define CLOGS         (0.35)    /* of the room between lugs of 2 cm that one step in mud fills; a guess */
 #define SHEDS         (0.12)    /* of what is there falls out with a step on hard ground; a guess */
 #define GIVES_MUD     (0.32)    /* of the mud on a sole stays on a hard floor with each step; a guess, a trail of 6 to 10 */
@@ -77,6 +79,8 @@ struct _LrgStride
 	gdouble              leg;
 	gdouble              mass;
 	gdouble              care;
+	gdouble              crouch;
+	gdouble              dir[2];        /* the way it goes, ahead and to the right, 1 long */
 	LrgFootwear         *footwear;
 	LrgFootwear         *bare;
 	LrgFootwearSpec      shoe;
@@ -332,9 +336,9 @@ foresee (LrgStride *self,
 	const gdouble s = lrg_det_sin (turn);
 	const gdouble aside = (side == 0 ? -1.0 : 1.0) * APART * self->leg;
 
-	out[0] = self->at[0] + self->way[0] * ahead + c * along + s * aside;
+	out[0] = self->at[0] + self->way[0] * ahead + (c * self->dir[0] + s * self->dir[1]) * along + s * aside;
 	out[1] = self->at[1];
-	out[2] = self->at[2] + self->way[1] * ahead - s * along + c * aside;
+	out[2] = self->at[2] + self->way[1] * ahead + (c * self->dir[1] - s * self->dir[0]) * along + c * aside;
 	/* toes look out a little */
 	*out_turn = turn + (side == 0 ? 0.11 : -0.11);
 }
@@ -428,7 +432,8 @@ swing (LrgStride *self,
 	foot->turn = foot->from_turn + off * t;
 	for (k = 0; k < 3u; k++)
 		foot->normal[k] = mix (foot->normal[k], there.normal[k], MIN (3.0 * part, 1.0));
-	foot->roll = find_air_roll (part, self->runs, self->care);
+	/* backwards it is the toe that comes down first */
+	foot->roll = self->dir[0] >= -0.3 ? find_air_roll (part, self->runs, self->care) : find_air_roll (1.0 - part, FALSE, self->care);
 }
 
 /* A floor gets wet under somebody who stands there, and a lift goes up with them. */
@@ -514,6 +519,13 @@ bear (LrgStride *self,
  * Walking
  * ========================================================================== */
 
+/* steps of one who takes care or crouches are shorter; how much is a guess */
+static gdouble
+shorten (const LrgStride *self)
+{
+	return (1.0 - 0.3 * self->care) * (1.0 - 0.3 * self->crouch);
+}
+
 /* Hips go down until the foot that is furthest away is reached. */
 static void
 find_drop (LrgStride *self,
@@ -536,7 +548,7 @@ find_drop (LrgStride *self,
 			continue;
 		drop = MAX (drop, self->leg - up - sqrt (most * most - flat * flat));
 	}
-	drop = CLAMP (drop, 0.0, 0.5 * self->leg);
+	drop = CLAMP (MAX (drop, CROUCHES * self->crouch * self->leg), 0.0, 0.5 * self->leg);
 	self->drop += (drop - self->drop) * -lrg_det_expm1 (-seconds / 0.05);
 }
 
@@ -610,9 +622,13 @@ walk (LrgStride *self,
 	 * and that is a little less, as the walk of our people has it */
 	const gdouble back = 0.045 * stride;
 	const gdouble high = (self->runs ? 0.16 : 0.075) * self->leg * (1.0 + 0.5 * self->care);
+	gdouble       hurry = 1.0;
 	guint         i;
 
-	self->phase = before + seconds / time;
+	for (i = 0; i < 2u; i++)
+		if (self->feet[i].down && self->feet[i].felt)
+			hurry = CATCHES;
+	self->phase = before + hurry * seconds / time;
 	self->phase -= floor (self->phase);
 	for (i = 0; i < 2u; i++)
 	{
@@ -629,7 +645,7 @@ walk (LrgStride *self,
 				put_down (self, foot);
 			/* one that comes from standing goes on from where it is */
 			foot->part = part;
-			foot->roll = find_roll (part, self->runs, self->care);
+			foot->roll = self->dir[0] >= -0.3 ? find_roll (part, self->runs, self->care) : find_roll (1.0 - part, FALSE, self->care);
 			bear (self, foot, lrg_stride_get_force (duty, part, self->care), seconds);
 		}
 		else
@@ -662,7 +678,7 @@ find_gives (LrgStride *self,
 			continue;
 		/* deep steps are short steps */
 		gives = MIN (gives, 1.0 - 0.85 * ease (foot->sunk / (0.45 * self->leg)));
-		if (foot->part > 0.5 && foot->slide[0] < 0.0 && stride > 0.0)
+		if (foot->part > 0.5 && foot->slide[0] * self->dir[0] + foot->slide[1] * self->dir[1] < 0.0 && stride > 0.0)
 			gives = MIN (gives, 1.0 - CLAMP (2.0 * foot->slid / stride, 0.0, 0.9));
 	}
 	self->gives += (gives - self->gives) * -lrg_det_expm1 (-seconds / 0.4);
@@ -741,8 +757,20 @@ lrg_stride_step (LrgStride *self,
 	speed = sqrt (self->way[0] * self->way[0] + self->way[1] * self->way[1]);
 	froude = speed * speed / (G * self->leg);
 	self->runs = froude > (self->runs ? WALKS : RUNS);
-	/* steps of one who takes care are shorter */
-	stride = lrg_stride_get_length (self->leg, speed) * (1.0 - 0.3 * self->care);
+	stride = lrg_stride_get_length (self->leg, speed) * shorten (self);
+	if (speed > SLOW * sqrt (self->leg))
+	{
+		const gdouble c = lrg_det_cos (turn);
+		const gdouble s = lrg_det_sin (turn);
+
+		self->dir[0] = (c * self->way[0] - s * self->way[1]) / speed;
+		self->dir[1] = (s * self->way[0] + c * self->way[1]) / speed;
+	}
+	else
+	{
+		self->dir[0] = 1.0;
+		self->dir[1] = 0.0;
+	}
 	if (speed > SLOW * sqrt (self->leg))
 	{
 		if (!self->walks)
@@ -750,7 +778,9 @@ lrg_stride_step (LrgStride *self,
 			/* it sets out with the foot that is further behind */
 			const gdouble c = lrg_det_cos (self->turn);
 			const gdouble s = lrg_det_sin (self->turn);
-			const gdouble ahead = c * (self->feet[0].at[0] - self->feet[1].at[0]) - s * (self->feet[0].at[2] - self->feet[1].at[2]);
+			const gdouble dx = self->feet[0].at[0] - self->feet[1].at[0];
+			const gdouble dz = self->feet[0].at[2] - self->feet[1].at[2];
+			const gdouble ahead = (c * dx - s * dz) * self->dir[0];
 			const gdouble duty = find_duty (froude, self->runs);
 
 			self->phase = ahead <= 0.0 ? duty - 1e-3 : duty + 0.5 - 1e-3;
@@ -783,7 +813,7 @@ lrg_stride_read (LrgStride        *self,
 
 	out->speed = sqrt (self->way[0] * self->way[0] + self->way[1] * self->way[1]);
 	out->runs = self->runs && self->walks;
-	out->stride = self->walks ? lrg_stride_get_length (self->leg, out->speed) * (1.0 - 0.3 * self->care) : 0.0;
+	out->stride = self->walks ? lrg_stride_get_length (self->leg, out->speed) * shorten (self) : 0.0;
 	out->phase = self->phase;
 	out->duty = self->walks ? find_duty (out->speed * out->speed / (G * self->leg), self->runs) : 1.0;
 	out->gives = self->gives;
@@ -893,6 +923,14 @@ lrg_stride_set_care (LrgStride *self,
 }
 
 void
+lrg_stride_set_crouch (LrgStride *self,
+                       gdouble    crouch)
+{
+	g_return_if_fail (LRG_IS_STRIDE (self));
+	self->crouch = crouch > 0.0 ? MIN (crouch, 1.0) : 0.0;
+}
+
+void
 lrg_stride_set_ground (LrgStride           *self,
                        LrgStrideGroundFunc  func,
                        gpointer             user_data,
@@ -937,13 +975,13 @@ list_body (LrgStride *self,
            gdouble  **out)
 {
 	gdouble *const list[] = { &self->at[0], &self->at[1], &self->at[2], &self->turn, &self->way[0], &self->way[1], &self->turning, &self->phase, &self->gives,
-		                  &self->drop, &self->mass, &self->care };
+		                  &self->drop, &self->mass, &self->care, &self->crouch };
 
-	G_STATIC_ASSERT (G_N_ELEMENTS (list) == 12);
+	G_STATIC_ASSERT (G_N_ELEMENTS (list) == 13);
 	memcpy (out, list, sizeof list);
 }
 
-#define BODY_NUMBERS (12u)
+#define BODY_NUMBERS (13u)
 
 static guint32
 get_flags (LrgStride *self)
@@ -1085,6 +1123,7 @@ lrg_stride_init (LrgStride *self)
 	self->bare = lrg_footwear_new (&spec, NULL);
 	self->shoe = spec;
 	self->leg = 0.9;
+	self->dir[0] = 1.0;
 	self->mass = 75.0;
 	self->gives = 1.0;
 }

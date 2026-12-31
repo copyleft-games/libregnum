@@ -212,6 +212,19 @@ void lrg_stride_set_care (LrgStride *self,
                           gdouble    care);
 
 /**
+ * lrg_stride_set_crouch:
+ * @self: an #LrgStride
+ * @crouch: 0 upright, 1 as low as one can go on two feet
+ *
+ * Who crouches makes shorter steps, and #LrgStrideReading.drop has how far the hips are down.
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_stride_set_crouch (LrgStride *self,
+                            gdouble    crouch);
+
+/**
  * lrg_stride_set_ground:
  * @self: an #LrgStride
  * @func: (nullable) (scope notified) (closure user_data) (destroy destroy): what is where;

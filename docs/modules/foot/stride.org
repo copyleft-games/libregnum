@@ -59,6 +59,10 @@ main (void)
 - =drop= is how far the hips go down so that both feet reach the ground, on stairs and slopes.
 - =lrg_stride_set_care()= is sneaking: shorter steps, put down flat, with the weight shifted slowly.
 
+- =lrg_stride_set_crouch()= makes short steps with low hips.
+- Backwards the toe comes down first, and sideways the feet go before the body as well.
+- Who slips puts the other foot down faster: 1.7 times, a guess.
+
 ** The ground
 :PROPERTIES:
 :CUSTOM_ID: stride-ground
@@ -96,12 +100,12 @@ What follows from them, nothing of it written anywhere:
 
 | 20 s of walking | |
 |-----------------+--|
-| ice, 1.4 m/s | 41 slips, and a fall |
+| ice, 1.4 m/s | 42 slips, and a fall |
 | ice, 0.35 m/s with care | none |
-| mud, 1.3 m/s, tennis shoes | 16 slips: the fine tread is full after two steps |
+| mud, 1.3 m/s, tennis shoes | 22 slips: the fine tread is full after two steps |
 | mud, 1.3 m/s, boots | none |
 | deep snow, boots | 0.30 of the speed is left |
-| deep snow, snowshoes | 0.79 |
+| deep snow, snowshoes | 0.78 |
 
 ** Limits and guesses
 :PROPERTIES:
@@ -109,5 +113,5 @@ What follows from them, nothing of it written anywhere:
 :END:
 - Two feet and an upright body. Crawling, climbing and jumping are not walking.
 - The load is on the whole sole; heel and ball do not press apart yet.
-- A fall is only told (=falls=, until =lrg_stride_place()=). Falling is what =living3d= does.
+- A fall is only told (=falls=, until =lrg_stride_place()=). Falling is what [[file:walker.org::#walker-falls][=living3d= does]].
 - On stairs the stride does not follow the treads: it looks for a place on one near where the foot would go.

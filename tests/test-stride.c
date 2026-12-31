@@ -397,6 +397,68 @@ test_lift (void)
 	g_assert_cmpfloat_with_epsilon (foot.holds / foot.load, 0.1, 1e-9);
 }
 
+/* Backwards and sideways the feet go before the body too; crouched the steps are short and
+ * the hips low. */
+static void
+test_ways (void)
+{
+	static const struct { gdouble x; gdouble z; } ways[] = { { 1.0, 0.0 }, { -1.0, 0.0 }, { 0.0, 1.0 }, { 0.0, -1.0 } };
+	LrgStrideReading now, low;
+	guint            i, k, t;
+
+	for (i = 0; i < G_N_ELEMENTS (ways); i++)
+	{
+		g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_TENNIS, NULL);
+		LrgStrideFoot        foot;
+		gdouble              first = 0.0, last = 0.0;
+		guint                n = 0;
+
+		for (t = 0; t < 600; t++)
+		{
+			const gdouble far = 0.8 * t * DT;
+
+			lrg_stride_step (stride, ways[i].x * far, 0.0, ways[i].z * far, 0.0, DT);
+			for (k = 0; k < 2 && t > 200; k++)
+			{
+				gdouble before;
+
+				(void) lrg_stride_get_foot (stride, k, &foot);
+				if (!foot.down)
+					continue;
+				before = (foot.at[0] - ways[i].x * far) * ways[i].x + (foot.at[2] - ways[i].z * far) * ways[i].z;
+				if (foot.part < 0.1)
+				{
+					first += before;
+					/* the heel, and backwards the toe */
+					g_assert_true (ways[i].x < 0.0 ? foot.roll > 0.0 : foot.roll < 0.0);
+					n++;
+				}
+				if (foot.part > 0.9)
+					last += before;
+			}
+		}
+		g_test_message ("way %u: put down %.2f m ahead", i, first / n);
+		g_assert_cmpfloat (first / n, >, 0.15);
+		g_assert_cmpfloat (last, <, 0.0);
+	}
+	{
+		g_autoptr(LrgStride) stride = make (LRG_FOOTWEAR_KIND_TENNIS, NULL);
+
+		for (t = 0; t < 600; t++)
+		{
+			if (t == 300)
+			{
+				lrg_stride_read (stride, &now);
+				lrg_stride_set_crouch (stride, 1.0);
+			}
+			lrg_stride_step (stride, 1.0 * t * DT, 0.0, 0.0, 0.0, DT);
+		}
+		lrg_stride_read (stride, &low);
+		g_assert_cmpfloat (low.drop, >, now.drop + 0.25);
+		g_assert_cmpfloat_with_epsilon (low.stride, 0.7 * now.stride, 1e-6);
+	}
+}
+
 static void
 count_free (gpointer data)
 {
@@ -532,6 +594,7 @@ main (int   argc,
 	g_test_add_func ("/stride/slips", test_slips);
 	g_test_add_func ("/stride/soles", test_soles);
 	g_test_add_func ("/stride/lift", test_lift);
+	g_test_add_func ("/stride/ways", test_ways);
 	g_test_add_func ("/stride/wild", test_wild);
 	g_test_add_func ("/stride/state", test_state);
 	return g_test_run ();

@@ -542,6 +542,55 @@ test_marks (void)
 	close_course (&course);
 }
 
+/* Somebody with a living body who slips on ice falls by physics, gets up, and walks on. */
+static void
+test_falls (void)
+{
+	Course              course;
+	LrgLivingComponent *living;
+	LrgStrideReading    now;
+	guint               falls = 0, t, held = 0;
+	gfloat              hips[3], lowest = 2.0f, x = 0.0f;
+	LrgSubstanceParts  *parts;
+
+	open_course (&course, TRUE, "footwear: dress, mass: 80",
+	             "  - name: Floor\n"
+	             "    transform: {location: [0, -1, 0]}\n"
+	             "    physics: {body: static, shapes: [{kind: box, half_extents: [50, 1, 50]}]}\n"
+	             "    components:\n"
+	             "      - {type: weight3d, props: {made-of: ice}}\n");
+	living = lrg_living_component_new ();
+	lrg_entity3d_add_component (course.who, LRG_COMPONENT (living));
+	parts = lrg_substance_parts_ensure (G_OBJECT (course.world));
+	lrg_substance_parts_set (parts, "living", LRG_SUBSTANCE_SWITCH_ON);
+	g_signal_connect (course.walker, "fell", G_CALLBACK (count_fall), &falls);
+	for (t = 0; t < 1200 && falls == 0; t++)
+		move_to (&course, x = 1.7f * t * DT, 0.0f);
+	g_assert_cmpuint (falls, ==, 1);
+	g_assert_cmpfloat (lrg_walker_component_get_speed (course.walker, 1.0), ==, 0.0);
+	for (t = 0; t < 1800; t++)
+	{
+		lrg_world3d_step (course.world, DT);
+		held += lrg_living_component_get_body (living) != NULL;
+		g_assert_true (lrg_person_component_get_bone_position (course.person, "hips", hips));
+		lowest = MIN (lowest, hips[1]);
+		if (t > 60 && lrg_living_component_get_body (living) == NULL)
+			break;
+	}
+	g_test_message ("fell at %.1f m, %u steps in physics, hips at %.2f m at the lowest", (gdouble) x, held, (gdouble) lowest);
+	g_assert_cmpuint (held, >, 30);
+	g_assert_cmpfloat (lowest, <, 0.6f);
+	lrg_world3d_step (course.world, DT);
+	if (lrg_living_component_get_body (living) == NULL)
+	{
+		lrg_stride_read (lrg_walker_component_get_stride (course.walker), &now);
+		g_assert_false (now.falls);
+		g_assert_cmpfloat (lrg_walker_component_get_speed (course.walker, 0.3), >, 0.1);
+	}
+	g_object_unref (living);
+	close_course (&course);
+}
+
 static const gchar save_nodes[] =
 	"  - name: Field\n"
 	"    guid: 51000000-0000-4000-8000-000000000001\n"
@@ -696,5 +745,6 @@ main (int   argc,
 	g_test_add_func ("/walker/effort", test_effort);
 	g_test_add_func ("/walker/marks", test_marks);
 	g_test_add_func ("/walker/save", test_save);
+	g_test_add_func ("/walker/falls", test_falls);
 	return g_test_run ();
 }

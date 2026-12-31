@@ -42,6 +42,7 @@ Move the entity as before. Its y should go smoothly up stairs, as a controller d
 | =mass= | kg | 1 to 1000 | 75 | with all that is carried |
 | =leg= | m | 0 to 3 | 0 | from the ground to the hip; 0 measures the bones, or takes 0.915 where there are none |
 | =care= | | 0 to 1 | 0 | how softly feet are put down: sneaking |
+| =crouch= | | 0 to 1 | 0 | how low they go: hips down by a third of the leg, back bent |
 | =load= | kg | 0 to 500 | 0 | how much of =mass= is carried, for [[file:effort.org][effort]] |
 | =fitness= | ml/min/kg | 15 to 95 | 45 | oxygen at the most: 30 unfit, 70 an athlete |
 | =max-marks= | | 0 to 1000 | 60 | the most [[#walker-marks][marks]] of dirty and wet soles on hard floors; 0: none |
@@ -103,6 +104,24 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 :CUSTOM_ID: walker-switch
 :END:
 =footsteps= switches the [[file:footsteps.org][sound]] of steps, =effort= people who get tired (off until it is asked for), and =footing= the feet, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
+
+** Falling
+:PROPERTIES:
+:CUSTOM_ID: walker-falls
+:END:
+Give the person a =living3d=, and switch =living= on for the level. Who slips too far and too fast is then taken over by physics as they move, with the foot swept away; they try to catch themselves, lie there, and get up. The feet are under them again when they stand. Until then =lrg_walker_component_get_speed()= is 0. The same goes for somebody who was knocked over.
+
+#+begin_src yaml
+- name: Sam
+  components:
+    - {type: person3d, props: {person-path: people/sam.person.yaml}}
+    - {type: living3d}
+    - {type: walker3d, props: {footwear: dress, mass: 80}}
+#+end_src
+
+Switch =friction= on as well: without it physics has the same grip everywhere, and somebody who slips on ice usually catches themselves.
+
+Without =living3d= only the signal =fell= comes: what a fall is, the game decides, and ends it with =lrg_walker_component_get_up()=.
 
 ** Saving
 :PROPERTIES:

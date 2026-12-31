@@ -27,6 +27,7 @@
 #include "../ground/lrg-ground-weather.h"
 #include "../automotive/lrg-motor-vehicle-component.h"
 #include "../life/lrg-life-land-private.h"
+#include "../person/lrg-living-component.h"
 #include "../person/lrg-person-component-private.h"
 #include "../physics/lrg-dynamics.h"
 #include "../replay/lrg-sim-stateful.h"
@@ -67,6 +68,7 @@ struct _LrgWalkerComponent
 	gfloat              mass;
 	gfloat              leg;            /* 0: by the bones */
 	gfloat              care;
+	gfloat              crouch;
 	gfloat              load;           /* kg of the mass that are carried */
 	gfloat              fitness;
 	guint               mask;
@@ -80,8 +82,10 @@ struct _LrgWalkerComponent
 	guint               said;
 	gfloat              share;          /* 0 to 1 of the legs that the feet have */
 	gfloat              low;            /* m that the hips are down now */
+	gfloat              bent;           /* 0 to 1 of a crouch, as it is seen */
 	guint               slips;
 	gboolean            fallen;
+	gboolean            held;           /* physics has the body: a living3d */
 	gboolean            down[2];
 	guint               pressed[2];     /* how often a foot has pressed since it was put down */
 	gdouble             smeared[2];     /* m that it had slid then */
@@ -115,6 +119,7 @@ enum
 	PROP_MASS,
 	PROP_LEG,
 	PROP_CARE,
+	PROP_CROUCH,
 	PROP_LOAD,
 	PROP_FITNESS,
 	PROP_MAX_MARKS,
@@ -443,10 +448,37 @@ pose_legs (LrgPersonComponent *person,
 	}
 	lrg_stride_read (self->stride, &now);
 	hips = lrg_rig_find_bone (rig, "hips");
-	self->low += ((gfloat) now.drop / scale - self->low) * (1.0f - expf (-delta / 0.08f));
+	self->bent += (self->crouch - self->bent) * (1.0f - expf (-delta / 0.18f));
+	self->low += ((gfloat) now.drop / scale - self->low) * (1.0f - expf (-delta / (fabsf (self->crouch - self->bent) > 0.02f ? 0.18f : 0.08f)));
 	if (hips >= 0)
 	{
+		const gint spine = lrg_rig_find_bone (rig, "spine");
+
 		local[hips].position_y -= self->low * self->share;
+		if (spine >= 0 && self->bent > 0.001f)
+		{
+			/* the body goes forward so that it stays over the feet, and the head up */
+			const gint   neck = lrg_rig_find_bone (rig, "neck");
+			const gfloat bend[3] = { 0.0f, 0.0f, -34.0f * self->bent * self->share };
+			const gfloat back_up[3] = { 0.0f, 0.0f, 28.0f * self->bent * self->share };
+			gfloat       q[4];
+
+			quat_from_turn (bend, q);
+			quat_mul (q, &local[spine].rotation_x, &local[spine].rotation_x);
+			quat_from_turn (back_up, q);
+			if (neck >= 0)
+				quat_mul (q, &local[neck].rotation_x, &local[neck].rotation_x);
+			/* arms hang, whatever the back does */
+			for (i = 0; i < 2u; i++)
+			{
+				const gint   arm = lrg_rig_find_bone (rig, i == 0 ? "upper_arm.L" : "upper_arm.R");
+				const gfloat down[3] = { 0.0f, 0.0f, 42.0f * self->bent * self->share };
+
+				quat_from_turn (down, q);
+				if (arm >= 0)
+					quat_mul (q, &local[arm].rotation_x, &local[arm].rotation_x);
+			}
+		}
 		_lrg_rig_to_world (rig, local, world, (guint) hips);
 	}
 	quat_conjugate (&root->rotation_x, back);
@@ -763,6 +795,32 @@ take_step (LrgWalkerComponent     *self,
 		lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), pulse);
 }
 
+/* A foot has gone too far and too fast.  Somebody with a living body falls with it: it takes
+ * them over as they move, and the foot is swept away by what it slid with. */
+static void
+fall (LrgWalkerComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *living = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIVING_COMPONENT) : NULL;
+	LrgStrideFoot feet[2];
+	guint         side;
+	gdouble       ahead;
+
+	if (living == NULL || !lrg_component_get_enabled (living) || !lrg_living_component_wake (LRG_LIVING_COMPONENT (living)))
+		return;
+	(void) lrg_stride_get_foot (self->stride, 0, &feet[0]);
+	(void) lrg_stride_get_foot (self->stride, 1, &feet[1]);
+	side = feet[0].slid > feet[1].slid ? 0u : 1u;
+	/* it slides against the push of the ground: some kg of the leg at 1.5 m/s and more */
+	ahead = feet[side].push[0] > 0.0 ? -1.0 : 1.0;
+	{
+		const gfloat much = 9.0f * MIN (1.5f + 4.0f * (gfloat) feet[side].slid, 3.0f);
+		const gfloat push[3] = { much * (gfloat) (ahead * cos (feet[side].turn)), 0.25f * much, -much * (gfloat) (ahead * sin (feet[side].turn)) };
+
+		(void) lrg_living_component_push (LRG_LIVING_COMPONENT (living), side == 0 ? "foot.L" : "foot.R", push, NULL);
+	}
+}
+
 static void
 tell (LrgWalkerComponent *self)
 {
@@ -791,6 +849,7 @@ tell (LrgWalkerComponent *self)
 	if (now.falls && !self->fallen)
 	{
 		self->fallen = TRUE;
+		fall (self);
 		g_signal_emit (self, signals[SIGNAL_FELL], 0);
 	}
 }
@@ -820,7 +879,8 @@ get_tired (LrgWalkerComponent *self,
 	}
 	if (n > 0)
 		self->slope += (slope / n - self->slope) * MIN (seconds / 0.5, 1.0);
-	self->terrain = lrg_effort_get_terrain (self->last.ground, sunk);
+	/* bent legs cost more: a guess */
+	self->terrain = lrg_effort_get_terrain (self->last.ground, sunk) * (1.0 + 0.6 * (gdouble) self->crouch);
 	if (!self->on_effort)
 		return;
 	if (self->effort == NULL)
@@ -828,6 +888,30 @@ get_tired (LrgWalkerComponent *self,
 	lrg_stride_read (self->stride, &now);
 	lrg_footwear_get_spec (lrg_stride_get_footwear (self->stride), &spec);
 	lrg_effort_step (self->effort, lrg_effort_get_power (MAX ((gdouble) (self->mass - self->load), 1.0), (gdouble) self->load, 2.0 * spec.mass, now.speed, self->slope, self->terrain), seconds);
+}
+
+/* Physics has the body of somebody who was knocked over, or slipped: the feet wait until they
+ * stand again, and are under them then. */
+static gboolean
+is_held (LrgWalkerComponent *self,
+         LrgEntity3D        *entity,
+         const gdouble      *at,
+         gdouble             turn)
+{
+	LrgComponent *living = lrg_entity3d_get_component (entity, LRG_TYPE_LIVING_COMPONENT);
+
+	if (living != NULL && lrg_living_component_get_body (LRG_LIVING_COMPONENT (living)) != NULL)
+	{
+		self->held = TRUE;
+		return TRUE;
+	}
+	if (self->held)
+	{
+		self->held = FALSE;
+		self->fallen = FALSE;
+		lrg_stride_place (self->stride, at[0], at[1], at[2], turn);
+	}
+	return FALSE;
 }
 
 static void
@@ -839,6 +923,7 @@ ensure_stride (LrgWalkerComponent *self,
 		self->stride = lrg_stride_new (measure_leg (self, entity), (gdouble) self->mass);
 		lrg_stride_set_ground (self->stride, find_ground, self, NULL);
 		lrg_stride_set_care (self->stride, (gdouble) self->care);
+		lrg_stride_set_crouch (self->stride, (gdouble) self->crouch);
 		self->stale = TRUE;
 	}
 	if (self->stale)
@@ -890,6 +975,8 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 	ensure_stride (self, entity);
 	if (self->saved != NULL)
 		put_saved (self);
+	if (is_held (self, entity, at, turn))
+		return;
 	self->gives = NULL;
 	lrg_stride_step (self->stride, at[0], at[1], at[2], turn, (gdouble) step);
 	leave_prints (self);
@@ -1271,6 +1358,9 @@ lrg_walker_component_get_property (GObject    *object,
 	case PROP_CARE:
 		g_value_set_float (value, self->care);
 		break;
+	case PROP_CROUCH:
+		g_value_set_float (value, self->crouch);
+		break;
 	case PROP_LOAD:
 		g_value_set_float (value, self->load);
 		break;
@@ -1315,6 +1405,11 @@ lrg_walker_component_set_property (GObject      *object,
 		self->care = g_value_get_float (value);
 		if (self->stride != NULL)
 			lrg_stride_set_care (self->stride, (gdouble) self->care);
+		break;
+	case PROP_CROUCH:
+		self->crouch = g_value_get_float (value);
+		if (self->stride != NULL)
+			lrg_stride_set_crouch (self->stride, (gdouble) self->crouch);
 		break;
 	case PROP_LOAD:
 		self->load = g_value_get_float (value);
@@ -1408,6 +1503,14 @@ lrg_walker_component_class_init (LrgWalkerComponentClass *klass)
 	 * Since: 0.51
 	 */
 	props[PROP_CARE] = g_param_spec_float ("care", NULL, "How softly feet are put down", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgWalkerComponent:crouch:
+	 *
+	 * 0 upright, 1 as low as one can go on two feet.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_CROUCH] = g_param_spec_float ("crouch", NULL, "How low they go", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgWalkerComponent:load:
 	 *
