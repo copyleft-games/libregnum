@@ -281,6 +281,9 @@ static const gchar *description =
 	"      give frag|smoke|smoke-red|smoke-green|flash|thermite|incendiary|charge-1kg|charge-10kg|charge-100kg|well [--node N]|\n"
 	"      run* [NODE] [burns=0] [throw=[X,Y,Z]] [seconds=10]|problems [NODE]\n"
 	"                                   what explodes, smokes or gushes, and what happens when it goes off: panes, fires, bodies\n"
+	"  fight list|info [NODE]|give guard|soldier|recruit|veteran [--node N] [team=NAME]|\n"
+	"      run* [seconds=30] [smoke=[X,Y,Z]] [throw=[X,Y,Z]]|problems [NODE]\n"
+	"                                   people with guns: what they see and want, their cover, and what comes of a fight\n"
 	"  ground info|probe [X,Z]|problems|items|create KIND [location=[x,y,z]]|presets [TYPE]|preset NAME --node N|\n"
 	"      stroke raise|pour|dig|flatten|smooth|paint|restore [[X,Z],[X,Z],...] [radius=1] [strength=0.3] [depth=0.1] [soil=loam]\n"
 	"             [height=Y] [settle=false]|clear|\n"
@@ -381,6 +384,7 @@ static const gchar *description =
 	"  lrgeditorctl groom apply down.rgroom models/furry.glb --node Duck --wait\n"
 	"  lrgeditorctl fire run Sofa seconds=300 --wait\n"
 	"  lrgeditorctl blast run Charge burns=20 --wait\n"
+	"  lrgeditorctl fight run seconds=60 --wait\n"
 	"  lrgeditorctl render still shots/duck.png camera=Camera width=1280 height=720 samples=128 --wait\n"
 	"  lrgeditorctl render sequence seq/intro.rseq intro.mp4 fps=24 motion_samples=8 --wait\n"
 	"  lrgeditorctl sprite bake models/hero.glb sprites/hero.rsprite directions=8 palette=studio32 --wait\n"
@@ -4178,6 +4182,15 @@ static const M67Verb m67_blast_verbs[] = {
 	{ "problems", "blast.problems", { "node", NULL }, NULL, { NULL }, TRUE },
 };
 
+/* fight list|info|give|run|problems (0.56; the fight.* methods of lrg-editor-fight.c; run is a job) */
+static const M67Verb m67_fight_verbs[] = {
+	{ "list", "fight.list", { NULL }, NULL, { NULL }, FALSE },
+	{ "info", "fight.info", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "give", "fight.give", { "preset", NULL }, NULL, { "team", NULL }, TRUE },
+	{ "run", "fight.run", { NULL }, NULL, { NULL }, TRUE },
+	{ "problems", "fight.problems", { "node", NULL }, NULL, { NULL }, TRUE },
+};
+
 /* foot list|info|wear|problems (0.51; the foot.* methods of lrg-editor-foot.c) */
 static const M67Verb m67_foot_verbs[] = {
 	{ "list", "foot.list", { NULL }, NULL, { NULL }, FALSE },
@@ -4354,6 +4367,7 @@ static const struct
 	{ "firearm", m67_firearm_verbs, G_N_ELEMENTS (m67_firearm_verbs) },
 	{ "fire", m67_fire_verbs, G_N_ELEMENTS (m67_fire_verbs) },
 	{ "blast", m67_blast_verbs, G_N_ELEMENTS (m67_blast_verbs) },
+	{ "fight", m67_fight_verbs, G_N_ELEMENTS (m67_fight_verbs) },
 	{ "foot", m67_foot_verbs, G_N_ELEMENTS (m67_foot_verbs) },
 	{ "ground", m67_ground_verbs, G_N_ELEMENTS (m67_ground_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },

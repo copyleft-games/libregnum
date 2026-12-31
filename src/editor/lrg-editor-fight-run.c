@@ -63,6 +63,7 @@ typedef struct
 	gdouble              told[LRG_FIGHTER_DOES_FLEE + 1];  /* s when it was told that they did so */
 	gchar               *seen_name;
 	gdouble              seen_last;    /* s */
+	gdouble              panicked;     /* s when they last ran from what a creature fears */
 
 	/* shots that belong together, and wounds */
 	guint                burst;
@@ -309,7 +310,7 @@ find_fighters (Run *run)
 		one->guid = g_strdup (lrg_entity3d_ensure_guid (entity));
 		g_object_get (is, "team", &one->team, NULL);
 		one->saw = one->died = NAN;
-		one->seen_last = -G_MAXDOUBLE;
+		one->seen_last = one->panicked = -G_MAXDOUBLE;
 		one->health = 1.0;
 		for (k = 0; k < G_N_ELEMENTS (one->told); k++)
 			one->told[k] = -G_MAXDOUBLE;
@@ -422,6 +423,13 @@ look_at (Run                 *run,
 		one->seen_last = run->time;
 	}
 	one->sees = now->view.sees;
+	if (now->now.action == LRG_LIFE_ACTION_FLEE)
+	{
+		if (run->time - one->panicked > AGAIN)
+			tell (run, run->time, "panics", one->guid, NULL, "%s runs away in fear of what hurt them", one->name);
+		one->panicked = run->time;
+		return;
+	}
 	tell_does (run, one, now);
 }
 

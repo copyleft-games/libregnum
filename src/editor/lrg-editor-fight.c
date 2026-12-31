@@ -637,6 +637,9 @@ say_why (EditorFightLook     *look,
 		return keep (look, "does nothing: nobody lives in there");
 	if (!one->now.alive)
 		return keep (look, "is dead");
+	/* what a creature learns to fear it runs from, whatever it was told */
+	if (one->now.action == LRG_LIFE_ACTION_FLEE)
+		return keep (look, "runs away in fear of what hurt them: a creature does that, whatever the fighter wants");
 	switch (mind->does)
 	{
 	case LRG_FIGHTER_DOES_WAIT:
@@ -829,6 +832,7 @@ strip_node (LrgNode  *node,
 	const gboolean  armed = ((Strip *) data)->armed;
 	GPtrArray      *components = lrg_node_get_components (node);
 	LrgNodeVisual  *visual = lrg_node_get_visual (node);
+	gboolean        solid;
 	guint           i;
 
 	for (i = components->len; i-- > 0;)
@@ -845,9 +849,13 @@ strip_node (LrgNode  *node,
 	}
 	if (lrg_node_find_component (node, "air-flow3d") != NULL)
 		lrg_component_desc_set_boolean (lrg_node_find_component (node, "air-flow3d"), "smoke", FALSE);
-	/* bodies may take their shape from what is seen, and lamps show who stands below them */
-	if (visual != NULL && lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_PRIMITIVE && lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_MESH_ASSET
-	    && lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_LIGHT)
+	if (visual == NULL)
+		return TRUE;
+	/* bodies may take their shape from what is seen, and lamps show who stands below them; all other
+	 * models only cost time */
+	solid = lrg_node_get_physics (node) != NULL || lrg_node_find_component (node, "collider3d") != NULL || lrg_node_find_component (node, "rigid-body3d") != NULL;
+	if (lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_LIGHT
+	    && (!solid || (lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_PRIMITIVE && lrg_node_visual_get_kind (visual) != LRG_NODE_VISUAL_MESH_ASSET)))
 		lrg_node_set_visual (node, NULL);
 	return TRUE;
 }
