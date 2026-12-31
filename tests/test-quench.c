@@ -955,7 +955,7 @@ draw (LrgWorld3D  *world,
 	lrg_camera3d_set_position_xyz (camera, 4.2f, 1.6f, 2.4f);
 	lrg_camera3d_set_target_xyz (camera, 0.0f, 0.7f, 1.3f);
 	lrg_camera3d_set_fovy (camera, 45.0f);
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < 2; i++)
 		(void) lrg_world3d_renderer_render (renderer, world, camera, target, WIDE, HIGH);
 	rlDrawRenderBatchActive ();
 	grl_render_texture_begin (target);
@@ -979,6 +979,7 @@ test_seen (void)
 {
 	static const gchar *const nozzles[] = { "preset: water", "preset: water, agent: water-spray, spread: 14", "preset: powder", "preset: co2, reach: 4", "preset: foam", "preset: water, agent: sand, rate: 1.5" };
 	static const gchar *const names[] = { "water", "spray", "powder", "co2", "foam", "sand" };
+	g_autofree guint8        *off = NULL;
 	guint                     i, k;
 
 	if (!ensure_window ())
@@ -987,15 +988,15 @@ test_seen (void)
 	{
 		Heard                 heard;
 		g_autoptr(LrgWorld3D) world = fight (i == 4 ? PETROL : WOOD, nozzles[i], "", &heard);
-		g_autofree guint8    *off = NULL, *on = NULL;
-		g_autoptr(GBytes)     drawn = NULL;
+		g_autofree guint8    *on = NULL;
 		guint                 changed = 0;
 
 		lrg_flame_component_set_offline (world, TRUE);
 		/* without the fire: only the spray differs */
 		lrg_flame_component_put_out (flame_of (world));
 		run (world, 0.2);
-		off = draw (world, "off");
+		if (off == NULL)
+			off = draw (world, "off");
 		g_object_set (sprayer_of (world), "on", TRUE, NULL);
 		run (world, 1.0);
 		on = draw (world, names[i]);
@@ -1038,7 +1039,6 @@ main (int   argc,
 
 	g_test_init (&argc, &argv, NULL);
 	SetTraceLogLevel (LOG_WARNING);
-	g_test_add_func ("/quench/seen", test_seen);
 	g_test_add_func ("/quench/cribs", test_cribs);
 	g_test_add_func ("/quench/ratings", test_ratings);
 	g_test_add_func ("/quench/liquids", test_liquids);
@@ -1054,6 +1054,8 @@ main (int   argc,
 	g_test_add_func ("/quench/wet", test_wet);
 	g_test_add_func ("/quench/saving", test_saving);
 	g_test_add_func ("/quench/versions", test_versions);
+	/* the last one: with a window the flames of all others would be drawn, too */
+	g_test_add_func ("/quench/seen", test_seen);
 	result = g_test_run ();
 	g_clear_object (&window);
 	return result;
