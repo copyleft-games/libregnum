@@ -54,16 +54,16 @@ static const Part parts[] = {
 	  { 0.70f, 1.52f, 0.62f }, { 0.655f, 1.49f, 0.0f }, 24.0f,
 	  "A dud", "The hammer falls, and nothing comes" },
 	{ CUT_1911, 1.0, 0.0015, { 0.9 }, 0, 40.0f, 0.13, 3.0, 0.0, 7.6, LRG_ACTION_JAM_DOUBLE_FEED,
-	  { 0.70f, 1.52f, 0.62f }, { 0.655f, 1.49f, 0.0f }, 25.0f,
+	  { 0.70f, 1.49f, 0.70f }, { 0.655f, 1.44f, 0.0f }, 26.0f,
 	  "Sand in the chamber", "The case stays in, and the next one runs into it" },
 	{ CUT_1911, 0.02, 0.0, { 0.9, 1.9, 11.6 }, 1, 12.0f, 0.12, 3.0, 0.0, 12.6, LRG_ACTION_JAM_SQUIB,
-	  { 0.80f, 1.53f, 0.72f }, { 0.72f, 1.49f, 0.0f }, 26.0f,
+	  { 0.80f, 1.50f, 0.78f }, { 0.72f, 1.42f, 0.0f }, 27.0f,
 	  "Hardly any powder", "The bullet is still in the barrel: nobody should fire now" },
 	{ CUT_556, 1.0, 0.001, { 0.9, 13.0, 13.5, 14.0 }, 0, 40.0f, 0.13, 2.6, 5.0, 15.0, LRG_ACTION_JAM_FEED,
-	  { 0.70f, 1.57f, 1.22f }, { 0.64f, 1.53f, 0.0f }, 30.0f,
+	  { 0.70f, 1.53f, 1.30f }, { 0.64f, 1.46f, 0.0f }, 31.0f,
 	  "A gram of sand", "No hand gets this going again: it has to be taken apart" },
 	{ RIFLE, 1.0, 0.0, { 0.0 }, 0, 1.0f, 0.0, 0.0, 0.0, 0.0, LRG_ACTION_JAM_NONE,
-	  { 1.42f, 1.66f, 1.35f }, { 0.98f, 1.51f, 0.0f }, 36.0f,
+	  { 1.55f, 1.62f, 1.60f }, { 1.22f, 1.48f, 0.0f }, 39.0f,
 	  "320 rounds without a pause", "The barrel gets hot, bends and wears, and the group opens" },
 };
 
@@ -414,7 +414,7 @@ write_dirty (ExampleDrive *drive)
 	g_object_get (dirty->gun[part->gun], "apart", &apart, NULL);
 	slower = drive->slow > 1.0f ? g_strdup_printf ("%.0f times slower", (gdouble) drive->slow) : NULL;
 	example_drive_panel (drive, 1370.0f, 896.0f, 500.0f, 130.0f);
-	example_drive_write (drive, FALSE, 1400.0f, 910.0f, amber, apart > 0.0f ? "in pieces" : name_jam (now.jam));
+	example_drive_write (drive, FALSE, 1400.0f, 910.0f, amber, apart > 0.0f ? "in pieces" : now.hand != LRG_ACTION_HAND_NONE ? "what clears it" : name_jam (now.jam));
 	example_drive_write (drive, FALSE, 1400.0f, 962.0f, white, apart > 0.0f ? "clean and oil it" : slower != NULL ? slower : name_hand (now.hand));
 }
 
@@ -442,7 +442,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"dirty-gun", "Five jams and what clears them, a rifle in pieces, and a barrel that gets hot.",
-		"dirty-gun.rlevel", 120.0, sizeof (Dirty), open_dirty, step_dirty, look_dirty, write_dirty, check_dirty
+		"dirty-gun.rlevel", 103.0, sizeof (Dirty), open_dirty, step_dirty, look_dirty, write_dirty, check_dirty
 	};
 
 	return example_drive_main (argc, argv, &show);

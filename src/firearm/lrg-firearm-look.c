@@ -161,12 +161,13 @@ void
 _lrg_firearm_look_color (gdouble  kelvin,
                          gfloat  *out)
 {
-	/* as smiths name it: 550 C faint red, 750 cherry, 900 orange, 1100 yellow */
+	/* as smiths name it: 550 C faint red, 750 cherry, 900 orange, 1100 yellow.  By
+	 * day the first of it is hardly seen: what is hot gets brighter much faster than hotter */
 	const gdouble t = CLAMP ((kelvin - SEEN) / 600.0, 0.0, 1.0);
 
-	out[0] = (gfloat) MIN (2.2 * t, 1.0);
-	out[1] = (gfloat) (0.85 * t * t);
-	out[2] = (gfloat) (0.35 * t * t * t);
+	out[0] = (gfloat) MIN (2.0 * t * t, 1.0);
+	out[1] = (gfloat) (0.80 * t * t * t);
+	out[2] = (gfloat) (0.35 * t * t * t * t);
 }
 
 void
