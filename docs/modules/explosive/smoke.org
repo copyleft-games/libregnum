@@ -47,3 +47,9 @@ Hot gas swells and throws the smoke aside, then cools and draws some of it back.
 - It is only seen. An AI that shall not see through it needs to be told; nothing of the graphics card is asked for what decides a game.
 - One colour a cloud; two tins of the same colour near each other share one.
 - How light scatters within is a sum over six steps to the sun, not a path tracer.
+
+** Blasts in smoke
+:PROPERTIES:
+:CUSTOM_ID: explosive-smoke-blast
+:END:
+A charge that goes off in the smoke of a =smoke3d= throws it aside: the air round it is clear, and what was there lies in a shell round that. The hole is 5.5 m wide on each side for 1 kg and grows with the third root of the mass: 3.2 m for a hand grenade. Wind and whatever still smokes close it, so it stays for seconds only where the air is calm. How far it reaches is set by its look; the gas of the charge alone would clear some 1.3 m for a grenade. =lrg_flame_clear()= does the same to a box of one's own.

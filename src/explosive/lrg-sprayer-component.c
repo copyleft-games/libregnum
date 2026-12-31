@@ -527,8 +527,8 @@ throw_drops (LrgSprayerComponent *self,
 		gfloat radius, grows, falls, drags, thick, dark, stays;
 		guint8 lands;
 	} looks[] = {
-		{ 14u, 0.045f, 0.12f, 9.81f, 0.0f, 0.90f, -0.45f, 0.0f, 0u },     /* a jet */
-		{ 14u, 0.075f, 0.55f, 9.81f, 0.0f, 0.30f, -0.45f, 0.0f, 0u },     /* drops */
+		{ 14u, 0.034f, 0.05f, 9.81f, 0.0f, 0.50f, 0.12f, 0.35f, 3u },     /* a jet, which splashes */
+		{ 14u, 0.075f, 0.50f, 9.81f, 0.0f, 0.20f, 0.05f, 0.20f, 3u },     /* drops */
 		{ 7u, 0.080f, 0.55f, 0.10f, 1.2f, 1.00f, -0.2f, 2.2f, 1u },     /* powder hangs in the air */
 		{ 6u, 0.070f, 0.45f, 0.60f, 1.6f, 0.60f, -0.8f, 0.7f, 1u },     /* snow of carbon dioxide */
 		{ 11u, 0.050f, 0.08f, 9.81f, 0.0f, 3.00f, -0.7f, 6.0f, 2u },     /* foam lies where it falls */
@@ -625,10 +625,17 @@ move_drops (LrgSprayerComponent *self,
 		if (flew && drop->age >= drop->flies)
 		{
 			/* it is where the way ends */
-			const gfloat keeps = drop->lands == 1u ? 0.12f : 0.0f;
-
+			if (drop->lands == 3u)
+			{
+				for (k = 0; k < 3; k++)
+					drop->speed[k] = 0.06f * drop->speed[k] + 2.6f * (luck (self) - (k == 1u ? 0.15f : 0.5f));
+				drop->radius *= 1.4f;
+				drop->grows = 0.5f;
+				drop->thick *= 0.35f;
+				continue;
+			}
 			for (k = 0; k < 3; k++)
-				drop->speed[k] = keeps * drop->speed[k] + (drop->lands == 1u ? 0.9f * (luck (self) - 0.5f) : 0.0f);
+				drop->speed[k] = (drop->lands == 1u ? 0.12f : 0.0f) * drop->speed[k] + (drop->lands == 1u ? 0.9f * (luck (self) - 0.5f) : 0.0f);
 			drop->falls = 0.0f;
 			drop->grows *= drop->lands == 1u ? 0.7f : 0.25f;
 			if (drop->lands == 2u)

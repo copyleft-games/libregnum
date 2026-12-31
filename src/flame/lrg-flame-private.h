@@ -50,6 +50,14 @@ typedef struct
 	gdouble joules;
 } FlamePush;
 
+typedef struct
+{
+	gfloat point[3];
+	gfloat radius;
+	gfloat lasts;       /* s until it is so wide */
+	gfloat age;
+} FlameHole;
+
 /* What all flames of one card share */
 typedef struct
 {
@@ -79,6 +87,7 @@ struct _LrgFlame
 	GArray          *burners;        /* FlameBurner */
 	GArray          *solids;         /* FlameSolid */
 	GArray          *pushes;         /* FlamePush */
+	GArray          *holes;          /* FlameHole */
 	GArray          *threads;        /* SmokeThread */
 	gboolean         solids_new;
 	guint8          *shut;           /* of each cell: 0 for air */
