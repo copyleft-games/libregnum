@@ -650,11 +650,13 @@ static const gchar *shift_source =
 	"}\n";
 
 /* A blast throws the smoke outwards: each shell goes to where as much air lies within it as before
- * and the hole besides, so none is lost.  The hole is no ball but ragged, as they are. */
+ * and the hole besides, so none is lost; but for what is torn apart on the way (u_keeps).  The hole
+ * is no ball but ragged, as they are. */
 static const gchar *clear_source =
 	HEAD S_MAP K_MAP OUT16
 	"uniform vec4 u_hole;\n"         /* cells: its middle, and how wide it is now */
 	"uniform float u_was;\n"         /* and was */
+	"uniform float u_keeps;\n"       /* of what is close round it, in this step */
 	"void main () {\n" CELL
 	"	vec4 now = texelFetch (u_s, c, 0);\n"
 	"	vec3 d = vec3 (c) + 0.5 - u_hole.xyz;\n"
@@ -665,6 +667,7 @@ static const gchar *clear_source =
 	"	float cube = r * r * r - wide * wide * wide + old * old * old;\n"
 	"	vec4 from = vec4 (0.0, 0.0, 1.0, 0.0);\n"
 	"	if (cube > 0.0 && texelFetch (u_solid, c, 0).x < 0.5) from = texture (u_s, (u_hole.xyz + d / r * pow (cube, 1.0 / 3.0)) / vec3 (u_n));\n"
+	"	from.yw *= mix (u_keeps, 1.0, smoothstep (1.1, 1.5, r / max (wide, 1e-3)));\n"
 	/* the heat stays: that is what lrg_flame_push() is for */
 	"	imageStore (o_a, c, ring (c) ? now : vec4 (now.x, from.yzw));\n"
 	"}\n";
@@ -1008,16 +1011,18 @@ void
 lrg_flame_clear (LrgFlame     *self,
                  const gfloat *point,
                  gfloat        radius,
-                 gfloat        seconds)
+                 gfloat        seconds,
+                 gfloat        keeps)
 {
 	FlameHole one;
 
 	g_return_if_fail (LRG_IS_FLAME (self));
 	g_return_if_fail (point != NULL);
-	if (!(radius > 0.0f) || !isfinite (radius + point[0] + point[1] + point[2]) || !(seconds >= 0.0f) || !isfinite (seconds) || self->holes->len >= 16u)
+	if (!(radius > 0.0f) || !isfinite (radius + point[0] + point[1] + point[2]) || !(seconds >= 0.0f) || !isfinite (seconds) || !(keeps >= 0.0f) || self->holes->len >= 16u)
 		return;
 	memcpy (one.point, point, sizeof one.point);
 	one.radius = radius;
+	one.keeps = CLAMP (keeps, 1e-3f, 1.0f);
 	one.lasts = MAX (seconds, 1e-3f);
 	one.age = 0.0f;
 	g_array_append_val (self->holes, one);
@@ -1476,6 +1481,7 @@ clear_holes (LrgFlame *self,
 		at[3] = hole->radius / self->h * sqrtf (now);
 		lrg_gpu_program_set_floats (program, "u_hole", at, 4);
 		lrg_gpu_program_set_float (program, "u_was", hole->radius / self->h * sqrtf (was));
+		lrg_gpu_program_set_float (program, "u_keeps", powf (hole->keeps, now - was));
 		lrg_gpu_texture3d_bind_sampler (self->s, 2);
 		lrg_gpu_texture3d_bind_sampler (self->solid, 5);
 		lrg_gpu_texture3d_bind_image (self->q, 0, TRUE);

@@ -270,15 +270,16 @@ test_clear (void)
 	(void) lrg_flame_set_burner (self, 20, at, 0.0f, NULL, 0.0);
 	run (self, 0.1);
 	weigh_smoke (self, at, 0.25f, &near[0], &all[0]);
-	lrg_flame_clear (self, at, NAN, 0.1f);
-	lrg_flame_clear (self, at, 0.4f, NAN);
-	lrg_flame_clear (self, at, -1.0f, 0.1f);
+	lrg_flame_clear (self, at, NAN, 0.1f, 1.0f);
+	lrg_flame_clear (self, at, 0.4f, NAN, 1.0f);
+	lrg_flame_clear (self, at, 0.4f, 0.1f, NAN);
+	lrg_flame_clear (self, at, -1.0f, 0.1f, 1.0f);
 	lrg_flame_step (self, DT);
 	weigh_smoke (self, at, 0.25f, &near[1], &all[1]);
 	g_assert_cmpfloat (near[1], >, 0.6 * near[0]);
 	/* a hole in a larger cloud: it is three cells wide, so its rim is not exact */
 	weigh_smoke (self, at, 0.09f, &near[0], &all[0]);
-	lrg_flame_clear (self, at, 0.15f, 0.05f);
+	lrg_flame_clear (self, at, 0.15f, 0.05f, 1.0f);
 	run (self, 0.06);
 	weigh_smoke (self, at, 0.09f, &near[1], &all[1]);
 	g_test_message ("%.2f g of %.2f within 9 cm before, %.2f of %.2f after", near[0], all[0], near[1], all[1]);
@@ -286,13 +287,21 @@ test_clear (void)
 	g_assert_cmpfloat (near[1], <, 0.25 * near[0]);
 	g_assert_cmpfloat (fabs (all[1] - all[0]), <, 0.15 * all[0]);
 	/* and one that is larger than it: the shell is thinner than a cell, and some gets lost */
-	lrg_flame_clear (self, at, 0.4f, 0.05f);
+	lrg_flame_clear (self, at, 0.4f, 0.05f, 1.0f);
 	run (self, 0.1);
 	weigh_smoke (self, at, 0.25f, &near[1], &all[1]);
 	g_test_message ("%.2f of %.2f within 25 cm after a larger one", near[1], all[1]);
 	g_assert_cmpfloat (near[1], <, 0.05 * all[0]);
 	g_assert_cmpfloat (all[1], >, 0.6 * all[0]);
 	g_assert_cmpfloat (all[1], <, 1.1 * all[0]);
+	/* and a blast that tears it apart */
+	all[0] = all[1];
+	lrg_flame_clear (self, at, 0.55f, 0.05f, 0.1f);
+	run (self, 0.1);
+	weigh_smoke (self, at, 0.25f, &near[1], &all[1]);
+	g_test_message ("%.2f of %.2f g are left of what was torn apart", all[1], all[0]);
+	g_assert_cmpfloat (all[1], <, 0.5 * all[0]);
+	g_assert_cmpfloat (all[1], >, 0.02 * all[0]);
 }
 
 static void

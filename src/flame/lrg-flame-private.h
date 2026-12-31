@@ -55,6 +55,7 @@ typedef struct
 	gfloat point[3];
 	gfloat radius;
 	gfloat lasts;       /* s until it is so wide */
+	gfloat keeps;       /* the share of what was in it that is still seen */
 	gfloat age;
 } FlameHole;
 

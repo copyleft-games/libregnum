@@ -18,7 +18,6 @@
 
 #define THROWS   (1.0)
 #define SECOND   (25.0)       /* the other grenade */
-#define SMOKES   (22.0)       /* s that the tin burns */
 #define SLOW     (10.0f)
 
 /* the bursts: from when to when in the level, and how far the gun swings meanwhile, radians */
@@ -123,7 +122,7 @@ ease (gdouble t)
 static void
 step_screen (ExampleDrive *drive)
 {
-	static const gfloat first[3] = { 4.3f, 2.8f, -2.8f }, second[3] = { 2.6f, 3.0f, -2.95f };
+	static const gfloat first[3] = { 4.3f, 2.8f, -2.8f }, second[3] = { 0.65f, 3.0f, -3.7f };
 	Screen             *screen = (Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 
@@ -157,14 +156,6 @@ step_screen (ExampleDrive *drive)
 			lrg_entity3d_set_rotation_euler (screen->mount, euler);
 		}
 		lrg_firearm_component_set_trigger (screen->gun, pulled);
-	}
-	/* the tin has burnt out by the time of the second one, so that one sees what that does */
-	if (lrg_grenade_component_has_gone_off (screen->tin))
-	{
-		LrgComponent *smoke = lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (screen->tin)), LRG_TYPE_SMOKE_COMPONENT);
-
-		if (smoke != NULL && clock >= SMOKES)
-			lrg_smoke_component_stop (LRG_SMOKE_COMPONENT (smoke));
 	}
 	if (screen->bang <= 0.0 && lrg_grenade_component_has_gone_off (screen->round))
 	{
@@ -205,18 +196,15 @@ look_screen (ExampleDrive *drive,
              gfloat       *target,
              gfloat       *fov)
 {
-	/* where the thrower stands; over the rifle; wide; and the board */
+	/* where the thrower stands; over the gun; and wide */
 	static const gfloat hand[7] = { -5.4f, 1.8f, 7.2f, -2.6f, 0.8f, 0.0f, 48.0f }, over[7] = { 0.98f, 1.66f, 6.9f, 0.30f, 1.16f, 0.0f, 42.0f };
-	static const gfloat wide[7] = { -1.2f, 1.9f, 9.6f, 0.9f, 1.15f, 0.2f, 50.0f }, board[7] = { 2.75f, 1.25f, 1.35f, 4.1f, 1.02f, 2.3f, 44.0f };
-	const Screen       *screen = (const Screen *) drive->own;
+	static const gfloat wide[7] = { -2.4f, 1.9f, 8.8f, -0.7f, 1.25f, 0.0f, 50.0f };
 	const gdouble       clock = drive->clock;
 
 	if (clock < 20.6)
 		mix_views (hand, over, ease ((clock - 6.0) / 5.0), eye, target, fov);
-	else if (screen->bang <= 0.0 || clock < screen->bangs + 7.0)
-		mix_views (over, wide, ease ((clock - 20.6) / 3.0), eye, target, fov);
 	else
-		mix_views (wide, board, ease ((clock - screen->bangs - 7.0) / 3.0), eye, target, fov);
+		mix_views (over, wide, ease ((clock - 20.6) / 3.0), eye, target, fov);
 }
 
 static void
@@ -241,9 +229,9 @@ write_screen (ExampleDrive *drive)
 	}
 	else if (screen->thrown[1])
 	{
-		first = "Hand grenade beside it";
+		first = "Hand grenade in the smoke";
 		second = drive->slow > 1.0f ? g_strdup_printf ("%.0f times slower", (gdouble) drive->slow)
-		       : screen->bang > 0.0 && drive->clock > screen->bangs + 7.0 ? g_strdup_printf ("%u pieces hit this board", screen->holes[1]) : g_strdup ("180 g and a casing of steel");
+		       : screen->bang > 0.0 ? g_strdup ("it closes as the tin smokes on") : g_strdup ("180 g and a casing of steel");
 	}
 	if (first == NULL)
 		return;
@@ -268,7 +256,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"smoke-screen", "A smoke grenade, shots through its smoke, and a hand grenade beside it.",
-		"smoke-screen.rlevel", 58.0, sizeof (Screen), open_screen, step_screen, look_screen, write_screen, check_screen
+		"smoke-screen.rlevel", 52.0, sizeof (Screen), open_screen, step_screen, look_screen, write_screen, check_screen
 	};
 
 	return example_drive_main (argc, argv, &show);
