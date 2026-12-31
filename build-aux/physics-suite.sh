@@ -553,6 +553,10 @@ test-flesh /flesh/numbers/seat
 test-flesh /flesh/numbers/belly
 test-flesh /flesh/numbers/hip
 test-flesh /flesh/numbers/landings
+test-projectile /projectile/speeds
+test-terminal /terminal/steel
+test-terminal /terminal/gelatine
+test-terminal /terminal/armour
 test-wound /wound/gelatine
 test-wound /wound/before
 test-blood /blood/drops

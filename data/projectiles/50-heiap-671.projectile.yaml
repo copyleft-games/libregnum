@@ -1,0 +1,17 @@
+# 50-heiap-671.projectile.yaml - .50, 43.5 g, explosive, incendiary, with a hard core
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses rounded from published ones; the rest is guessed.
+name: .50, 671 gr HEIAP
+curve: g7
+coefficient: 0.340
+diameter: 0.01295
+length: 0.0600
+parts:
+  - {part: penetrator, material: tungsten-carbide, mass: 0.0150, width: 0.0076, length: 0.0222}
+  - {part: payload, material: magnesium, mass: 0.0010, acts: burns}
+  - {part: payload, material: nylon, mass: 0.0009, acts: bursts}
+  - {part: core, material: mild-steel, mass: 0.0126}
+  - {part: jacket, material: copper, mass: 0.0140}

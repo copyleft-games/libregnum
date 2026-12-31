@@ -138,6 +138,38 @@ test_methods (EditorAppFixture *f,
 	refused (f, "{'id':15,'method':'firearm.fire','params':{'rate':0}}", "rate");
 	refused (f, "{'id':16,'method':'firearm.fire','params':{'distance':-1}}", "distance");
 
+	/* what it goes through: the vest stops the pistol and not a rifle, and a hard core more than ball */
+	{
+		g_autoptr(JsonNode) soft = efx_ipc_result (f, "{'id':30,'method':'firearm.strike'}");
+		g_autoptr(JsonNode) ball = efx_ipc_result (f, "{'id':31,'method':'firearm.strike','params':{'firearm':'rifle-308','cartridge':'7-62x51-fmj','target':'mild-steel 15 mm'}}");
+		g_autoptr(JsonNode) hard = efx_ipc_result (f, "{'id':32,'method':'firearm.strike','params':{'firearm':'rifle-308','cartridge':'7-62x51-ap','target':'mild-steel 15 mm','distance':100}}");
+		JsonArray          *all = json_object_get_array_member (json_node_get_object (soft), "targets");
+		JsonObject         *vest = json_array_get_object_element (all, 0);
+		JsonObject         *held = json_array_get_object_element (json_object_get_array_member (json_node_get_object (ball), "targets"), 0);
+		JsonObject         *gone = json_array_get_object_element (json_object_get_array_member (json_node_get_object (hard), "targets"), 0);
+
+		g_assert_cmpuint (json_array_get_length (all), ==, 12);
+		g_assert_false (json_object_get_boolean_member (vest, "through"));
+		g_assert_cmpfloat (json_object_get_double_member (vest, "clay_mm"), >, 15.0);
+		g_assert_cmpfloat (json_object_get_double_member (vest, "clay_mm"), <, 44.0);
+		g_assert_false (json_object_get_boolean_member (held, "through"));
+		g_assert_true (json_object_get_boolean_member (gone, "through"));
+		g_assert_true (json_object_get_boolean_member (gone, "only_core"));
+		g_assert_cmpfloat (number (hard, "speed"), <, 800.0);
+	}
+	/* the same cartridge with a heavier bullet, and with a faster one */
+	{
+		g_autoptr(JsonNode) heavy = efx_ipc_result (f, "{'id':36,'method':'firearm.info','params':{'firearm':'pistol-9mm','cartridge':'9x19-fmj','grains':147}}");
+		g_autoptr(JsonNode) fast = efx_ipc_result (f, "{'id':37,'method':'firearm.info','params':{'firearm':'pistol-9mm','cartridge':'9x19-fmj','grains':115,'speed':420}}");
+
+		g_assert_cmpfloat_with_epsilon (number (heavy, "grains"), 147.0, 0.01);
+		g_assert_cmpfloat (number (heavy, "speed"), <, number (fast, "speed") - 60.0);
+	}
+	refused (f, "{'id':38,'method':'firearm.info','params':{'firearm':'pistol-9mm','grains':-3}}", "grains");
+	refused (f, "{'id':33,'method':'firearm.strike','params':{'target':'moonstone 5 mm'}}", "moonstone");
+	refused (f, "{'id':34,'method':'firearm.strike','params':{'firearm':'rifle-308','cartridge':'45-acp-fmj'}}", "error");
+	refused (f, "{'id':35,'method':'firearm.strike','params':{'distance':-1}}", "distance");
+
 	/* what will not work */
 	{
 		g_autofree gchar *text = NULL, *worse = NULL;
@@ -199,6 +231,22 @@ test_panel (EditorAppFixture *f,
 	efx_frames (f, 2);
 	g_test_message ("%s", lrg_editor_firearm_panel_get_advice (panel));
 	g_assert_nonnull (strstr (lrg_editor_firearm_panel_get_advice (panel), "10 shots at 25 m"));
+
+	/* and what it goes through, which takes the place of its flight */
+	{
+		GListModel *targets = lrg_table_get_model (LRG_TABLE (efx_find (f, "firearm-targets")));
+
+		g_assert_cmpuint (g_list_model_get_n_items (targets), ==, 0);
+		g_assert_true (lrg_editor_actions_activate (lrg_editor_app_get_actions (f->app), "firearm.targets"));
+		efx_frames (f, 2);
+		g_assert_cmpuint (g_list_model_get_n_items (targets), ==, 12);
+		g_assert_true (lrg_widget_get_visible (efx_find (f, "firearm-targets")));
+		g_assert_false (lrg_widget_get_visible (efx_find (f, "firearm-flight")));
+		g_assert_true (lrg_editor_actions_activate (lrg_editor_app_get_actions (f->app), "firearm.targets"));
+		efx_frames (f, 2);
+		g_assert_cmpuint (g_list_model_get_n_items (targets), ==, 0);
+		g_assert_true (lrg_widget_get_visible (efx_find (f, "firearm-flight")));
+	}
 
 	/* one of one's own, that has not fired */
 	{

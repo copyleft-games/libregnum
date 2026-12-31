@@ -15,6 +15,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../substance/lrg-failure.h"
 #include "lrg-trajectory.h"
 
 G_BEGIN_DECLS
@@ -46,6 +47,27 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_projectile_piece_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_PROJECTILE_PIECE (lrg_projectile_piece_get_type ())
 
+/**
+ * LrgProjectileActs:
+ * @LRG_PROJECTILE_ACTS_NONE: it does nothing when it hits
+ * @LRG_PROJECTILE_ACTS_BURNS: it flashes up on what is hard, and lights what burns
+ * @LRG_PROJECTILE_ACTS_BURSTS: it goes off there
+ *
+ * What a payload does.
+ *
+ * Since: 0.53
+ */
+typedef enum
+{
+	LRG_PROJECTILE_ACTS_NONE,
+	LRG_PROJECTILE_ACTS_BURNS,
+	LRG_PROJECTILE_ACTS_BURSTS
+} LrgProjectileActs;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_projectile_acts_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_PROJECTILE_ACTS (lrg_projectile_acts_get_type ())
+
 typedef struct _LrgProjectilePart LrgProjectilePart;
 
 /**
@@ -55,6 +77,7 @@ typedef struct _LrgProjectilePart LrgProjectilePart;
  * @mass: kg
  * @width: m across; 0 when nobody said it
  * @length: m along; 0 when nobody said it
+ * @acts: what a payload does when it hits.  Since 0.53
  *
  * One part of a projectile.
  *
@@ -67,6 +90,7 @@ struct _LrgProjectilePart
 	gdouble            mass;
 	gdouble            width;
 	gdouble            length;
+	LrgProjectileActs  acts;
 };
 
 #define LRG_TYPE_PROJECTILE (lrg_projectile_get_type ())
@@ -170,5 +194,62 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_projectile_get_part (LrgProjectile     *self,
                                   guint              index,
                                   LrgProjectilePart *out);
+
+/**
+ * LRG_GRAIN:
+ *
+ * One grain in kg: bullets are sold by it.
+ *
+ * Since: 0.53
+ */
+#define LRG_GRAIN (6.479891e-5)
+
+/**
+ * lrg_projectile_get_grains:
+ * @self: an #LrgProjectile
+ *
+ * Returns: what it weighs, in grains of 64.8 mg
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_projectile_get_grains (LrgProjectile *self);
+
+/**
+ * lrg_projectile_with_grains:
+ * @self: an #LrgProjectile
+ * @grains: what it shall weigh
+ * @error: return location for an error
+ *
+ * The same kind of bullet, heavier or lighter: as wide, and longer or shorter by its weight.
+ * Core and jacket take up the difference, a penetrator and a payload stay what they are.  Its
+ * ballistic coefficient goes with the weight, as it does for one shape.
+ *
+ * Returns: (transfer full) (nullable): the bullet, or %NULL when it would be less than half or
+ *   more than twice as heavy, or have no core left (%LRG_FIREARM_ERROR_SPEC)
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+LrgProjectile * lrg_projectile_with_grains (LrgProjectile  *self,
+                                            gdouble         grains,
+                                            GError        **error);
+
+/**
+ * lrg_projectile_make_load:
+ * @self: an #LrgProjectile
+ * @speed: m/s
+ * @out: (out caller-allocates): what a thing or somebody is hit with
+ *
+ * A lead core in a jacket begins to flow at 100 MPa, and one of something else at the yield
+ * strength of that.  A penetrator becomes the core of the load, with strength and hardness
+ * of its #LrgSubstance.  The nose is pointed when the drag goes by G7.
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_projectile_make_load (LrgProjectile *self,
+                               gdouble        speed,
+                               LrgLoad       *out);
 
 G_END_DECLS

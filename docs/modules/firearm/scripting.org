@@ -79,6 +79,19 @@ assert speeds[1] > speeds[0] + 30.0
 assert "pistol-1911" in Lrg.Firearm.list()
 #+end_src
 
+Two bullets in a block of [[file:../substance/gelatin.org][gelatine]], without a level:
+
+#+begin_src python
+block = Lrg.Gelatin.new(0.15, 0.15, 0.6)
+depths = []
+for name, speed in (("45-fmj-230", 255.0), ("45-jhp-230", 265.0)):
+    bullet = Lrg.Projectile.find(name).make_load(speed)
+    track, *rest = block.shoot(None, [0, 0, 0.3], [0, 0, -1], 0.0, bullet, 0.02)
+    found, what = block.get_track(track)
+    depths.append(what.depth)
+assert depths[0] > depths[1] + 0.05 and block.get_n_tracks() == 2
+#+end_src
+
 ** JavaScript
 :PROPERTIES:
 :CUSTOM_ID: firearm-scripting-js
@@ -109,6 +122,18 @@ A gun of one's own:
 const own = Lrg.Firearm.new_from_data('name: Long one\ncartridge: 45-acp\naction: {kind: recoil}\nbarrel: {length: 0.4}\n', -1, null);
 check(own.get_name() === 'Long one', own.get_name());
 check(Math.abs(own.get_barrel().length - 0.4) < 1e-6, `${own.get_barrel().length} m`);
+#+end_src
+
+How far 5 m of water let a bullet go:
+
+#+begin_src js
+const steel = Lrg.SubstanceLibrary.get_default().get('hardened-armour-steel');
+check(steel.ask('hardness', NaN, NaN, NaN) > 4e9, 'hard');
+const depth = (name, speed) => {
+    const [got] = Lrg.Projectile.find(name).make_load(speed).go_through_liquid(null, 1000, 5, 0.02);
+    return got;
+};
+check(depth('50-ball-660', 850) > 1.5 * depth('5-56-fmj-55', 960), 'heavy ones go on');
 #+end_src
 
 ** Lua

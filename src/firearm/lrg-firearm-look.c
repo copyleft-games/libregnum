@@ -26,6 +26,8 @@ struct _FirearmLook
 {
 	GPtrArray   *streaks;       /* LrgEntity3D, in the level */
 	guint        used;
+	GPtrArray   *bullets;       /* LrgEntity3D, in the level */
+	guint        used_bullets;
 	LrgEntity3D *glow;          /* below the gun */
 	LrgMaterial *hot;
 	gdouble      kelvin;        /* that the colour is for */
@@ -37,6 +39,7 @@ _lrg_firearm_look_new (void)
 	FirearmLook *self = g_new0 (FirearmLook, 1);
 
 	self->streaks = g_ptr_array_new_with_free_func (g_object_unref);
+	self->bullets = g_ptr_array_new_with_free_func (g_object_unref);
 	return self;
 }
 
@@ -58,6 +61,8 @@ _lrg_firearm_look_free (FirearmLook *self)
 		return;
 	g_ptr_array_foreach (self->streaks, (GFunc) (void (*) (void)) take_away, NULL);
 	g_ptr_array_unref (self->streaks);
+	g_ptr_array_foreach (self->bullets, (GFunc) (void (*) (void)) take_away, NULL);
+	g_ptr_array_unref (self->bullets);
 	if (self->glow != NULL)
 		take_away (self->glow);
 	g_clear_object (&self->glow);
@@ -94,7 +99,7 @@ make_shine (const gchar  *name,
 void
 _lrg_firearm_look_begin (FirearmLook *self)
 {
-	self->used = 0;
+	self->used = self->used_bullets = 0;
 }
 
 void
@@ -155,6 +160,54 @@ _lrg_firearm_look_end (FirearmLook *self)
 
 	for (i = self->used; i < self->streaks->len; i++)
 		lrg_entity3d_set_visible (g_ptr_array_index (self->streaks, i), FALSE);
+	for (i = self->used_bullets; i < self->bullets->len; i++)
+		lrg_entity3d_set_visible (g_ptr_array_index (self->bullets, i), FALSE);
+}
+
+void
+_lrg_firearm_look_bullet (FirearmLook  *self,
+                          LrgWorld3D   *world,
+                          LrgMeshData  *mesh,
+                          LrgMaterial  *material,
+                          gfloat        base,
+                          const gfloat *at,
+                          const gfloat *way)
+{
+	LrgEntity3D *bullet;
+	gfloat       turn[4];
+	/* from looking along -Z to along its way: round Z x way */
+	gfloat       axis[3] = { way[1], -way[0], 0.0f };
+	const gfloat size = hypotf (axis[0], axis[1]);
+
+	if (self->used_bullets == self->bullets->len)
+	{
+		g_autoptr(LrgMeshRendererComponent) look = lrg_mesh_renderer_component_new_mesh_data (mesh);
+		g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
+		g_autoptr(LrgEntity3D)              shape = lrg_entity3d_new_with_name ("Shape");
+		const gfloat                        back[3] = { 0.0f, 0.0f, base };
+
+		bullet = lrg_entity3d_new_with_name ("Bullet");
+		lrg_mesh_renderer_component_set_material (look, G_OBJECT (material));
+		lrg_air_surface_component_set_solid (surface, FALSE);
+		lrg_entity3d_add_component (shape, LRG_COMPONENT (look));
+		lrg_entity3d_add_component (bullet, LRG_COMPONENT (surface));
+		lrg_entity3d_set_position (shape, back);
+		lrg_entity3d_add_child (bullet, shape);
+		g_ptr_array_add (self->bullets, bullet);
+		lrg_world3d_add_entity (world, bullet);
+	}
+	bullet = g_ptr_array_index (self->bullets, self->used_bullets++);
+	if (size > 1e-6f)
+	{
+		axis[0] /= size;
+		axis[1] /= size;
+	}
+	else
+		axis[0] = 1.0f;
+	lrg_math3d_quat_from_axis_angle (axis, atan2f (size, -way[2]), turn);
+	lrg_entity3d_set_position (bullet, at);
+	lrg_entity3d_set_rotation (bullet, turn);
+	lrg_entity3d_set_visible (bullet, TRUE);
 }
 
 void

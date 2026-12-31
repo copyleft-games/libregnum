@@ -12,10 +12,15 @@
 
 #include "../core/lrg-data-folders-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
+#include "../core/lrg-detmath-private.h"
+#include "../substance/lrg-substance-library.h"
 #include "lrg-cartridge.h"
 #include "lrg-projectile.h"
 
 #define ENDING ".projectile.yaml"
+#define LEAD   (1e8)       /* Pa at which a jacketed core of lead flows, as elsewhere in the engine */
+#define BURNS  (8.0e6)     /* J/kg of an incendiary, the oxygen with it; metal alone has three times that: a guess */
+#define BURSTS (5.0e6)     /* J/kg, of explosives in general */
 #define AGREES (0.03)      /* by which the parts may weigh more or less than the whole */
 
 struct _LrgProjectile
@@ -45,6 +50,26 @@ lrg_projectile_piece_get_type (void)
 			{ 0, NULL, NULL }
 		};
 		const GType made = g_enum_register_static ("LrgProjectilePiece", values);
+
+		g_once_init_leave (&type, made);
+	}
+	return type;
+}
+
+GType
+lrg_projectile_acts_get_type (void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter (&type))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_PROJECTILE_ACTS_NONE, "LRG_PROJECTILE_ACTS_NONE", "none" },
+			{ LRG_PROJECTILE_ACTS_BURNS, "LRG_PROJECTILE_ACTS_BURNS", "burns" },
+			{ LRG_PROJECTILE_ACTS_BURSTS, "LRG_PROJECTILE_ACTS_BURSTS", "bursts" },
+			{ 0, NULL, NULL }
+		};
+		const GType made = g_enum_register_static ("LrgProjectileActs", values);
 
 		g_once_init_leave (&type, made);
 	}
@@ -94,6 +119,12 @@ read_part (TerrainReader     *rd,
 			one->piece = (LrgProjectilePiece) piece;
 			said = TRUE;
 		}
+		else if (g_str_equal (key, "acts"))
+		{
+			if (!_lrg_terrain_rd_enum (rd, value, full, LRG_TYPE_PROJECTILE_ACTS, &piece))
+				return FALSE;
+			one->acts = (LrgProjectileActs) piece;
+		}
 		else if (g_str_equal (key, "material"))
 		{
 			if (!_lrg_terrain_rd_string (rd, value, full, &text))
@@ -101,17 +132,26 @@ read_part (TerrainReader     *rd,
 			g_free ((gpointer) one->material);
 			one->material = g_strdup (text);
 		}
-		else if (g_str_equal (key, "mass") || g_str_equal (key, "width") || g_str_equal (key, "length"))
+		else if (g_str_equal (key, "mass") || g_str_equal (key, "grains") || g_str_equal (key, "width") || g_str_equal (key, "length"))
 		{
-			if (!_lrg_terrain_rd_number (rd, value, full, 0.0, 1.0, &number))
+			const gboolean grains = key[0] == 'g';
+
+			if (!_lrg_terrain_rd_number (rd, value, full, 0.0, grains ? 15432.0f : 1.0f, &number))
 				return FALSE;
-			*(key[0] == 'm' ? &one->mass : key[0] == 'w' ? &one->width : &one->length) = (gdouble) number;
+			if ((grains || key[0] == 'm') && one->mass > 0.0)
+				return _lrg_terrain_rd_fail (rd, full, "its weight is said twice");
+			if (grains)
+				one->mass = (gdouble) number * LRG_GRAIN;
+			else
+				*(key[0] == 'm' ? &one->mass : key[0] == 'w' ? &one->width : &one->length) = (gdouble) number;
 		}
 		else
 			return _lrg_terrain_rd_fail (rd, full, "unknown key");
 	}
 	if (!said)
 		return _lrg_terrain_rd_fail (rd, path, "it has to say which part it is");
+	if (one->acts != LRG_PROJECTILE_ACTS_NONE && one->piece != LRG_PROJECTILE_PIECE_PAYLOAD)
+		return _lrg_terrain_rd_fail (rd, path, "only a payload acts");
 	if (one->piece == LRG_PROJECTILE_PIECE_HOLLOW)
 	{
 		if (one->material != NULL || one->mass > 0.0)
@@ -197,6 +237,18 @@ lrg_projectile_new_from_data (const gchar  *data,
 					return NULL;
 				sum += one.mass;
 			}
+			continue;
+		}
+		if ((g_str_equal (key, "grains") || g_str_equal (key, "mass")) && self->body.mass > 0.0)
+		{
+			(void) _lrg_terrain_rd_fail (&rd, path, "its weight is said twice");
+			return NULL;
+		}
+		if (g_str_equal (key, "grains"))
+		{
+			if (!_lrg_terrain_rd_number (&rd, node, path, 0.0155f, 15432.0f, &number))
+				return NULL;
+			self->body.mass = (gdouble) number * LRG_GRAIN;
 			continue;
 		}
 		for (k = 0; k < G_N_ELEMENTS (numbers); k++)
@@ -309,6 +361,145 @@ lrg_projectile_get_part (LrgProjectile     *self,
 		return FALSE;
 	*out = g_array_index (self->parts, LrgProjectilePart, index);
 	return TRUE;
+}
+
+gdouble
+lrg_projectile_get_grains (LrgProjectile *self)
+{
+	g_return_val_if_fail (LRG_IS_PROJECTILE (self), 0.0);
+	return self->body.mass / LRG_GRAIN;
+}
+
+LrgProjectile *
+lrg_projectile_with_grains (LrgProjectile  *self,
+                            gdouble         grains,
+                            GError        **error)
+{
+	g_autoptr(LrgProjectile) made = NULL;
+	gdouble                  by, gives = 0.0, stays = 0.0, scale;
+	guint                    i;
+
+	g_return_val_if_fail (LRG_IS_PROJECTILE (self), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	by = grains * LRG_GRAIN / self->body.mass;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const LrgProjectilePart *one = &g_array_index (self->parts, LrgProjectilePart, i);
+
+		if (one->piece == LRG_PROJECTILE_PIECE_PENETRATOR || one->piece == LRG_PROJECTILE_PIECE_PAYLOAD)
+			stays += one->mass;
+		else
+			gives += one->mass;
+	}
+	scale = gives > 0.0 ? (by * (gives + stays) - stays) / gives : by;
+	if (!(by >= 0.5 && by <= 2.0) || !(scale > 0.1))
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_SPEC, "a bullet of %.0f grains cannot be made one of %g", self->body.mass / LRG_GRAIN, grains);
+		return NULL;
+	}
+	made = g_object_new (LRG_TYPE_PROJECTILE, NULL);
+	made->name = self->name != NULL ? g_strdup_printf ("%s, made %.0f gr", self->name, grains) : NULL;
+	made->body = self->body;
+	made->body.mass *= by;
+	made->body.length *= by;
+	made->body.coefficient *= by;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		LrgProjectilePart one = g_array_index (self->parts, LrgProjectilePart, i);
+
+		one.material = g_strdup (one.material);
+		if (one.piece != LRG_PROJECTILE_PIECE_PENETRATOR && one.piece != LRG_PROJECTILE_PIECE_PAYLOAD)
+			one.mass *= scale;
+		if (made->body.length > 0.0)
+			one.length = MIN (one.length, made->body.length);
+		g_array_append_val (made->parts, one);
+	}
+	return g_steal_pointer (&made);
+}
+
+/* a number of @material, or @otherwise when nobody knows it */
+static gdouble
+ask_material (const gchar *material,
+              const gchar *property,
+              gdouble      otherwise)
+{
+	LrgSubstance *made = lrg_substance_library_get (lrg_substance_library_get_default (), material, NULL);
+	const gdouble value = made != NULL ? lrg_substance_ask (made, property, NAN, NAN, NAN) : NAN;
+
+	return value > 0.0 ? value : otherwise;
+}
+
+void
+lrg_projectile_make_load (LrgProjectile *self,
+                          gdouble        speed,
+                          LrgLoad       *out)
+{
+	const LrgTrajectoryBody *body;
+	gdouble                  heaviest = 0.0;
+	const gchar             *brittle = NULL;
+	guint                    i;
+
+	g_return_if_fail (LRG_IS_PROJECTILE (self));
+	g_return_if_fail (out != NULL);
+
+	body = &self->body;
+	lrg_load_init_projectile (out, body->curve == LRG_DRAG_CURVE_G7 ? LRG_LOAD_NOSE_POINTED : LRG_LOAD_NOSE_ROUND, body->mass, body->diameter, speed, LEAD);
+	out->length = body->length;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const LrgProjectilePart *one = &g_array_index (self->parts, LrgProjectilePart, i);
+
+		switch (one->piece)
+		{
+		case LRG_PROJECTILE_PIECE_CORE:
+			/* what most of it is gives way or does not */
+			if (one->mass > heaviest)
+			{
+				const gdouble yields = ask_material (one->material, "yield-strength", LEAD);
+
+				heaviest = one->mass;
+				out->strength = MAX (yields, LEAD);
+				brittle = ask_material (one->material, "toughness", G_MAXDOUBLE) < 1e7 ? one->material : NULL;
+			}
+			break;
+		case LRG_PROJECTILE_PIECE_PENETRATOR:
+		{
+			const gdouble density = ask_material (one->material, "density", 7800.0);
+			const gdouble hard = ask_material (one->material, "hardness", 5e9);
+
+			out->core_mass = one->mass;
+			out->core_hardness = hard;
+			out->core_strength = ask_material (one->material, "compressive-strength", ask_material (one->material, "yield-strength", hard / 3.0));
+			/* a bar as long as three times its width, when nobody says more */
+			out->core_diameter = one->width > 0.0 ? one->width : lrg_det_cbrt (one->mass / (density * 0.25 * G_PI * 3.0));
+			out->core_length = one->length > 0.0 ? one->length : one->mass / (density * 0.25 * G_PI * out->core_diameter * out->core_diameter);
+			break;
+		}
+		case LRG_PROJECTILE_PIECE_HOLLOW:
+			out->hollow = one->width;
+			break;
+		case LRG_PROJECTILE_PIECE_PAYLOAD:
+			if (one->acts == LRG_PROJECTILE_ACTS_BURNS)
+				out->heat += BURNS * one->mass;
+			else if (one->acts == LRG_PROJECTILE_ACTS_BURSTS)
+				out->blast += BURSTS * one->mass;
+			break;
+		case LRG_PROJECTILE_PIECE_JACKET:
+		case LRG_PROJECTILE_PIECE_TIP:
+		default:
+			break;
+		}
+	}
+	/* pressed powder: whole in what is soft, and dust on what is harder than itself */
+	if (brittle != NULL && !(out->core_mass > 0.0))
+	{
+		out->core_mass = out->mass;
+		out->core_diameter = out->diameter;
+		out->core_length = out->length;
+		out->core_hardness = ask_material (brittle, "hardness", 5e8);
+		out->core_strength = ask_material (brittle, "compressive-strength", 2e8);
+	}
 }
 
 static void

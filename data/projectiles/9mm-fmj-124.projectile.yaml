@@ -1,0 +1,14 @@
+# 9mm-fmj-124.projectile.yaml - 9 mm, 8.0 g, full metal jacket
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are rounded from drawings of such bullets or guessed.
+name: 9 mm, 124 gr FMJ
+curve: g1
+coefficient: 0.145
+diameter: 0.00902
+length: 0.0150
+parts:
+  - {part: core, material: lead, mass: 0.0065}
+  - {part: jacket, material: copper, mass: 0.0015}

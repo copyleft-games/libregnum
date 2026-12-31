@@ -1,0 +1,8 @@
+# 50-bmg-ball.cartridge.yaml - .50 BMG, ball with a core of mild steel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: .50 BMG ball
+like: 50-bmg
+projectile: 50-ball-660

@@ -10,6 +10,7 @@
 #include "lrg-air-gun-component.h"
 #include "../firearm/lrg-trajectory.h"
 #include "../replay/lrg-sim-stateful.h"
+#include "../substance/lrg-failure.h"
 #include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
@@ -26,6 +27,7 @@ typedef struct
 	gdouble           twist;      /* m for a turn */
 	gdouble           quiet;      /* dB that a suppressor takes from the blast */
 	gdouble           flash;      /* m, of the flame before the muzzle */
+	const LrgLoad    *load;       /* what it is made of; NULL for a lump */
 	gboolean          flies;      /* in time: it falls and drifts; else straight and at once */
 } AirGunRound;
 

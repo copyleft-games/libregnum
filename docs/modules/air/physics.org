@@ -1967,6 +1967,34 @@ runs the tests that have some.  Do not edit between the two marks.
 | peak force of a landing from 0.60 m, with flesh | Hou et al. 2005, table 1 | 34.1 | 41.16 | +7.1 | 8.5 | N/kg |
 | peak force of a landing from 1.28 m, with flesh | McNitt-Gray, in Niu et al. 2014 | 89.27 | 62.92 | -26 | 22 | N/kg (off, known) |
 
+** Cartridge
+:PROPERTIES:
+:CUSTOM_ID: checks-cartridge
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| 9x19-fmj with a bullet of 115 gr | makers of ammunition, common loads (quoted); not fitted | 360 | 372.2 | +12 | 29 | m/s |
+| 45-acp-fmj with a bullet of 185 gr | makers of ammunition, common loads (quoted); not fitted | 305 | 285.6 | -19 | 24 | m/s |
+| 45-acp-fmj with a bullet of 200 gr | makers of ammunition, common loads (quoted); not fitted | 290 | 274.7 | -15 | 23 | m/s |
+| 357-magnum-jsp with a bullet of 125 gr | makers of ammunition, common loads (quoted); not fitted | 442 | 422.4 | -20 | 35 | m/s |
+| 5-56x45-fmj with a bullet of 69 gr | makers of ammunition, common loads (quoted); not fitted | 870 | 883.1 | +13 | 70 | m/s |
+| 5-56x45-fmj with a bullet of 77 gr | makers of ammunition, common loads (quoted); not fitted | 838 | 841.3 | +3.3 | 67 | m/s |
+| 7-62x51-fmj with a bullet of 168 gr | makers of ammunition, common loads (quoted); not fitted | 808 | 789.5 | -18 | 65 | m/s |
+| 7-62x51-fmj with a bullet of 175 gr | makers of ammunition, common loads (quoted); not fitted | 792 | 774.8 | -17 | 63 | m/s |
+
+** Terminal
+:PROPERTIES:
+:CUSTOM_ID: checks-terminal
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| 7.62 mm AP just through 12 mm of armour steel | tests on steels of like strength, 650 to 840 m/s (quoted) | 745 | 740.4 | -4.6 | 95 | m/s |
+| 9 mm hollow point in gelatine | makers and testers: 30 to 38 cm (quoted) | 33 | 36 | +3 | 5 | cm |
+| .45 hollow point in gelatine | makers and testers: 29 to 36 cm (quoted) | 32 | 34.12 | +2.1 | 5 | cm |
+| 9 mm at 448 m/s into a soft vest, in clay | NIJ 0101.06 allows 44; 30 to 42 are common (quoted; fitted to it) | 36 | 35.77 | -0.23 | 6 | mm |
+
 ** Wounds
 :PROPERTIES:
 :CUSTOM_ID: checks-wounds

@@ -19,6 +19,7 @@
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-world3d.h"
+#include "../liquid/lrg-liquid-component-private.h"
 #include "lrg-firearm-component.h"
 #include "lrg-firearm-look-private.h"
 #include "lrg-firearm-systems.h"
@@ -27,7 +28,7 @@
 
 #define MOMENT (5.0e-4)     /* s: how finely it is known when it fires and throws */
 #define AMBIENT (293.15)
-#define STATE_VERSION (1u)
+#define STATE_VERSION (2u)
 
 /* An entity that a part of the file moves. */
 typedef struct
@@ -78,9 +79,12 @@ struct _LrgFirearmComponent
 	gboolean             on_trajectory;
 	gboolean             on_heat;
 	gboolean             on_fouling;
+	gboolean             on_projectiles;
 	gboolean             traces;        /* its bullets are tracers */
 	LrgFirearmPreset     systems;
 	gchar               *cartridge;     /* another than the gun says, or NULL */
+	gfloat               grains;        /* that its bullet weighs, or 0 */
+	gfloat               bullet_speed;  /* m/s out of the test barrel, or 0 */
 	gfloat               suppressor;    /* dB; 0 for none */
 	LrgEntity3D         *tube;          /* of it, below the muzzle */
 	LrgEntity3D         *rod;           /* that is pushed through the barrel */
@@ -108,6 +112,8 @@ enum
 	PROP_SYSTEMS,
 	PROP_SUPPRESSOR,
 	PROP_CARTRIDGE,
+	PROP_BULLET_GRAINS,
+	PROP_BULLET_SPEED,
 	PROP_APART,
 	PROP_ROUNDS,
 	PROP_JAM,
@@ -491,6 +497,22 @@ ensure_firearm (LrgFirearmComponent *self)
 			self->firearm = loaded;
 		}
 	}
+	if (self->grains > 0.0f || self->bullet_speed > 0.0f)
+	{
+		g_autoptr(LrgCartridge) other = lrg_cartridge_with_bullet (lrg_firearm_get_cartridge (self->firearm), (gdouble) self->grains, (gdouble) self->bullet_speed, &error);
+		LrgFirearm             *loaded = other != NULL ? lrg_firearm_with_cartridge (self->firearm, other, &error) : NULL;
+
+		if (loaded == NULL)
+		{
+			g_warning ("firearm3d: %s", error->message);
+			g_clear_error (&error);
+		}
+		else
+		{
+			g_object_unref (self->firearm);
+			self->firearm = loaded;
+		}
+	}
 	lrg_firearm_get_action (self->firearm, &parts);
 	self->action = lrg_action_new (&parts, lrg_firearm_get_cartridge (self->firearm), &error);
 	if (self->action == NULL)
@@ -543,6 +565,8 @@ fire (LrgFirearmComponent *self,
 		LrgFirearmHandling handling;
 		LrgTrajectoryAir   air;
 		AirGunRound        out;
+		LrgLoad            made;
+		LrgProjectile     *projectile = lrg_cartridge_get_projectile (lrg_firearm_get_cartridge (self->firearm));
 
 		memset (&out, 0, sizeof out);
 		lrg_firearm_get_bullet (self->firearm, &out.body);
@@ -554,6 +578,11 @@ fire (LrgFirearmComponent *self,
 		out.up = self->on_heat ? lrg_barrel_heat_get_bend (&self->heat, &barrel) : 0.0;
 		out.twist = barrel.twist;
 		out.flies = self->on_trajectory;
+		if (self->on_projectiles && projectile != NULL)
+		{
+			lrg_projectile_make_load (projectile, shot.speed, &made);
+			out.load = &made;
+		}
 		out.flash = _lrg_muzzle_flash_get_length (round.gas, shot.muzzle);
 		if (self->suppressor > 0.0f)
 		{
@@ -625,6 +654,26 @@ throw_out (LrgFirearmComponent *self,
 	g_signal_emit (self, signals[SIGNAL_THROWN], 0, thrown.live, thrown.speed);
 }
 
+/* kg of water in the barrel while the muzzle is under water, else 0: it runs out at once */
+static gdouble
+find_water_in_barrel (LrgFirearmComponent *self)
+{
+	LrgEntity3D     *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+	LrgWorld3D      *world = muzzle != NULL ? lrg_entity3d_get_world (muzzle) : NULL;
+	LrgBuoyancy     *water = world != NULL ? _lrg_liquid_floating_peek (lrg_world3d_ensure_physics (world)) : NULL;
+	LrgLiquidSample  sample;
+	LrgBarrelSpec    barrel;
+	gfloat           at[3];
+
+	if (water == NULL)
+		return 0.0;
+	lrg_entity3d_get_world_position (muzzle, at);
+	if (!_lrg_buoyancy_sample (water, at, &sample) || at[1] > sample.surface || at[1] < sample.floor)
+		return 0.0;
+	lrg_firearm_get_barrel (self->firearm, &barrel);
+	return (gdouble) sample.density * 0.25 * G_PI * barrel.bore * barrel.bore * barrel.length;
+}
+
 /* what dirt and heat do to its parts now */
 static void
 tell_state (LrgFirearmComponent *self)
@@ -640,6 +689,18 @@ tell_state (LrgFirearmComponent *self)
 		lrg_firearm_dirt_get_state (&self->dirt, self->on_heat ? &self->heat : NULL, &parts, &round, &state);
 	else if (self->on_heat)
 		state.wall = self->heat.kelvin[0];
+	if (self->on_projectiles)
+	{
+		/* a barrel under water is full of it, all has to go out before the bullet, and the
+		 * slide swims: 6 N s/m at some 4 m/s (a guess) */
+		const gdouble full = find_water_in_barrel (self);
+
+		if (full > 0.0)
+		{
+			state.block += full;
+			state.drag += 25.0 * sqrt (MAX (parts.moving, 0.05) / 0.5);
+		}
+	}
 	lrg_action_set_state (self->action, &state);
 }
 
@@ -677,6 +738,7 @@ ask_switches (LrgFirearmComponent *self,
 	self->on_trajectory = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_TRAJECTORY);
 	self->on_heat = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_BARREL_HEAT);
 	self->on_fouling = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_FOULING);
+	self->on_projectiles = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_PROJECTILES);
 	if (!self->on_heat)
 		lrg_barrel_heat_init (&self->heat, AMBIENT);
 }
@@ -781,12 +843,15 @@ clean_on (LrgFirearmComponent *self,
 static void
 shine (LrgFirearmComponent *self,
        LrgEntity3D         *entity,
-       LrgWorld3D          *world)
+       LrgWorld3D          *world,
+       gdouble              step)
 {
+	/* who looks at a thousandth of a second sees the bullets themselves */
+	const gboolean slow = step <= 1e-3 && self->pieces[LRG_CARTRIDGE_PIECE_BULLET] != NULL;
 	const gboolean hot = self->on_heat && self->heat.kelvin[LRG_BARREL_LAYERS - 1] > 700.0;
 	guint          i, n;
 
-	n = self->on_trajectory && self->traces && self->muzzle != NULL ? _lrg_air_gun_component_get_flying (self->muzzle, 0, NULL) : 0u;
+	n = self->on_trajectory && (self->traces || slow) && self->muzzle != NULL ? _lrg_air_gun_component_get_flying (self->muzzle, 0, NULL) : 0u;
 	if (self->look == NULL && !hot && n == 0)
 		return;
 	if (self->look == NULL)
@@ -796,9 +861,21 @@ shine (LrgFirearmComponent *self,
 	{
 		AirGunFlying one;
 
-		if (i < _lrg_air_gun_component_get_flying (self->muzzle, i, &one) && one.glows)
+		if (i < _lrg_air_gun_component_get_flying (self->muzzle, i, &one) && (one.glows || slow))
 		{
 			const gfloat to[3] = { (gfloat) one.now.position[0], (gfloat) one.now.position[1], (gfloat) one.now.position[2] };
+
+			if (slow)
+			{
+				const gdouble    fast = sqrt (one.now.velocity[0] * one.now.velocity[0] + one.now.velocity[1] * one.now.velocity[1] + one.now.velocity[2] * one.now.velocity[2]);
+				const gfloat     way[3] = { (gfloat) (one.now.velocity[0] / MAX (fast, 1e-9)), (gfloat) (one.now.velocity[1] / MAX (fast, 1e-9)), (gfloat) (one.now.velocity[2] / MAX (fast, 1e-9)) };
+				LrgCartridgeSpec round;
+
+				lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
+				_lrg_firearm_look_bullet (self->look, world, self->pieces[LRG_CARTRIDGE_PIECE_BULLET], self->copper, (gfloat) round.case_length, to, way);
+			}
+			if (!one.glows)
+				continue;
 
 			_lrg_firearm_look_trace (self->look, world, one.was, to);
 		}
@@ -891,7 +968,7 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 	pose (self);
 	fit_tube (self);
 	show_rod (self, entity);
-	shine (self, entity, world);
+	shine (self, entity, world, (gdouble) step);
 }
 
 /* ==========================================================================
@@ -1236,6 +1313,8 @@ lrg_firearm_component_get_property (GObject    *object,
 	case PROP_SYSTEMS:   g_value_set_enum (value, self->systems); break;
 	case PROP_SUPPRESSOR: g_value_set_float (value, self->suppressor); break;
 	case PROP_CARTRIDGE: g_value_set_string (value, self->cartridge); break;
+	case PROP_BULLET_GRAINS: g_value_set_float (value, self->grains); break;
+	case PROP_BULLET_SPEED: g_value_set_float (value, self->bullet_speed); break;
 	case PROP_APART: g_value_set_float (value, (gfloat) find_apart (self)); break;
 	case PROP_ROUNDS:    g_value_set_uint (value, now.left + (now.loaded ? 1u : 0u)); break;
 	case PROP_JAM:       g_value_set_enum (value, now.jam); break;
@@ -1268,6 +1347,14 @@ lrg_firearm_component_set_property (GObject      *object,
 	case PROP_CARTRIDGE:
 		g_free (self->cartridge);
 		self->cartridge = g_value_dup_string (value);
+		self->stale = TRUE;
+		break;
+	case PROP_BULLET_GRAINS:
+		self->grains = g_value_get_float (value);
+		self->stale = TRUE;
+		break;
+	case PROP_BULLET_SPEED:
+		self->bullet_speed = g_value_get_float (value);
 		self->stale = TRUE;
 		break;
 	case PROP_SUPPRESSOR:
@@ -1356,6 +1443,24 @@ lrg_firearm_component_class_init (LrgFirearmComponentClass *klass)
 	 * Since: 0.52
 	 */
 	properties[PROP_CARTRIDGE] = g_param_spec_string ("cartridge", NULL, "Name or file of another cartridge", NULL, rw);
+	/**
+	 * LrgFirearmComponent:bullet-grains:
+	 *
+	 * What its bullet weighs, in grains; 0 for as much as that of its cartridge.  Its speed
+	 * follows, unless #LrgFirearmComponent:bullet-speed says it: lrg_cartridge_with_bullet().
+	 *
+	 * Since: 0.53
+	 */
+	properties[PROP_BULLET_GRAINS] = g_param_spec_float ("bullet-grains", NULL, "Weight of its bullet, in grains", 0.0f, 15432.0f, 0.0f, rw);
+	/**
+	 * LrgFirearmComponent:bullet-speed:
+	 *
+	 * How fast its bullet leaves the barrel that its cartridge was measured with, in m/s; 0 for
+	 * what follows.  Out of this gun it is faster or slower, by the length of the barrel.
+	 *
+	 * Since: 0.53
+	 */
+	properties[PROP_BULLET_SPEED] = g_param_spec_float ("bullet-speed", NULL, "Speed out of a test barrel, in m/s", 0.0f, 2000.0f, 0.0f, rw);
 	/**
 	 * LrgFirearmComponent:apart:
 	 *

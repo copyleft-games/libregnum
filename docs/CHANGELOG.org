@@ -16,6 +16,21 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.53.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-53-0
+:END:
+The third part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]: what a bullet does. All of it is off until the switch =projectiles= is on, but for what is under /Changed/.
+- *Bullets with parts* ([[file:modules/firearm/projectiles.org][page]]): hard cores that go on alone or break, hollow noses that open, incendiaries and explosives. 21 more cartridges, among them armour piercing, steel tips, open tips, soft points, a slug and one of pressed powder.
+- *Weight in grains* ([[file:modules/firearm/projectiles.org::#firearm-projectiles-grains][page]]): =grains= in files, =bullet-grains= and =bullet-speed= of =firearm3d=, =lrg_cartridge_with_bullet()=. Speed follows from weight, and flight, recoil and what a target does from both.
+- *Gelatine* ([[file:modules/substance/gelatin.org][page]]): =gelatin3d= swells, keeps each track, and shows what is left of the bullet.
+- *Armour* ([[file:modules/substance/wounds.org::#wounds-armour][page]]): a soft vest, a plate of steel and one of ceramic for =wound3d=; =lrg_load_get_backface()=, and injuries behind armour that holds (=behind-armour=, off).
+- *Water and sand* ([[file:modules/firearm/projectiles.org::#firearm-projectiles-water][page]]): splashes, bubbles, rifle bullets that break, barrels full of water, craters in =ground3d=.
+- =air-gun3d= has the signals =goes-off= and =splashes=. Materials =hardened-armour-steel=, =bullet-tip-steel=, =tungsten-carbide=, =pressed-copper=.
+- *In the editor* ([[file:editor/firearms.org][page]]): /Targets/ in the panel Firearms, =lrgeditorctl firearm strike= and =firearm_strike= over MCP say what a bullet goes through.
+- Demos: [[file:examples/gel-test.org][gelatine]], [[file:examples/hard-targets.org][concrete and steel]], [[file:examples/armor-test.org][vests and plates]], [[file:examples/water-and-sand.org][water and sand]].
+- *Changed*: a =*.cartridge.yaml= with another bullet weight than that of =like= and without =speed= gets the speed that follows, not that of =like=. Ceramic armour (alumina, boron carbide) holds longer than before, and bears a third within 5 cm of a hit. The smallest charge of =lrg_ground_component_blast()= is 5 mg of TNT, was 1 g. A saved =firearm3d= of 0.52 is not read any more: the gun starts new, and a warning says so.
+
 ** 0.52.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-52-0

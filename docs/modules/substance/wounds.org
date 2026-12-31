@@ -122,6 +122,29 @@ The 1.2 l are from trauma courses (ATLS: 1 to 1.5 l), the rest are guesses. A cl
 :END:
 =lrg_wound_component_save()= and =lrg_wound_level_component_save()= keep wounds, stained clothes and floors, with the drops that fall and run at that moment: some 11 KB for a person, 2 for a small pool. A host sends the track and the seed of =hit=; =lrg_wound_component_add_track()= makes the same wound at each player, who works out the rest.
 
+** Armour
+:PROPERTIES:
+:CUSTOM_ID: wounds-armour
+:END:
+Armour is clothes that hold more. Three sets come along in =data/armour/=, for =outfit-path= of a =wound3d=; each has a soft vest of 7 mm of aramid, and the last two a plate on the chest:
+
+| =outfit-path= | Holds | Does not hold |
+|----------+-------+---------------|
+| =armour/soft-iiia.outfit.yaml= | 9 mm at 448 m/s, .357 at 436 | rifles |
+| =armour/plate-iii-steel.outfit.yaml= | 7.62 mm ball at 847 m/s | armour piercing |
+| =armour/plate-iv-ceramic.outfit.yaml= | one armour piercing 7.62 mm at 878 m/s | another one within 5 cm of it |
+
+The speeds are those that NIJ 0101.06 asks for (quoted). Bullets have [[file:../firearm/projectiles.org][hard cores]] only with the switch =projectiles=. Three constants are for this:
+
+| Constant | Default | |
+|----------+---------+-|
+| =behind-armour= | 0 | how deep armour that stops a bullet is pushed into whoever wears it, by what is measured in clay. 1 is that: from 25 mm on ribs break. At 0 it is a bruise at most, as before 0.53 |
+| =armour-spacing= | 0.05 | m round a hit within which ceramic bears a third |
+| =opens-at=, =opens-in= | 2.5e7 Pa, 0.35 | when a hollow point opens, and how fast |
+
+Where ceramic is broken is not saved: after loading a plate is whole.
+
+
 ** Laws and their constants
 :PROPERTIES:
 :CUSTOM_ID: wounds-constants

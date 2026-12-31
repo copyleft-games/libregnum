@@ -1,0 +1,16 @@
+# 5-56-otm-77.projectile.yaml - 5.56 mm, 77 gr open tip
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight, speed and ballistic coefficient as published for such loads; how the weight is shared and the measures inside are guessed.
+name: 5.56 mm, 77 gr open tip
+curve: g7
+coefficient: 0.19
+grains: 77
+diameter: 0.00569
+length: 0.0252
+parts:
+  - {part: core, material: lead, grains: 54}
+  - {part: jacket, material: copper, grains: 23}
+  - {part: hollow, width: 0.0012, length: 0.003}

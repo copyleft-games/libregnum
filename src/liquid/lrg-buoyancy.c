@@ -1029,6 +1029,20 @@ _lrg_buoyancy_sample_sea (LrgBuoyancy     *self,
 	return TRUE;
 }
 
+void
+_lrg_buoyancy_push (LrgBuoyancy  *self,
+                    const gfloat *point,
+                    gfloat        radius,
+                    const gfloat *impulse)
+{
+	LrgLiquidSample sample;
+	LrgLiquidField *field = NULL;
+
+	if (self == NULL || self->world == NULL || !sample_fields (self, G_MAXUINT64, point, &sample, &field) || field == NULL)
+		return;
+	lrg_liquid_field_push (field, point, radius, impulse, 0.0f);
+}
+
 /* The liquid @body was in gets its room back. */
 static void
 leave_field (Body  *body,

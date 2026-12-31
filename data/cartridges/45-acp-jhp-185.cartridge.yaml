@@ -1,0 +1,12 @@
+# 45-acp-jhp-185.cartridge.yaml - .45 ACP 185 gr JHP
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Speed as published.  gas is fitted to it, like that of every cartridge here, and is nothing to load by.
+name: .45 ACP 185 gr JHP
+like: 45-acp
+projectile: 45-jhp-185
+speed: 305
+pressure: 135e6
+gas: 0.00039

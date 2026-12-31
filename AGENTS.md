@@ -647,6 +647,16 @@ lrg_procedural_audio_play (synth);
 - The recipes and guides are tests: `tests/test-life-recipes.c` reads their levels by `CUSTOM_ID`.
 - `LrgGait` only draws (floats, libm allowed); nothing in the simulation may read it.
 
+### What a Bullet Does (0.53)
+
+Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.org`; tests `test-terminal`, `test-gelatin`; examples `gel-test`, `hard-targets`, `armor-test`, `water-and-sand`.
+
+- An `LrgLoad` whose `core_mass`, `hollow`, `heat` and `blast` are 0 must meet everything as before 0.53, to the bit. `lrg_projectile_make_load()` is the only place that fills them.
+- After a mark, `lrg_load_follow()` makes the load what goes on; never copy speed and mass by hand, or a bare core gets its shell back.
+- Layers have a front (+X, +Y or +Z of the thing). Ceramic belongs in front of its cloth; a level with it behind looks like a bug of the engine.
+- A thing that is only seen as water needs `air-surface3d` with `solid: false`, else `liquid3d` finds no room in it.
+- Numbers that are "quoted" in the docs were not looked up in their first source: say so when you use them.
+
 ### Firearms (0.52)
 
 `src/firearm/`; docs: `docs/modules/firearm/`; guns: `data/firearms/` (generators `make-*.py`, `--check` must be clean); examples `examples/brass.c`, `examples/dirty-gun.c`; loads: `data/cartridges/`, `data/projectiles/`.

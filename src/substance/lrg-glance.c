@@ -624,6 +624,7 @@ make_fragments (LrgFlight       *self,
 		weights += weight;
 		one.load.mass = weight;
 		one.load.nose = LRG_LOAD_NOSE_FLAT;
+		one.load.hollow = one.load.core_mass = 0.0;
 		one.luck = failure_random (&self->luck);
 		/* a crumb turns some way or other */
 		for (k = 0; k < 3; k++)

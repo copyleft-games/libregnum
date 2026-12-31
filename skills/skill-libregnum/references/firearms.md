@@ -19,6 +19,9 @@ nodes:
 - `systems: simple|standard|full` on a `firearm3d` or `shooter3d` sets the switches for that one alone.
 - `cartridge: 45-acp-jhp` loads another one of the same size (`45-acp-fmj`, `45-acp-jhp`, `5-56x45-tracer`, or a `*.cartridge.yaml` with a `projectile`); `suppressor: 30` is in dB.
 - `lrg_firearm_component_clean (gun, 20.0)` takes a gun apart and cleans it: the way out when hands clear the same jam again and again.
+- `projectiles: true` in `materials:` makes bullets what their files say: `7-62x51-fmj|steel-tip|ap|api|otm`, `5-56x45-fmj|steel-tip|tracer`, `9x19-fmj|jhp`, `357-magnum-jsp`, `50-bmg-ball|api|heiap`. Off: a lump of lead.
+- Weight in grains: `bullet-grains: 147` on a `firearm3d` (speed follows; `bullet-speed` sets it), `grains:` in a `*.projectile.yaml`, `bullet-grains:` in a `*.cartridge.yaml`; `lrgeditorctl firearm strike firearm=pistol-9mm cartridge=9x19-jhp grains=147`.
+- Targets: `failure-panel3d` with `made-of: hardened-armour-steel` or layers from the front on (`boron-carbide 8 mm, aramid-cloth 17 mm`; front is +X/+Y/+Z), `gelatin3d` with a static box body, `liquid3d`, `ground3d`. Armour for `wound3d`: `outfit-path: armour/soft-iiia.outfit.yaml`.
 - Signals of `firearm3d`: `fired (speed, time)`, `clicked`, `thrown (live, speed)`, `jammed (jam)`, `handled`.
 - The muzzle is an `air-gun3d` on an entity below it, looking along -Z. Without it nothing comes out.
 - Moving parts are named under `parts:` in the `*.firearm.yaml`; never pose them by hand.

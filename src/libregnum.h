@@ -714,6 +714,8 @@
 #include "substance/lrg-surface-drops-join.h"
 #include "substance/lrg-surface-drops-renderer.h"
 #include "substance/lrg-surface-drops-component.h"
+#include "substance/lrg-gelatin.h"
+#include "substance/lrg-gelatin-component.h"
 #include "electric/lrg-circuit.h"
 #include "life/lrg-world-clock.h"
 #include "life/lrg-outdoors.h"

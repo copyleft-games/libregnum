@@ -1,0 +1,16 @@
+# 357-jsp-158.projectile.yaml - .357, 10.2 g, soft point
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are rounded from drawings of such bullets or guessed.
+# the lead that looks out in front opens like a hollow that is a little narrower
+name: .357, 158 gr JSP
+curve: g1
+coefficient: 0.158
+diameter: 0.00907
+length: 0.0170
+parts:
+  - {part: core, material: lead, mass: 0.0086}
+  - {part: jacket, material: copper, mass: 0.0016}
+  - {part: hollow, width: 0.0040, length: 0.0020}

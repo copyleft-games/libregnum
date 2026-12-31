@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Steel of the tips of rifle bullets
+based-on: hard-steel
+yield-strength: 1150 MPa
+tensile-strength: 1450 MPa
+compressive-strength: 1300 MPa
+strain-at-break: 0.08
+toughness: 60 MPa m^1/2
+hardness: 430 HB
+sources:
+  "guess: some 45 HRC, hardened and tempered; much softer than the cores of armour piercing bullets": yield-strength, tensile-strength, compressive-strength, strain-at-break, toughness, hardness

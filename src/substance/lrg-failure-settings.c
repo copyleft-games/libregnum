@@ -118,7 +118,11 @@ static const struct
 	{ "drag-flat", 2.0, 0.0, 100.0, "how much of the push of what is thrown aside a flat front feels in thick metal, sand and glass (a face)" },
 	{ "drag-round", 1.0, 0.0, 100.0, "a round one (half a ball; Forrestal and Warren)" },
 	{ "drag-pointed", 0.2, 0.0, 100.0, "a pointed one (an ogive of three calibres)" },
-	{ "loose-strength", 1.0 / 3.0, 0.0, 100.0, "what sand and earth bear of a bullet, by their stiffness (cone tests, Robertson and Campanella 1983)" }
+	{ "loose-strength", 1.0 / 3.0, 0.0, 100.0, "what sand and earth bear of a bullet, by their stiffness (cone tests, Robertson and Campanella 1983)" },
+	{ "shell-holds", 1.2, 0.0, 100.0, "how much more than it bears itself has to press on a bullet until its core goes on alone (a guess)" },
+	{ "core-breaks", 1.0, 0.0, 100.0, "hardness of a face by that of a hard core from which on the core breaks at 800 m/s (a guess)" },
+	{ "core-crumbles", 1.8, 0.0, 100.0, "and from which on nothing of it stays whole (a guess: hard steel on alumina)" },
+	{ "ceramic-spacing", 0.05, 0.0, 1.0, "m round a hit within which armour of ceramic is broken and bears a third (a guess; NIJ 0101.06 keeps shots 5 cm apart)" }
 };
 
 G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_FAILURE_K);

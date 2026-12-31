@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Tungsten carbide (with cobalt)
+class: ceramic
+density: 14900 kg/m3
+porosity: 0
+stiffness: 630 GPa
+poisson-ratio: 0.22
+tensile-strength: 1500 MPa
+compressive-strength: 5.0 GPa
+bending-strength: 2500 MPa
+toughness: 12 MPa m^1/2
+hardness: 1500 HV
+conductivity: 85 W/(m K)
+heat-capacity: 210 J/(kg K)
+color: "#6b6d70"
+sources:
+  "engineering tables for WC with 6 to 10 % of cobalt; quoted, not read again": density, stiffness, poisson-ratio, compressive-strength, bending-strength, toughness, hardness, conductivity, heat-capacity
+  guess: tensile-strength, porosity, color

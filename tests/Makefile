@@ -311,6 +311,8 @@ TEST_SOURCES := \
 	test-walker.c \
 	test-footstep.c \
 	test-cartridge.c \
+	test-terminal.c \
+	test-gelatin.c \
 	test-projectile.c \
 	test-trajectory.c \
 	test-action.c \
@@ -1051,6 +1053,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.50 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.51 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.52 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.53 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" LRG_VEHICLE_PATH="$(CURDIR)/../data/vehicles" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

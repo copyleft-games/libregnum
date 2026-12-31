@@ -27,7 +27,7 @@ materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten t
 | have their soft parts move and be pressed | [[file:../soft/flesh.org][Flesh]]: belly, thighs, cheeks behind the bones, dents, falls |
 | let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
 | let things fly and glance off | [[file:ballistics.org][What flies and what glances off]]: bullets that turn over, keyholes, ricochets, skipping stones |
-| let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors |
+| let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, armour, floors; [[file:gelatin.org][Ballistic gelatine]] |
 | burn and melt things | [[file:heating.org][What heat does]]; [[file:takes.org::#takes-fire][how fire goes by it]] |
 | build and change things | [[file:joints.org][Joints]], [[file:straps.org][Straps, ropes and cables]], [[file:change.org][Change]]: dough to bread, clay to brick; [[file:loose.org][Loose stuff]]: sand, soil, snow |
 | write code | [[file:code.org][From code and scripts]], [[file:extend.org][Adding your own]] joints, changes and flaws |
@@ -151,5 +151,6 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =barrel-heat= | some 2 us a step for each |
 | =fouling= | nothing to speak of |
 | =handling= | nothing to speak of |
+| =projectiles= | nothing to speak of |
 
-The last four are those of [[file:../firearm/systems.org][firearms]], the three before them those of [[file:../foot/index.org][people on foot]], the ones from =fuel= to =occupants= the [[file:../automotive/systems.org][systems of a vehicle]].
+The last five are those of [[file:../firearm/systems.org][firearms]], the three before them those of [[file:../foot/index.org][people on foot]], the ones from =fuel= to =occupants= the [[file:../automotive/systems.org][systems of a vehicle]].

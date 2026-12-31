@@ -547,6 +547,46 @@ gboolean lrg_anatomy_injure (LrgAnatomy    *self,
                              LrgWoundTrack *out);
 
 /**
+ * lrg_load_go_through_liquid:
+ * @self: a bullet; it comes out slower, and lighter when it broke
+ * @settings: (nullable): constants of the laws
+ * @density: kg/m3 of the liquid
+ * @length: m of it
+ * @yaw: (inout) (optional): radians it is turned by; some 0.02 in the air
+ *
+ * lrg_load_go_through_tissue() for something that only has to be thrown aside: a rifle bullet
+ * turns and breaks within half a metre of water, a slow heavy one goes on.
+ *
+ * Returns: m it got; less than @length when it is slower than 30 m/s there
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_load_go_through_liquid (LrgLoad          *self,
+                                    LrgWoundSettings *settings,
+                                    gdouble           density,
+                                    gdouble           length,
+                                    gdouble          *yaw);
+
+/**
+ * lrg_load_get_backface:
+ * @self: a bullet that armour stops
+ * @weight: kg/m2 of the armour
+ *
+ * How deep the armour is pushed into clay behind it (backface signature; NIJ 0101.06 allows
+ * 44 mm).  The bullet shares its momentum with a disc of the armour, 7 cm wide of a soft one and
+ * 14 of a plate; what energy is left makes a cone whose shape stays the same, so its depth goes
+ * by the third root.  Fitted to 36 mm for 9 mm at 448 m/s on 5.6 kg/m2.
+ *
+ * Returns: m
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_load_get_backface (const LrgLoad *self,
+                               gdouble        weight);
+
+/**
  * lrg_load_go_through_tissue:
  * @self: a bullet; it comes out slower, and lighter when it broke
  * @settings: (nullable): constants of the laws

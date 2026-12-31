@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-failure-private.h"
+#include "lrg-failure-ways-private.h"
 #include "lrg-failure-settings-private.h"
 
 #define MAX_LAYERS (64u)
@@ -154,6 +155,43 @@ lrg_load_get_energy (const LrgLoad *self)
 	return 0.5 * self->mass * self->speed * self->speed;
 }
 
+/* next to nothing is round it any more */
+#define SHELL (0.02)
+
+gboolean
+lrg_load_is_bare (const LrgLoad *self)
+{
+	g_return_val_if_fail (self != NULL, FALSE);
+	return self->core_mass > 0.0 && self->mass - self->core_mass <= SHELL * self->mass;
+}
+
+void
+lrg_load_follow (LrgLoad              *self,
+                 const LrgFailureMark *mark)
+{
+	g_return_if_fail (self != NULL && mark != NULL);
+
+	/* a nose that has flattened has no hole in it any more */
+	if (mark->diameter_out > 1.1 * self->diameter)
+		self->hollow = 0.0;
+	self->mass = mark->mass_out;
+	self->speed = mark->speed_out;
+	self->diameter = MAX (mark->diameter_out, 1e-6);
+	self->length = mark->length_out;
+	if (!mark->bare)
+	{
+		self->core_mass = MIN (self->core_mass * (1.0 - mark->broken), self->mass);
+		return;
+	}
+	self->core_mass = self->mass;
+	self->core_diameter = self->diameter;
+	self->core_length = self->length;
+	self->strength = self->core_strength;
+	self->hollow = 0.0;
+	/* what is left of a broken one has no point */
+	self->nose = mark->broken > 0.3 ? LRG_LOAD_NOSE_ROUND : LRG_LOAD_NOSE_POINTED;
+}
+
 /* what can be reckoned with: nothing negative, nothing endless */
 static void
 clean_load (const LrgLoad *in,
@@ -171,6 +209,14 @@ clean_load (const LrgLoad *in,
 	out->flux = failure_sane (in->flux, 0.0, 1e12);
 	out->force = failure_sane (in->force, 0.0, 1e15);
 	out->yaw = failure_sane (in->yaw, 0.0, G_PI);
+	out->hollow = failure_sane (in->hollow, 0.0, out->diameter);
+	out->core_mass = failure_sane (in->core_mass, 0.0, out->mass);
+	out->core_diameter = failure_sane (in->core_diameter, 1e-6, MAX (out->diameter, 1e-6));
+	out->core_length = failure_sane (in->core_length, 0.0, 1e4);
+	out->core_strength = failure_sane (in->core_strength, 0.0, 1e13);
+	out->core_hardness = failure_sane (in->core_hardness, 0.0, 1e13);
+	out->heat = failure_sane (in->heat, 0.0, 1e12);
+	out->blast = failure_sane (in->blast, 0.0, 1e12);
 	if (!(out->length > 0.0))
 		out->length = out->mass / (1e4 * 0.25 * G_PI * out->diameter * out->diameter);
 }
@@ -521,6 +567,104 @@ strike_layer (GPtrArray            *list,
 	settle (about, best);
 }
 
+/* What presses on the front of @about's bullet, Pa: what the layer bears of something that
+ * comes through, less in a sheet that bends away, and what has to be thrown aside. */
+static gdouble
+find_pressure (const LrgFailureCase *about)
+{
+	gboolean      crushes;
+	/* stone: S = 82.6 fc^-0.544 (Frew, Hanchak, Green and Forrestal 1998) */
+	const gdouble bears = _lrg_failure_get_bearing (about, 82.6, -0.544, &crushes);
+	const gdouble sheet = CLAMP (about->path / (0.75 * about->load.diameter), 0.0, 1.0);
+	const gdouble density = failure_sane (lrg_failure_case_ask (about, "density", 0.0, 1000.0), 0.0, 1e6);
+
+	return sheet * (bears + 0.15 * density * about->load.speed * about->load.speed);
+}
+
+/* The core of a bullet alone.  What lies behind a short one pushes it; what is round a
+ * long one does not (Børvik et al. 2009: a bullet and its bare core have the same limit). */
+static void
+strike_core (GPtrArray            *list,
+             const LrgFailureCase *about,
+             LrgFailureMark       *mark)
+{
+	const LrgLoad *load = &about->load;
+	const gdouble  shell = MAX (load->mass - load->core_mass, 0.0);
+	const gdouble  long_as = load->core_length > 0.0 ? load->core_length : load->core_diameter;
+	/* lead that flows away has pushed for about as long as the core is wide */
+	const gdouble  behind = shell * MAX (1.0 - long_as / MAX (0.6 * load->length, 1e-9), 0.0)
+	                        * MIN (0.75 * load->core_diameter / MAX (about->path, 1e-9), 1.0);
+	const gdouble  face = lrg_failure_case_ask (about, "hardness", 0.0, 0.0);
+	const gdouble  low = _lrg_failure_settings_k (about->settings, FAILURE_K_CORE_BREAKS);
+	const gdouble  high = _lrg_failure_settings_k (about->settings, FAILURE_K_CORE_CRUMBLES);
+	LrgFailureCase alone = *about;
+	gdouble        broken = 0.0;
+	gdouble        ratio;
+
+	if (load->core_hardness > 0.0 && face > 0.0)
+	{
+		/* as hard as it is, and harder the faster it comes; a thin skin has no time for it */
+		ratio = face / load->core_hardness * CLAMP (0.6 + 0.4 * load->speed / 800.0, 0.6, 1.4);
+		broken = CLAMP ((ratio - low) / MAX (high - low, 1e-6), 0.0, 1.0) * CLAMP (about->path / (0.5 * load->core_diameter), 0.0, 1.0);
+	}
+	/* rubble pushes with less of its weight, on a wider front, and flattens */
+	alone.load.mass = (load->core_mass + behind) * (1.0 - 0.3 * broken);
+	alone.load.diameter = load->core_diameter * (1.0 + 0.4 * broken);
+	alone.load.length = long_as / ((1.0 + 0.4 * broken) * (1.0 + 0.4 * broken));
+	alone.load.nose = broken > 0.3 ? LRG_LOAD_NOSE_ROUND : lrg_load_is_bare (load) ? load->nose : LRG_LOAD_NOSE_POINTED;
+	/* a nose that is held in all round bears more than a rod: by its hardness, which is
+	 * three times its strength for that reason; it is not held in quite as well (a guess) */
+	alone.load.strength = broken > 0.3 ? 0.5 * load->core_strength : load->core_hardness > 0.0 ? 0.6 * load->core_hardness : load->core_strength;
+	alone.load.core_mass = alone.load.hollow = 0.0;
+	strike_layer (list, &alone, mark);
+	mark->bare = TRUE;
+	mark->broken = broken;
+	mark->mass_out = MIN (mark->mass_out, load->core_mass) * (1.0 - 0.6 * broken);
+	if (broken <= 0.0 && mark->diameter_out <= 1.001 * load->core_diameter)
+		mark->length_out = long_as;
+	/* the shell bursts on the face: a splash of lead as wide as the bullet */
+	if (shell > SHELL * load->mass)
+	{
+		if (mark->way == LRG_FAILURE_WAY_NOTHING)
+			mark->way = LRG_FAILURE_WAY_DENT;
+		mark->crater_radius = MAX (mark->crater_radius, 0.55 * load->diameter);
+		mark->crater_depth = MAX (mark->crater_depth, MIN (0.05 * load->diameter, 0.5 * about->layer->thickness));
+		mark->energy_projectile += 0.5 * shell * load->speed * load->speed;
+	}
+	settle (about, mark);
+}
+
+/* A bullet with a hard core: whole, or its core alone when the layer tears off what is
+ * round it, whichever gets further. */
+static void
+strike_with_parts (GPtrArray            *list,
+                   const LrgFailureCase *about,
+                   LrgFailureMark       *best)
+{
+	const LrgLoad *load = &about->load;
+	LrgFailureMark bare;
+
+	if (load->kind != LRG_LOAD_PROJECTILE || !(load->core_mass > 0.0))
+	{
+		strike_layer (list, about, best);
+		return;
+	}
+	if (lrg_load_is_bare (load))
+	{
+		strike_core (list, about, best);
+		return;
+	}
+	strike_layer (list, about, best);
+	if (!(find_pressure (about) > _lrg_failure_settings_k (about->settings, FAILURE_K_SHELL_HOLDS) * load->strength))
+		return;
+	strike_core (list, about, &bare);
+	if (bare.through != best->through ? bare.through : bare.through ? bare.speed_out >= best->speed_out : bare.depth >= best->depth)
+		*best = bare;
+	else
+		/* all of it goes on together, and what broke in it is broken */
+		best->broken = bare.broken;
+}
+
 /* ==========================================================================
  * Panels
  * ========================================================================== */
@@ -689,7 +833,7 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 			settle (&about, &mark);
 		}
 		else if (layer->thickness > 0.0)
-			strike_layer (list, &about, &mark);
+			strike_with_parts (list, &about, &mark);
 		else
 		{
 			/* rusted away */
@@ -712,10 +856,7 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 		{
 			if (!(mark.mass_out > 0.0) || !(mark.speed_out > 0.0) || mark.turn > 0.5 * G_PI)
 				break;
-			now.mass = mark.mass_out;
-			now.speed = mark.speed_out;
-			now.diameter = MAX (mark.diameter_out, 1e-6);
-			now.length = mark.length_out;
+			lrg_load_follow (&now, &mark);
 			/* what is a flat disc now has a flat front */
 			if (mark.diameter_out > 1.3 * wide)
 				now.nose = LRG_LOAD_NOSE_FLAT;

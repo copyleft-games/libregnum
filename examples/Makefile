@@ -201,6 +201,10 @@ EXAMPLES += offroad-run
 EXAMPLES += hike
 EXAMPLES += brass
 EXAMPLES += dirty-gun
+EXAMPLES += gel-test
+EXAMPLES += hard-targets
+EXAMPLES += armor-test
+EXAMPLES += water-and-sand
 EXAMPLES += winch-out
 EXAMPLES += convoy
 EXAMPLES += tuning
@@ -487,6 +491,22 @@ $(EXAMPLES_BUILDDIR)/brass$(EXE_EXT): brass.c lrg-example-drive.h lrg-example-fi
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/dirty-gun$(EXE_EXT): dirty-gun.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/gel-test$(EXE_EXT): gel-test.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/hard-targets$(EXE_EXT): hard-targets.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/armor-test$(EXE_EXT): armor-test.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/water-and-sand$(EXE_EXT): water-and-sand.c lrg-example-drive.h lrg-example-film.h | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

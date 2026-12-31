@@ -1,0 +1,14 @@
+# 7-62-fmj-147.projectile.yaml - 7.62 mm, 9.5 g, full metal jacket
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are rounded from drawings of such bullets or guessed.
+name: 7.62 mm, 147 gr FMJ
+curve: g7
+coefficient: 0.200
+diameter: 0.00782
+length: 0.0290
+parts:
+  - {part: core, material: lead, mass: 0.0065}
+  - {part: jacket, material: copper, mass: 0.0030}

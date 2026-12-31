@@ -4141,11 +4141,12 @@ static const M67Verb m67_vehicle_verbs[] = {
 	{ "show", "vehicle.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* firearm list|info|fire|give|problems (0.52; the firearm.* methods of lrg-editor-firearm.c) */
+/* firearm list|info|fire|strike|give|problems (0.52, strike 0.53; the firearm.* methods of lrg-editor-firearm.c) */
 static const M67Verb m67_firearm_verbs[] = {
 	{ "list", "firearm.list", { NULL }, NULL, { NULL }, FALSE },
 	{ "info", "firearm.info", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "fire", "firearm.fire", { "node", NULL }, NULL, { NULL }, TRUE },
+	{ "strike", "firearm.strike", { "node", NULL }, NULL, { NULL }, TRUE },
 	{ "give", "firearm.give", { "firearm", NULL }, NULL, { NULL }, TRUE },
 	{ "problems", "firearm.problems", { "node", NULL }, NULL, { NULL }, TRUE },
 };

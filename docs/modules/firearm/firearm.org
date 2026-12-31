@@ -66,6 +66,7 @@ pull (LrgWorld3D *world,
 | =chambered= | =true= | whether a cartridge is in the chamber at first |
 | =systems= | =unsaid= | =simple=, =standard= or =full=: [[file:systems.org::#firearm-systems-presets][a list of systems]], whatever the level says |
 | =cartridge= | | another [[file:cartridge.org::#firearm-cartridge-files][cartridge]] than its file says, such as =45-acp-jhp=; one that does not fit gives a warning and is left out |
+| =bullet-grains=, =bullet-speed= | 0, 0 | weight and speed of its bullet, instead of those of the cartridge: [[file:projectiles.org::#firearm-projectiles-grains][grains]]. Since 0.53 |
 | =suppressor= | 0 | dB that a tube on the muzzle takes, 0 to 50; 0 for none |
 | =apart= | to read | how far it is [[#firearm-file-clean][taken apart]], 0 to 1 |
 | =rounds=, =jam= | to read | cartridges in it, and what is wrong |

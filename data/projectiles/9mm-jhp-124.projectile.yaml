@@ -1,0 +1,15 @@
+# 9mm-jhp-124.projectile.yaml - 9 mm, 8.0 g, hollow point
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are rounded from drawings of such bullets or guessed.
+name: 9 mm, 124 gr JHP
+curve: g1
+coefficient: 0.140
+diameter: 0.00902
+length: 0.0152
+parts:
+  - {part: core, material: lead, mass: 0.0064}
+  - {part: jacket, material: copper, mass: 0.0016}
+  - {part: hollow, width: 0.0052, length: 0.0060}

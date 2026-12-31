@@ -336,10 +336,7 @@ lrg_failure_voxels_strike (LrgFailureVoxels   *self,
 				out = t;
 				if (!one->through || !(one->speed_out > 0.0) || !(one->mass_out > 0.0))
 					break;
-				now.mass = one->mass_out;
-				now.speed = one->speed_out;
-				now.diameter = MAX (one->diameter_out, 1e-6);
-				now.length = one->length_out;
+				lrg_load_follow (&now, one);
 			}
 		}
 	}

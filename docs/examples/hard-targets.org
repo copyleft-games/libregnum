@@ -1,0 +1,55 @@
+#+title: Hard Targets
+#+description: examples/hard-targets.c: ball, steel tip, armour piercing and incendiary against concrete and mild steel
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T10:30:00-05:00
+#+updated: 2026-12-31T10:30:00-05:00
+#+version: 0.53
+
+* Hard Targets
+:PROPERTIES:
+:CUSTOM_ID: hard-targets
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Hard Targets
+#+end_quote
+
+One rifle and four cartridges of 7.62x51 against slabs of 8 cm of concrete and plates of 15 mm of mild steel. Two shots at each: on concrete the second one lands on the first, on steel beside it.
+
+[[file:images/hard-targets.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: hard-targets-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/hard-targets
+build/release/examples/hard-targets --film hard-targets.mp4
+build/release/examples/hard-targets --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]]. The level is =data/hard-targets.rlevel=.
+
+** What comes of it
+:PROPERTIES:
+:CUSTOM_ID: hard-targets-results
+:END:
+| | 8 cm of concrete | on the same place | 15 mm of steel |
+|-+------------------+-------------------+----------------|
+| full metal jacket | 44 mm deep | through | 13 mm deep |
+| steel tip | 45 mm | through | through |
+| armour piercing | 56 mm | through | through |
+| armour piercing, incendiary | through | through | through |
+
+- The depth in concrete goes by what is behind each square centimetre of the core. The incendiary goes further here because its core is heavier, not because it burns.
+- Behind a slab that holds, a piece may break off all the same.
+- The program says nothing of this to the level. It changes =cartridge= of the =firearm3d= and listens to =struck= of the =failure-panel3d=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: hard-targets-see-also
+:END:
+- [[file:../modules/firearm/projectiles.org::#firearm-projectiles-against][Against what]]
+- [[file:../modules/substance/failure.org][What happens under a load]]

@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  *   +------------------------------------------------------------------+
- *   | [1911] [9 mm] [.357] [5.56] ...                       [Fire 10]  |
+ *   | [1911] [9 mm] [.357] [5.56] ...           [Fire 10] [Targets]    |
  *   +----------+-------------------------------------------------------+
  *   | pressure | Distance   Time     Speed     Energy   High    Wind   |
  *   |   /\___  | 25 m       0.10 s   249 m/s   461 J    0 cm    1 cm   |
@@ -97,8 +97,12 @@ struct _LrgEditorFirearmPanel
 	LrgWidget    *chips[MOST_KINDS];
 	guint         n_kinds;
 	LrgWidget    *fire;
+	LrgWidget    *against;        /* flight, or what it goes through */
+	gboolean      strikes;
 	LrgWidget    *sole;
 	LrgTable     *table;
+	LrgTable     *targets;
+	GListStore   *struck;         /* FirearmRow */
 	LrgLabel     *footer;
 };
 
@@ -138,6 +142,33 @@ add_row (LrgEditorFirearmPanel   *self,
 	row->cells[4] = g_strdup_printf ("%+.1f cm", 1e2 * line->high);
 	row->cells[5] = g_strdup_printf ("%.1f cm", 1e2 * line->drifts);
 	g_list_store_append (self->rows, row);
+}
+
+/* what it goes through at 25 m */
+static void
+look_at_targets (LrgEditorFirearmPanel *self)
+{
+	g_autoptr(GArray)     all = NULL;
+	gdouble               speed = 0.0;
+	guint                 i;
+
+	g_list_store_remove_all (self->struck);
+	if (!self->strikes || self->firearm == NULL)
+		return;
+	all = editor_firearm_strike (self->firearm, 25.0, NULL, &speed, NULL);
+	for (i = 0; all != NULL && i < all->len; i++)
+	{
+		const EditorFirearmTarget *one = &g_array_index (all, EditorFirearmTarget, i);
+		g_autoptr(FirearmRow)      row = g_object_new (TYPE_FIREARM_ROW, NULL);
+
+		row->cells[0] = g_strdup (one->made_of);
+		row->cells[1] = g_strdup (one->through ? "through" : "holds");
+		row->cells[2] = one->depth < 5e-4 ? g_strdup ("") : one->depth >= 0.1 ? g_strdup_printf ("%.0f cm", 1e2 * one->depth) : g_strdup_printf ("%.0f mm", 1e3 * one->depth);
+		row->cells[3] = one->through ? g_strdup_printf ("%.0f m/s", one->speed) : g_strdup ("");
+		row->cells[4] = one->dent > 0.0 ? g_strdup_printf ("%.0f mm", 1e3 * one->dent) : g_strdup ("");
+		row->cells[5] = g_strdup (one->broken > 0.5 ? "broken" : one->bare ? "alone" : "");
+		g_list_store_append (self->struck, row);
+	}
 }
 
 /* the gun in the level that plays; NULL when there is none */
@@ -231,7 +262,20 @@ look (LrgEditorFirearmPanel *self)
 		lrg_widget_set_enabled (self->chips[i], node != NULL && lrg_node_get_parent (node) != NULL);
 	}
 	if (desc != NULL)
+	{
 		self->firearm = editor_firearm_load (lrg_editor_app_get_project_dir (self->app), is, NULL);
+		if (self->firearm != NULL)
+		{
+			/* with the bullet that the node says */
+			LrgFirearm *loaded = editor_firearm_loaded (self->firearm, desc, NULL);
+
+			if (loaded != NULL)
+			{
+				g_object_unref (self->firearm);
+				self->firearm = loaded;
+			}
+		}
+	}
 	if (self->firearm != NULL)
 	{
 		g_autoptr(GArray) lines = editor_firearm_table (self->firearm);
@@ -245,6 +289,7 @@ look (LrgEditorFirearmPanel *self)
 		self->curve = lrg_interior_get_curve (lrg_firearm_get_cartridge (self->firearm), &setup, 90);
 	}
 	lrg_widget_set_enabled (self->fire, self->firearm != NULL);
+	look_at_targets (self);
 	say (self, node);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
@@ -371,6 +416,18 @@ on_fire (LrgWidget *button,
 }
 
 static void
+on_against (LrgWidget *button,
+            gpointer   user_data)
+{
+	LrgEditorFirearmPanel *self = user_data;
+
+	self->strikes = !self->strikes;
+	editor_chip_set_checked (button, self->strikes);
+	look_at_targets (self);
+	lrg_widget_queue_layout (LRG_WIDGET (self));
+}
+
+static void
 on_changed (LrgEditorFirearmPanel *self)
 {
 	self->stale = TRUE;
@@ -450,7 +507,10 @@ lrg_editor_firearm_panel_layout_children (LrgContainer *container)
 	lrg_widget_set_visible (self->sole, wide);
 	if (wide)
 		lrg_widget_place_in_slot (self->sole, pad, y, SOLE, MAX (0.0f, bottom - y));
-	lrg_widget_place_in_slot (LRG_WIDGET (self->table), pad + (wide ? SOLE + gap : 0.0f), y, inner - (wide ? SOLE + gap : 0.0f), MAX (0.0f, bottom - y));
+	/* one of the two tables */
+	lrg_widget_set_visible (LRG_WIDGET (self->table), !self->strikes);
+	lrg_widget_set_visible (LRG_WIDGET (self->targets), self->strikes);
+	lrg_widget_place_in_slot (LRG_WIDGET (self->strikes ? self->targets : self->table), pad + (wide ? SOLE + gap : 0.0f), y, inner - (wide ? SOLE + gap : 0.0f), MAX (0.0f, bottom - y));
 }
 
 static void
@@ -463,6 +523,7 @@ lrg_editor_firearm_panel_dispose (GObject *object)
 	g_clear_weak_pointer (&self->editor);
 	g_clear_weak_pointer (&self->app);
 	g_clear_object (&self->rows);
+	g_clear_object (&self->struck);
 	g_clear_object (&self->firearm);
 	g_clear_pointer (&self->curve, g_array_unref);
 	forget_series (self);
@@ -523,12 +584,14 @@ lrg_editor_firearm_panel_init (LrgEditorFirearmPanel *self)
 {
 	static const gchar *const  titles[COLUMNS] = { "Distance", "Time", "Speed", "Energy", "High", "Wind 5 m/s" };
 	static const gfloat        widths[COLUMNS] = { 90.0f, 76.0f, 86.0f, 80.0f, 96.0f, 96.0f };
+	static const gchar *const  kinds[COLUMNS] = { "Target at 25 m", "", "Deep", "Behind it", "Into clay", "Its core" };
 	const LrgCustomWidgetFuncs funcs = { .paint = paint_sole };
 	LrgContainer              *c = LRG_CONTAINER (self);
 	LrgLabel                  *footer;
 	guint                      i;
 
 	self->rows = g_list_store_new (TYPE_FIREARM_ROW);
+	self->struck = g_list_store_new (TYPE_FIREARM_ROW);
 	self->stale = TRUE;
 	self->names = lrg_firearm_list ();
 	lrg_widget_set_name (LRG_WIDGET (self), "firearm-panel");
@@ -546,6 +609,8 @@ lrg_editor_firearm_panel_init (LrgEditorFirearmPanel *self)
 	self->n_kinds = i;
 	self->fire = editor_chip_new ("firearm-fire", LRG_ICON_PLAY, "Fire 10", on_fire, self);
 	add_to (LRG_CONTAINER (self->bar), self->fire);
+	self->against = editor_chip_new ("firearm-against", LRG_ICON_NONE, "Targets", on_against, self);
+	add_to (LRG_CONTAINER (self->bar), self->against);
 	add_to (c, self->bar);
 	self->sole = LRG_WIDGET (lrg_custom_widget_new ());
 	lrg_widget_set_name (self->sole, "firearm-target");
@@ -559,6 +624,15 @@ lrg_editor_firearm_panel_init (LrgEditorFirearmPanel *self)
 		                      i == 0 ? LRG_TABLE_COLUMN_RESIZABLE | LRG_TABLE_COLUMN_EXPAND : LRG_TABLE_COLUMN_RESIZABLE);
 	lrg_table_set_model (self->table, G_LIST_MODEL (self->rows));
 	add_to (c, LRG_WIDGET (self->table));
+	self->targets = lrg_table_new ();
+	lrg_widget_set_name (LRG_WIDGET (self->targets), "firearm-targets");
+	lrg_table_set_selection_mode (self->targets, LRG_SELECTION_MODE_NONE);
+	for (i = 0; i < COLUMNS; i++)
+		lrg_table_add_column (self->targets, kinds[i], cell, GUINT_TO_POINTER (i), NULL, i == 0 ? 250.0f : 86.0f,
+		                      i == 0 ? LRG_TABLE_COLUMN_RESIZABLE | LRG_TABLE_COLUMN_EXPAND : LRG_TABLE_COLUMN_RESIZABLE);
+	lrg_table_set_model (self->targets, G_LIST_MODEL (self->struck));
+	lrg_widget_set_visible (LRG_WIDGET (self->targets), FALSE);
+	add_to (c, LRG_WIDGET (self->targets));
 	footer = lrg_label_new ("");
 	lrg_widget_set_name (LRG_WIDGET (footer), "firearm-advice");
 	lrg_widget_add_class (LRG_WIDGET (footer), "dim-label");
@@ -574,6 +648,18 @@ static void
 a_show (gpointer data)
 {
 	editor_app_show_panel (LRG_EDITOR_APP (data), LRG_EDITOR_FIREARM_PANEL_ID);
+}
+
+static void
+a_against (gpointer data)
+{
+	LrgDockPanel          *panel = lrg_dock_area_get_panel (lrg_editor_app_get_dock (LRG_EDITOR_APP (data)), LRG_EDITOR_FIREARM_PANEL_ID);
+	LrgEditorFirearmPanel *self = panel != NULL ? LRG_EDITOR_FIREARM_PANEL (lrg_dock_panel_get_child (panel)) : NULL;
+
+	if (self == NULL)
+		return;
+	editor_app_show_panel (LRG_EDITOR_APP (data), LRG_EDITOR_FIREARM_PANEL_ID);
+	on_against (self->against, self);
 }
 
 static void
@@ -595,6 +681,7 @@ lrg_editor_firearm_panel_new (LrgEditorApp *app)
 	g_set_weak_pointer (&self->app, app);
 	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "firearm.show-panel", "Firearms Panel", "People", NULL, a_show, NULL, NULL, app);
 	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "firearm.fire", "Fire a Series of Ten", "People", NULL, a_fire, NULL, NULL, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "firearm.targets", "What a Gun Goes Through", "People", NULL, a_against, NULL, NULL, app);
 	return self;
 }
 

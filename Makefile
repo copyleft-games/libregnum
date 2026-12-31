@@ -693,6 +693,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-surface-drops-join.h \
 	src/substance/lrg-surface-drops-renderer.h \
 	src/substance/lrg-surface-drops-component.h \
+	src/substance/lrg-gelatin.h \
+	src/substance/lrg-gelatin-component.h \
 	src/substance/lrg-climate.h \
 	src/substance/lrg-ageing-settings.h \
 	src/substance/lrg-ageing-component.h \
@@ -2079,6 +2081,7 @@ SOURCES := \
 	src/air/lrg-air-microphone.c \
 	src/air/lrg-air-sound-bus.c \
 	src/air/lrg-contact-sounds.c \
+	src/air/lrg-air-gun-burst.c \
 	src/air/lrg-air-gun-component.c \
 	src/air/lrg-air-charge-component.c \
 	src/air/lrg-air-gas.c \
@@ -2119,6 +2122,8 @@ SOURCES := \
 	src/substance/lrg-surface-drops-join.c \
 	src/substance/lrg-surface-drops-renderer.c \
 	src/substance/lrg-surface-drops-component.c \
+	src/substance/lrg-gelatin.c \
+	src/substance/lrg-gelatin-component.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/substance/lrg-climate.c \
@@ -4598,6 +4603,8 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/cartridges $(DESTDIR)$(DATADIR)/libregnum/projectiles
 	$(INSTALL_DATA) data/cartridges/*.cartridge.yaml $(DESTDIR)$(DATADIR)/libregnum/cartridges/
 	$(INSTALL_DATA) data/projectiles/*.projectile.yaml $(DESTDIR)$(DATADIR)/libregnum/projectiles/
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/armour
+	$(INSTALL_DATA) data/armour/*.outfit.yaml $(DESTDIR)$(DATADIR)/libregnum/armour/
 	@$(MAKE) --no-print-directory lrgrelay
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/

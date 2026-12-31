@@ -1,0 +1,10 @@
+# soft-iiia.outfit.yaml - a soft vest
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# 5.6 kg/m2; holds what NIJ 0101.06 level IIIA asks: 9 mm at 448 m/s, .44 Magnum at 436.
+version: 1
+worn:
+  - {name: shirt, layers: cotton 0.25 mm, covers: chest belly hip shoulder* upper-arm*}
+  - {name: vest, layers: aramid-cloth 7 mm, covers: chest belly}

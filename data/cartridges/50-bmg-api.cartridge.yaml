@@ -1,0 +1,9 @@
+# 50-bmg-api.cartridge.yaml - .50 BMG, armour piercing and incendiary
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: .50 BMG API
+like: 50-bmg
+projectile: 50-api-622
+speed: 887

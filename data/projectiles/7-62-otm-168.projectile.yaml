@@ -1,0 +1,16 @@
+# 7-62-otm-168.projectile.yaml - 7.62 mm, 10.9 g, open tip for matches
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are guessed.  The jacket is
+# thin and open in front, so that it comes apart early.
+name: 7.62 mm, 168 gr OTM
+curve: g7
+coefficient: 0.224
+diameter: 0.00782
+length: 0.0310
+parts:
+  - {part: core, material: lead, mass: 0.0080}
+  - {part: jacket, material: copper, mass: 0.0029}
+  - {part: hollow, width: 0.0045, length: 0.0050}

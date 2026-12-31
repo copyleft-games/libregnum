@@ -1016,6 +1016,10 @@ way_star (const LrgFailureCase *about,
 	 * gives way before a soft bullet has flattened: some 20 mm of laminated glass
 	 * stop 9 mm, not a third of that. */
 	mark->cost = K (about, GLASS_CRUSHED) * stuff.compressive * face (load) * about->path;
+	/* armour of ceramic holds for longer than that: lead flattens on it first, and what is
+	 * crushed has nowhere to go for as long as that takes (the 1.6 a guess, so that some 10 mm
+	 * stop rifle bullets, as plates of that thickness on a backing do) */
+	mark->cost *= 1.0 + (1.6 * ratio - 1.0) * CLAMP ((stuff.compressive - 1.5e9) / 1.0e9, 0.0, 1.0);
 	mark->cost = cost_in_haste (about, &stuff, mark->cost, face (load) * tumble (about, &stuff, 0.7 * about->path), &decay);
 	mark->limit = sqrt (2.0 * mark->cost / MAX (load->mass, 1e-12));
 	mark->cracks = _lrg_failure_count_cracks (about, &stuff, thick, load->speed);

@@ -1,0 +1,62 @@
+#+title: Vests and Plates
+#+description: examples/armor-test.c: a soft vest, a plate of steel and one of ceramic, against what gets worse
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T10:30:00-05:00
+#+updated: 2026-12-31T10:30:00-05:00
+#+version: 0.53
+
+* Vests and Plates
+:PROPERTIES:
+:CUSTOM_ID: armor-test
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Vests and Plates
+#+end_quote
+
+Three benches, each with armour before a block of gelatine: 7 mm of aramid, 6.4 mm of hard steel, and boron carbide over a soft vest. What comes through is seen in the block.
+
+[[file:images/armor-test.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: armor-test-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/armor-test
+build/release/examples/armor-test --film armor-test.mp4
+build/release/examples/armor-test --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]]. The level is =data/armor-test.rlevel=.
+
+** What comes of it
+:PROPERTIES:
+:CUSTOM_ID: armor-test-results
+:END:
+| Armour | Bullet | |
+|--------+--------+-|
+| soft | 9 mm, full metal jacket | held, 30 mm into clay |
+| soft | .357 Magnum, soft point | held, 36 mm |
+| soft | 5.56 mm | through with 917 m/s |
+| steel | .308, full metal jacket | held, 20 mm |
+| steel | .308, armour piercing | through with 309 m/s |
+| ceramic | .308, armour piercing | held, 24 mm |
+| ceramic | the same, beside the first | through |
+
+"Into clay" is how deep the armour would be pushed into whoever wears it, =lrg_load_get_backface()=; the rules allow 44 mm. The ceramic breaks the core of hard steel, and is rubble itself for 5 cm round the hit.
+
+** On people
+:PROPERTIES:
+:CUSTOM_ID: armor-test-people
+:END:
+The same armour can be worn: =data/armour/soft-iiia=, =plate-iii-steel= and =plate-iv-ceramic= are [[file:../modules/substance/wounds.org::#wounds-armour][outfits]] for =wound3d=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: armor-test-see-also
+:END:
+- [[file:gel-test.org][Seven Bullets in Gelatine]]
+- [[file:hard-targets.org][Hard Targets]]

@@ -17,6 +17,9 @@
 #include "lrg-editor-server-private.h"
 #include "../audio/lrg-audio-dsp-private.h"
 #include "../level/lrg-level.h"
+#include "../substance/lrg-anatomy.h"
+#include "../substance/lrg-gelatin.h"
+#include "../substance/lrg-layers.h"
 
 #define GUN_TYPE "firearm3d"
 #define ROOM     (293.15)       /* K */
@@ -306,6 +309,205 @@ editor_firearm_fire (LrgFirearm          *firearm,
 }
 
 /* ==========================================================================
+ * What it goes through
+ * ========================================================================== */
+
+LrgFirearm *
+editor_firearm_with (LrgFirearm   *firearm,
+                     const gchar  *cartridge,
+                     gdouble       grains,
+                     gdouble       speed,
+                     GError      **error)
+{
+	g_autoptr(LrgCartridge) round = NULL;
+
+	if (cartridge != NULL && *cartridge != '\0')
+	{
+		round = lrg_cartridge_find (cartridge, error);
+		if (round == NULL)
+			return NULL;
+	}
+	else
+		round = g_object_ref (lrg_firearm_get_cartridge (firearm));
+	if (grains > 0.0 || speed > 0.0)
+	{
+		LrgCartridge *other = lrg_cartridge_with_bullet (round, grains, speed, error);
+
+		if (other == NULL)
+			return NULL;
+		g_object_unref (round);
+		round = other;
+	}
+	return round == lrg_firearm_get_cartridge (firearm) ? g_object_ref (firearm) : lrg_firearm_with_cartridge (firearm, round, error);
+}
+
+/* a number that a component says, or 0 */
+static gdouble
+said (LrgComponentDesc *desc,
+      const gchar      *name)
+{
+	const GValue *value = desc != NULL ? lrg_component_desc_get_value (desc, name) : NULL;
+	g_auto(GValue) number = G_VALUE_INIT;
+
+	g_value_init (&number, G_TYPE_DOUBLE);
+	return value != NULL && g_value_transform (value, &number) ? g_value_get_double (&number) : 0.0;
+}
+
+LrgFirearm *
+editor_firearm_loaded (LrgFirearm       *firearm,
+                       LrgComponentDesc *desc,
+                       GError          **error)
+{
+	return editor_firearm_with (firearm, desc != NULL ? editor_air_word (desc, "cartridge", "") : NULL, said (desc, "bullet-grains"), said (desc, "bullet-speed"), error);
+}
+
+static void
+clear_target (gpointer data)
+{
+	g_free (((EditorFirearmTarget *) data)->made_of);
+}
+
+/* One bullet at the front of some layers. */
+static gboolean
+strike_layers (const LrgLoad        *load,
+               const gchar          *made_of,
+               EditorFirearmTarget  *out,
+               GError              **error)
+{
+	g_autoptr(LrgLayers)       layers = lrg_layers_new_from_text (made_of, error);
+	g_autoptr(LrgFailurePanel) panel = lrg_failure_panel_new (0.5, 0.5, TRUE);
+	g_autoptr(GArray)          marks = NULL;
+	gdouble                    weight = 0.0;
+	guint                      i, n;
+
+	if (layers == NULL)
+		return FALSE;
+	memset (out, 0, sizeof *out);
+	n = lrg_layers_get_n (layers);
+	for (i = 0; i < n; i++)
+	{
+		LrgSubstance *substance = lrg_layers_get_substance (layers, i);
+		const gdouble thick = lrg_layers_get_thickness (layers, i);
+
+		if (substance == NULL || !(thick > 0.0))
+		{
+			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "'%s': there is no such material, or no thickness beside it, like mild-steel 10 mm",
+			             lrg_layers_get_name (layers, i));
+			return FALSE;
+		}
+		out->thickness += thick;
+		weight += thick * lrg_substance_ask (substance, "density", NAN, NAN, NAN);
+		lrg_failure_panel_add_layer (panel, (LrgSubstanceAskFunc) lrg_substance_ask, substance, thick, 0.0);
+	}
+	marks = lrg_failure_panel_strike (panel, load);
+	if (marks->len == 0)
+		return TRUE;
+	for (i = 0; i < marks->len; i++)
+	{
+		const LrgFailureMark *mark = &g_array_index (marks, LrgFailureMark, i);
+
+		out->depth += mark->through ? lrg_layers_get_thickness (layers, i) : mark->depth;
+		out->bare = out->bare || mark->bare;
+		out->broken = MAX (out->broken, mark->broken);
+		out->through = mark->through && i + 1u == n;
+		out->speed = out->through ? mark->speed_out : 0.0;
+	}
+	/* what somebody can wear */
+	if (!out->through && weight < 80.0)
+		out->dent = lrg_load_get_backface (load, weight);
+	return TRUE;
+}
+
+GArray *
+editor_firearm_strike (LrgFirearm   *firearm,
+                       gdouble       distance,
+                       const gchar  *made_of,
+                       gdouble      *speed,
+                       GError      **error)
+{
+	/* a vest, a plate, and what stands about */
+	static const gchar *const range[] = {
+		"aramid-cloth 7 mm", "hardened-armour-steel 6.4 mm", "boron-carbide 8 mm, aramid-cloth 17 mm", "mild-steel 1 mm", "mild-steel 10 mm", "bottle-glass 6 mm",
+		"pine 5 cm", "brick 10 cm", "concrete 8 cm", "sand 30 cm"
+	};
+	g_autoptr(GArray)      out = g_array_new (FALSE, TRUE, sizeof (EditorFirearmTarget));
+	LrgCartridge          *cartridge = lrg_firearm_get_cartridge (firearm);
+	LrgProjectile         *bullet = lrg_cartridge_get_projectile (cartridge);
+	LrgTrajectoryBody      body;
+	LrgTrajectoryAir       still;
+	LrgTrajectory          fly;
+	LrgBarrelSpec          barrel;
+	LrgActionSpec          parts;
+	LrgInteriorSetup       setup;
+	LrgInteriorShot        shot;
+	LrgLoad                load;
+	static const gdouble   from[3] = { 0.0, 0.0, 0.0 };
+	gdouble                velocity[3] = { 0.0, 0.0, 0.0 };
+	guint                  i;
+
+	g_array_set_clear_func (out, clear_target);
+	lrg_firearm_get_bullet (firearm, &body);
+	lrg_firearm_get_barrel (firearm, &barrel);
+	lrg_firearm_get_action (firearm, &parts);
+	lrg_interior_setup_init (&setup, barrel.length);
+	setup.port = parts.port;
+	setup.gap = parts.gap;
+	lrg_interior_fire (cartridge, &setup, &shot);
+	velocity[2] = -shot.speed;
+	lrg_trajectory_air_init (&still);
+	lrg_trajectory_init (&fly, &body, from, velocity, barrel.twist);
+	while (-fly.position[2] < distance && fly.time < 20.0 && fly.velocity[2] < -1.0)
+		(void) lrg_trajectory_step (&fly, &body, &still, CLAMP ((distance + fly.position[2]) / -fly.velocity[2], 1e-6, 0.005));
+	*speed = sqrt (fly.velocity[0] * fly.velocity[0] + fly.velocity[1] * fly.velocity[1] + fly.velocity[2] * fly.velocity[2]);
+	if (bullet != NULL)
+		lrg_projectile_make_load (bullet, *speed, &load);
+	else
+	{
+		/* one of many, when it is shot */
+		lrg_load_init_projectile (&load, body.curve == LRG_DRAG_CURVE_G7 ? LRG_LOAD_NOSE_POINTED : LRG_LOAD_NOSE_ROUND, body.mass, body.diameter, *speed, 1e8);
+		load.length = body.length;
+	}
+	for (i = 0; made_of != NULL ? i < 1u : i < G_N_ELEMENTS (range); i++)
+	{
+		const gchar         *text = made_of != NULL ? made_of : range[i];
+		EditorFirearmTarget  one;
+
+		if (!strike_layers (&load, text, &one, error))
+			return NULL;
+		one.made_of = g_strdup (text);
+		g_array_append_val (out, one);
+	}
+	if (made_of == NULL)
+	{
+		g_autoptr(LrgGelatin) block = lrg_gelatin_new (0.3, 0.3, 1.5);
+		static const gdouble  face[3] = { 0.0, 0.0, 0.75 }, way[3] = { 0.0, 0.0, -1.0 };
+		EditorFirearmTarget   one = { NULL, 1.5, FALSE, 0.0, 0.0, 0.0, FALSE, 0.0 };
+		LrgGelatinTrack       track;
+		LrgLoad               wet = load;
+		gdouble               yaw = 0.02;
+
+		if (lrg_gelatin_shoot (block, NULL, face, way, 0.0, &wet, &yaw) >= 0 && lrg_gelatin_get_track (block, 0, &track))
+		{
+			one.depth = track.depth;
+			one.through = track.through;
+			one.speed = track.speed_out;
+		}
+		one.made_of = g_strdup ("gelatine");
+		g_array_append_val (out, one);
+		wet = load;
+		yaw = 0.02;
+		memset (&one, 0, sizeof one);
+		one.thickness = 5.0;
+		one.depth = lrg_load_go_through_liquid (&wet, NULL, 1000.0, one.thickness, &yaw);
+		one.through = one.depth >= one.thickness;
+		one.speed = one.through ? wet.speed : 0.0;
+		one.made_of = g_strdup ("water");
+		g_array_append_val (out, one);
+	}
+	return g_steal_pointer (&out);
+}
+
+/* ==========================================================================
  * What will not work
  * ========================================================================== */
 
@@ -441,16 +643,23 @@ named (LrgEditor   *editor,
 	return NULL;
 }
 
-/* the gun that a method means: `firearm`, or that of a node */
+/* the gun that a method means: `firearm`, or that of a node, with what it is loaded with or
+ * `cartridge`, `grains` and `speed` */
 static LrgFirearm *
 meant (LrgEditorServer  *server,
        JsonObject       *params,
        const gchar     **out_text,
        GError          **error)
 {
-	LrgNode *node;
+	LrgNode              *node;
+	LrgComponentDesc     *desc = NULL;
+	g_autoptr(LrgFirearm) firearm = NULL;
+	g_autoptr(LrgFirearm) loaded = NULL;
+	const gchar          *cartridge;
+	gdouble               grains = 0.0, speed = 0.0;
 
-	if (!sp_str (params, "firearm", FALSE, out_text, error))
+	if (!sp_str (params, "firearm", FALSE, out_text, error) || !sp_str (params, "cartridge", FALSE, &cartridge, error) ||
+	    !sp_num (params, "grains", 0.0, 15432.0, &grains, error) || !sp_num (params, "speed", 0.0, 2000.0, &speed, error))
 		return NULL;
 	if (*out_text == NULL)
 	{
@@ -462,9 +671,15 @@ meant (LrgEditorServer  *server,
 			g_set_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "'%s' has no firearm3d: firearm.give gives it one", lrg_node_get_name (node));
 			return NULL;
 		}
-		*out_text = editor_air_word (editor_firearm_desc (node, NULL), "firearm", "");
+		desc = editor_firearm_desc (node, NULL);
+		*out_text = editor_air_word (desc, "firearm", "");
 	}
-	return editor_firearm_load (lrg_editor_server_get_project_dir (server), *out_text, error);
+	firearm = editor_firearm_load (lrg_editor_server_get_project_dir (server), *out_text, error);
+	if (firearm == NULL)
+		return NULL;
+	/* another cartridge brings its own bullet */
+	loaded = cartridge == NULL && desc != NULL ? editor_firearm_loaded (firearm, desc, error) : g_object_ref (firearm);
+	return loaded != NULL ? editor_firearm_with (loaded, cartridge, grains, speed, error) : NULL;
 }
 
 static void
@@ -511,7 +726,7 @@ m_list (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
-/* firearm.info {node? | firearm?}: pressure, speed, and where it hits */
+/* firearm.info {node? | firearm?, cartridge?, grains?, speed?}: pressure, speed, and where it hits */
 static JsonNode *
 m_info (LrgEditorServer  *server,
         JsonObject       *params,
@@ -554,6 +769,7 @@ m_info (LrgEditorServer  *server,
 	set_number (o, "barrel", barrel.length);
 	set_number (o, "zero", handling.zero);
 	set_number (o, "bullet_g", 1e3 * round.bullet_mass);
+	set_number (o, "grains", round.bullet_mass / round.n_pellets / LRG_GRAIN);
 	json_object_set_int_member (o, "pellets", round.n_pellets);
 	set_number (o, "speed", shot.speed);
 	set_number (o, "energy", 0.5 * round.bullet_mass * shot.speed * shot.speed);
@@ -580,7 +796,7 @@ m_info (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
-/* firearm.fire {node? | firearm?, shots?, rate?, distance?}: a series on the bench */
+/* firearm.fire {node? | firearm?, cartridge?, grains?, speed?, shots?, rate?, distance?}: a series on the bench */
 static JsonNode *
 m_fire (LrgEditorServer  *server,
         JsonObject       *params,
@@ -635,6 +851,58 @@ m_fire (LrgEditorServer  *server,
 		json_array_add_object_element (a, r);
 	}
 	json_object_set_array_member (o, "hits", a);
+	return sp_node (o);
+}
+
+/* firearm.strike {node? | firearm?, cartridge?, grains?, speed?, distance?, target?}: what its bullet does */
+static JsonNode *
+m_strike (LrgEditorServer  *server,
+          JsonObject       *params,
+          gpointer          user_data,
+          GError          **error)
+{
+	const gchar          *text, *target;
+	g_autoptr(LrgFirearm) loaded = NULL;
+	LrgTrajectoryBody     body;
+	g_autoptr(GArray)     all = NULL;
+	gdouble               distance = 25.0, speed = 0.0;
+	JsonObject           *o;
+	JsonArray            *a;
+	guint                 i;
+
+	(void) user_data;
+	if (!sp_num (params, "distance", 0.0, 2000.0, &distance, error) || !sp_str (params, "target", FALSE, &target, error))
+		return NULL;
+	loaded = meant (server, params, &text, error);
+	if (loaded == NULL)
+		return NULL;
+	all = editor_firearm_strike (loaded, distance, target, &speed, error);
+	if (all == NULL)
+		return NULL;
+	o = json_object_new ();
+	json_object_set_string_member (o, "firearm", text);
+	json_object_set_string_member (o, "cartridge", lrg_cartridge_get_name (lrg_firearm_get_cartridge (loaded)) != NULL ? lrg_cartridge_get_name (lrg_firearm_get_cartridge (loaded)) : "");
+	lrg_firearm_get_bullet (loaded, &body);
+	set_number (o, "grains", body.mass / LRG_GRAIN);
+	set_number (o, "distance", distance);
+	set_number (o, "speed", speed);
+	a = json_array_new ();
+	for (i = 0; i < all->len; i++)
+	{
+		const EditorFirearmTarget *one = &g_array_index (all, EditorFirearmTarget, i);
+		JsonObject                *r = json_object_new ();
+
+		json_object_set_string_member (r, "target", one->made_of);
+		set_number (r, "thick_mm", 1e3 * one->thickness);
+		json_object_set_boolean_member (r, "through", one->through);
+		set_number (r, "depth_mm", 1e3 * one->depth);
+		set_number (r, "speed_behind", one->speed);
+		set_number (r, "clay_mm", 1e3 * one->dent);
+		json_object_set_boolean_member (r, "only_core", one->bare);
+		set_number (r, "core_broken", one->broken);
+		json_array_add_object_element (a, r);
+	}
+	json_object_set_array_member (o, "targets", a);
 	return sp_node (o);
 }
 
@@ -719,6 +987,7 @@ editor_server_register_firearm (LrgEditorServer *self)
 	lrg_editor_server_register_method (self, "firearm.list", m_list, NULL, NULL);
 	lrg_editor_server_register_method (self, "firearm.info", m_info, NULL, NULL);
 	lrg_editor_server_register_method (self, "firearm.fire", m_fire, NULL, NULL);
+	lrg_editor_server_register_method (self, "firearm.strike", m_strike, NULL, NULL);
 	lrg_editor_server_register_method (self, "firearm.give", m_give, NULL, NULL);
 	lrg_editor_server_register_method (self, "firearm.problems", m_problems, NULL, NULL);
 }

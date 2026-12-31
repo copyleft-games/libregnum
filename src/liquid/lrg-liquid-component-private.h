@@ -103,6 +103,11 @@ G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample_sea   (LrgBuoyancy     
                                                                 const gfloat    *point,
                                                                 LrgLiquidSample *out,
                                                                 gboolean        *out_full);
+/* N s given to the liquid that stands at @point, over a circle of @radius. */
+G_GNUC_INTERNAL void                _lrg_buoyancy_push         (LrgBuoyancy     *buoyancy,
+                                                                const gfloat    *point,
+                                                                gfloat           radius,
+                                                                const gfloat    *impulse);
 G_GNUC_INTERNAL void                _lrg_liquid_basin_set_depth (LrgLiquidBasin *basin,
                                                                  gfloat          depth);
 

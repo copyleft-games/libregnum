@@ -1,0 +1,11 @@
+# plate-iv-ceramic.outfit.yaml - a plate of ceramic on a backing over a soft vest
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# 8 mm of boron carbide on 10 mm of pressed aramid; holds one armour piercing bullet of 10.8 g at 878 m/s (level IV). Ceramic is broken round each hit.
+version: 1
+worn:
+  - {name: shirt, layers: cotton 0.25 mm, covers: chest belly hip shoulder* upper-arm*}
+  - {name: vest, layers: aramid-cloth 7 mm, covers: chest belly}
+  - {name: plate, layers: "boron-carbide 8 mm, aramid-cloth 10 mm", covers: chest}

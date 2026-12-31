@@ -1,5 +1,5 @@
 #+title: What can be switched off
-#+description: The four switches of firearms and what takes their place
+#+description: The five switches of firearms and what takes their place
 #+authors: Zach Podbielniak
 #+categories: libregnum firearm
 #+created: 2026-12-31T04:00:00-05:00
@@ -22,9 +22,10 @@ All are off until =materials:= of a project, a level or a thing [[file:../substa
 | =barrel-heat= | always cold | [[file:barrel.org::#firearm-barrel-heat][groups open, cartridges go off by themselves]] | some 2 us a step for each gun |
 | =fouling= | always clean | [[file:barrel.org::#firearm-barrel-dirt][dirt and wear, and jams by them]] | nothing to speak of |
 | =handling= | the gun stays where it is aimed | [[file:shooter.org][kicks and sways]] | nothing to speak of |
+| =projectiles= | a lump of lead in a jacket | [[file:projectiles.org][cores, hollow noses, what burns; water and sand]] | nothing to speak of |
 
 #+begin_src yaml
-materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true}
+materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true, projectiles: true}
 #+end_src
 
 The action itself is always worked out: it is what moves the model. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.
@@ -35,19 +36,19 @@ The action itself is always worked out: it is what moves the model. An =air-gun3
 :END:
 =systems= of a =firearm3d= or a =shooter3d= names a list instead:
 
-| =systems= | =trajectory= | =handling= | =barrel-heat= | =fouling= |
-|-----------+--------------+------------+---------------+-----------|
-| =unsaid= | as the level says | as the level says | as the level says | as the level says |
-| =simple= | off | off | off | off |
-| =standard= | on | on | off | off |
-| =full= | on | on | on | on |
+| =systems= | =trajectory= | =handling= | =projectiles= | =barrel-heat= | =fouling= |
+|-----------+--------------+------------+---------------+---------------+-----------|
+| =unsaid= | as the level says | as the level says | as the level says | as the level says | as the level says |
+| =simple= | off | off | off | off | off |
+| =standard= | on | on | on | off | off |
+| =full= | on | on | on | on | on |
 
 #+begin_src yaml
 components:
   - {type: firearm3d, firearm: rifle-556, systems: standard}
 #+end_src
 
-Who says something first is heard: =materials:= of the entity itself, then =systems= of its component, then the level, then the project. A =firearm3d= asks for heat, dirt and trajectory, a =shooter3d= for handling.
+Who says something first is heard: =materials:= of the entity itself, then =systems= of its component, then the level, then the project. A =firearm3d= asks for heat, dirt, trajectory and projectiles, a =shooter3d= for handling.
 
 | Function | |
 |----------+-|

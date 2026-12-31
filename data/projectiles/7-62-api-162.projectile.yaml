@@ -1,0 +1,16 @@
+# 7-62-api-162.projectile.yaml - 7.62 mm, 10.5 g, armour piercing and incendiary
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses rounded from published ones; the rest is guessed.
+name: 7.62 mm, 162 gr API
+curve: g7
+coefficient: 0.205
+diameter: 0.00782
+length: 0.0350
+parts:
+  - {part: penetrator, material: hard-steel, mass: 0.0052, width: 0.00617, length: 0.0272}
+  - {part: payload, material: magnesium, mass: 0.0006, acts: burns}
+  - {part: core, material: lead, mass: 0.0007}
+  - {part: jacket, material: copper, mass: 0.0040}

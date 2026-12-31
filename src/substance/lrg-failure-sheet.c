@@ -9,6 +9,7 @@
 
 #include <string.h>
 
+#include "lrg-failure-settings-private.h"
 #include "lrg-failure-skin-private.h"
 #include "../air/lrg-blast.h"
 #include "../core/lrg-math3d.h"
@@ -1043,10 +1044,7 @@ go_on (const LrgFailureMark *mark,
 {
 	if (!mark->through || !(mark->mass_out > 0.0) || !(mark->speed_out > 0.0) || mark->turn > 0.5 * G_PI)
 		return FALSE;
-	load->mass = mark->mass_out;
-	load->speed = mark->speed_out;
-	load->diameter = MAX (mark->diameter_out, 1e-6);
-	load->length = mark->length_out;
+	lrg_load_follow (load, mark);
 	/* what is a flat disc now has a flat front */
 	if (mark->diameter_out > 1.3 * first->diameter)
 		load->nose = LRG_LOAD_NOSE_FLAT;
@@ -1150,6 +1148,28 @@ lengthen (FailureScar   *scar,
 }
 
 static gboolean strike_layers (LrgFailureSheet *self, const LrgLoad *load, const gdouble *point, const gdouble *direction, LrgFailureMark *mark);
+/* Armour of ceramic is rubble for some way round a hit, though it stays where it is: how
+ * much of it still counts at @point. */
+static gdouble
+ceramic_left (LrgFailureSheet *self,
+              const gdouble   *point)
+{
+	const gdouble within = _lrg_failure_settings_k (self->settings, FAILURE_K_CERAMIC_SPACING);
+	guint         i;
+
+	if (self->scars->len == 0 || !(self->ask (self->substance, "compressive-strength", self->temperature, self->wetness, NAN) > 1.5e9)
+	    || !(self->ask (self->substance, "toughness", self->temperature, self->wetness, NAN) < 2e7))
+		return 1.0;
+	for (i = 0; i < self->scars->len; i++)
+	{
+		const FailureScar *scar = &g_array_index (self->scars, FailureScar, i);
+
+		if ((scar->mark.through || scar->mark.cracks > 0) && hypot (scar->at[0] - point[0], scar->at[1] - point[1]) < within)
+			return 1.0 / 3.0;
+	}
+	return 1.0;
+}
+
 static gboolean strike_mesh   (LrgFailureSheet *self, const LrgLoad *load, const gdouble *point, const gdouble *direction, LrgFailureMark *mark);
 
 gboolean
@@ -1210,6 +1230,8 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 	here = spot ? thickness_under (self, point, load->diameter) : self->thick - self->loss;
 	if (!(here > 1e-6 * self->thick))
 		return FALSE;
+	if (load->kind == LRG_LOAD_PROJECTILE)
+		here *= ceramic_left (self, point);
 
 	panel = lrg_failure_panel_new (self->width, self->height, self->held);
 	lrg_failure_panel_set_backed (panel, self->backed);

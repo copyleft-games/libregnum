@@ -1,0 +1,207 @@
+# gel-test.rlevel - a block of gelatine on a bench, for examples/gel-test.c
+#
+# Look at it in the editor: lrgeditor -p data -l gel-test.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: gel-test
+default_view: 3d
+materials: {trajectory: true, projectiles: true}
+environment:
+  sky: {source: equirect, path: vehicles/stage/meadow.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Air
+    transform: {location: [10, 5, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 40, cell: 1, full-scale: 158, ears: speakers}}
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 60, half-extent-y: 0.5, half-extent-z: 30}}
+  - name: Land
+    transform: {location: [0, -0.05, 0]}
+    components:
+      - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
+  # what they stand on, cast in fields of 1.5 m
+  - name: Slab00
+    transform: {location: [-2.25, -0.06, -1], rotation: [0, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab01
+    transform: {location: [-2.25, -0.06, 0.5], rotation: [0, 1.5708, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab02
+    transform: {location: [-2.25, -0.06, 2], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab03
+    transform: {location: [-2.25, -0.06, 3.5], rotation: [0, 4.71239, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab04
+    transform: {location: [-2.25, -0.06, 5], rotation: [0, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab10
+    transform: {location: [-0.75, -0.06, -1], rotation: [0, 4.71239, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab11
+    transform: {location: [-0.75, -0.06, 0.5], rotation: [0, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab12
+    transform: {location: [-0.75, -0.06, 2], rotation: [0, 1.5708, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab13
+    transform: {location: [-0.75, -0.06, 3.5], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab14
+    transform: {location: [-0.75, -0.06, 5], rotation: [0, 4.71239, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab20
+    transform: {location: [0.75, -0.06, -1], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab21
+    transform: {location: [0.75, -0.06, 0.5], rotation: [0, 4.71239, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab22
+    transform: {location: [0.75, -0.06, 2], rotation: [0, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab23
+    transform: {location: [0.75, -0.06, 3.5], rotation: [0, 1.5708, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab24
+    transform: {location: [0.75, -0.06, 5], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab30
+    transform: {location: [2.25, -0.06, -1], rotation: [0, 1.5708, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab31
+    transform: {location: [2.25, -0.06, 0.5], rotation: [0, 3.14159, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab32
+    transform: {location: [2.25, -0.06, 2], rotation: [0, 4.71239, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab33
+    transform: {location: [2.25, -0.06, 3.5], rotation: [0, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Slab34
+    transform: {location: [2.25, -0.06, 5], rotation: [0, 1.5708, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/stage/slab.rmat, params: {size_x: 1.49, size_y: 0.12, size_z: 1.49}}
+  - name: Wall
+    transform: {location: [25.5, 2, 0]}
+    visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 1, size_y: 4, size_z: 16}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 2, half-extent-z: 8}}
+  # a bench of steel, a board behind it, and the block with its long side along X
+  - name: Bench
+    transform: {location: [0, 1.08, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.17, 0.18, 1], roughness: 0.98}, params: {size_x: 0.9, size_y: 0.03, size_z: 0.34}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 0.015, half-extent-z: 0.17}}
+  - name: LegLeft
+    transform: {location: [-0.38, 0.53, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/common/dark-steel.rmat, params: {size_x: 0.05, size_y: 1.07, size_z: 0.26}}
+  - name: LegRight
+    transform: {location: [0.38, 0.53, 0]}
+    visual: {kind: primitive, primitive: cube, material: firearms/common/dark-steel.rmat, params: {size_x: 0.05, size_y: 1.07, size_z: 0.26}}
+  - name: Lamp
+    transform: {location: [0.3, 2.1, 1.5]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.4, range: 6}}
+  - name: Board
+    transform: {location: [0.05, 1.25, -0.75]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.45, 0.48, 1], roughness: 0.95}, params: {size_x: 2.2, size_y: 1.1, size_z: 0.02}}
+  - name: Block
+    transform: {location: [0, 1.185, 0], rotation: [0, 1.570796, 0]}
+    components:
+      - {type: gelatin3d, props: {size-x: 0.18, size-y: 0.18, size-z: 0.60}}
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.09, half-extent-y: 0.09, half-extent-z: 0.30}}
+  # a rule in centimetres, longer strokes at five and ten
+  - name: Rule
+    transform: {location: [0, 1.0955, 0.115]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.85, 0.80, 1], roughness: 0.8}, params: {size_x: 0.60, size_y: 0.0008, size_z: 0.03}}
+  - {name: Stroke00, transform: {location: [-0.300, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  - {name: Stroke01, transform: {location: [-0.290, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke02, transform: {location: [-0.280, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke03, transform: {location: [-0.270, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke04, transform: {location: [-0.260, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke05, transform: {location: [-0.250, 1.0961, 0.1210]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.018}}}
+  - {name: Stroke06, transform: {location: [-0.240, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke07, transform: {location: [-0.230, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke08, transform: {location: [-0.220, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke09, transform: {location: [-0.210, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke10, transform: {location: [-0.200, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  - {name: Stroke11, transform: {location: [-0.190, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke12, transform: {location: [-0.180, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke13, transform: {location: [-0.170, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke14, transform: {location: [-0.160, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke15, transform: {location: [-0.150, 1.0961, 0.1210]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.018}}}
+  - {name: Stroke16, transform: {location: [-0.140, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke17, transform: {location: [-0.130, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke18, transform: {location: [-0.120, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke19, transform: {location: [-0.110, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke20, transform: {location: [-0.100, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  - {name: Stroke21, transform: {location: [-0.090, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke22, transform: {location: [-0.080, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke23, transform: {location: [-0.070, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke24, transform: {location: [-0.060, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke25, transform: {location: [-0.050, 1.0961, 0.1210]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.018}}}
+  - {name: Stroke26, transform: {location: [-0.040, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke27, transform: {location: [-0.030, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke28, transform: {location: [-0.020, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke29, transform: {location: [-0.010, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke30, transform: {location: [0.000, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  - {name: Stroke31, transform: {location: [0.010, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke32, transform: {location: [0.020, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke33, transform: {location: [0.030, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke34, transform: {location: [0.040, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke35, transform: {location: [0.050, 1.0961, 0.1210]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.018}}}
+  - {name: Stroke36, transform: {location: [0.060, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke37, transform: {location: [0.070, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke38, transform: {location: [0.080, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke39, transform: {location: [0.090, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke40, transform: {location: [0.100, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  - {name: Stroke41, transform: {location: [0.110, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke42, transform: {location: [0.120, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke43, transform: {location: [0.130, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke44, transform: {location: [0.140, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke45, transform: {location: [0.150, 1.0961, 0.1210]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.018}}}
+  - {name: Stroke46, transform: {location: [0.160, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke47, transform: {location: [0.170, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke48, transform: {location: [0.180, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke49, transform: {location: [0.190, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke50, transform: {location: [0.200, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  - {name: Stroke51, transform: {location: [0.210, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke52, transform: {location: [0.220, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke53, transform: {location: [0.230, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke54, transform: {location: [0.240, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke55, transform: {location: [0.250, 1.0961, 0.1210]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.018}}}
+  - {name: Stroke56, transform: {location: [0.260, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke57, transform: {location: [0.270, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke58, transform: {location: [0.280, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke59, transform: {location: [0.290, 1.0961, 0.1250]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0009, size_y: 0.0008, size_z: 0.010}}}
+  - {name: Stroke60, transform: {location: [0.300, 1.0961, 0.1170]}, visual: {kind: primitive, primitive: cube, material: {color: [0.05, 0.05, 0.05, 1], roughness: 0.9}, params: {size_x: 0.0016, size_y: 0.0008, size_z: 0.026}}}
+  # one at a time on a post, 0.6 m before the block
+  - name: Pistol45
+    transform: {location: [-1.15, 1.155, 0], rotation: [0, -1.570796, 0]}
+    prefab: {source: firearms/pistol-1911.rprefab, storage: reference}
+  - name: Pistol9
+    transform: {location: [-1.15, 1.155, 0], rotation: [0, -1.570796, 0]}
+    prefab: {source: firearms/pistol-9mm.rprefab, storage: reference}
+  - name: Rifle556
+    transform: {location: [-1.75, 1.14, 0], rotation: [0, -1.570796, 0]}
+    prefab: {source: firearms/rifle-556.rprefab, storage: reference}
+  - name: Rifle308
+    transform: {location: [-1.75, 1.14, 0], rotation: [0, -1.570796, 0]}
+    prefab: {source: firearms/rifle-308.rprefab, storage: reference}
+  - name: Post
+    transform: {location: [-1.165, 0.55, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: firearms/common/dark-steel.rmat, params: {radius: 0.007, height: 1.10}}
+  - name: PostLong
+    transform: {location: [-1.765, 0.54, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: firearms/common/dark-steel.rmat, params: {radius: 0.007, height: 1.08}}

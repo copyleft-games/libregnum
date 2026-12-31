@@ -1,0 +1,9 @@
+# 9x19-jhp.cartridge.yaml - 9x19, 124 gr hollow point
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 9x19 124 gr JHP
+like: 9x19
+projectile: 9mm-jhp-124
+speed: 360

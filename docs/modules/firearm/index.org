@@ -22,8 +22,9 @@ A shot is worked out once, and everything else follows from it: how fast the bul
 - [[file:trajectory.org][Trajectories]]: drag, drop, wind and tracers
 - [[file:firearm.org][Guns in files and levels]]: =*.firearm.yaml= and =firearm3d=
 - [[file:shooter.org][Shooters]]: =shooter3d=, hands on the gun, recoil and sway, and =LrgAim=
-- [[file:systems.org][What can be switched off]]: four switches, and what takes their place
+- [[file:projectiles.org][What a bullet is made of]]: cores, hollow noses, incendiaries; steel, stone, water, sand
+- [[file:systems.org][What can be switched off]]: five switches, and what takes their place
 - [[file:../../editor/firearms.org][In the editor]]: the panel Firearms with its bench
 - [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
 
-What a bullet does to what it hits is in [[file:../substance/ballistics.org][ballistics]] and [[file:../substance/wounds.org][wounds]]. This is for games: names and numbers are those that makers and armies publish, and nothing here tells how to make a gun or ammunition.
+What a bullet does to what it hits is in [[file:projectiles.org][projectiles]], [[file:../substance/ballistics.org][ballistics]], [[file:../substance/gelatin.org][gelatine]] and [[file:../substance/wounds.org][wounds]]. This is for games: names and numbers are those that makers and armies publish, and nothing here tells how to make a gun or ammunition.

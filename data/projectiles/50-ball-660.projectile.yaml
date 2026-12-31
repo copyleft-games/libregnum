@@ -1,0 +1,15 @@
+# 50-ball-660.projectile.yaml - .50, 42.8 g, ball with a core of mild steel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are rounded from drawings of such bullets or guessed.
+name: .50, 660 gr ball
+curve: g7
+coefficient: 0.340
+diameter: 0.01295
+length: 0.0587
+parts:
+  - {part: penetrator, material: mild-steel, mass: 0.0259, width: 0.0109, length: 0.0476}
+  - {part: core, material: lead, mass: 0.0030}
+  - {part: jacket, material: copper, mass: 0.0139}
