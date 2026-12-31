@@ -148,6 +148,8 @@ On soft ground that nobody has walked on it is 0.3 on the average: twice what [[
 | marks on floors | yes | no: nothing feels them |
 | footprints in =ground3d= | yes, packed, with the ground | no: the same |
 
+How they go to guests: [[file:../../guides/boots-net.org][in multiplayer]].
+
 A walker that was saved and goes on in another level is the same to the bit as one that never stopped.
 
 ** Limits

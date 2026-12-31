@@ -716,6 +716,15 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - What a winch hangs on is a `reeled` distance joint (`src/physics/lrg-joint-private.h`): the rope's speed is its bias, so the load has a velocity.
 - The recipes page is a test: `tests/test-power-recipes.c` reads its levels by `CUSTOM_ID`. A changed recipe needs its case changed too.
 
+### Feet, Guns, Fire and Smoke on Several Machines (0.56)
+
+Page: `docs/guides/boots-net.org`; code: `src/air/lrg-air-net-things.c`, `src/world3d/lrg-world-time.c`; tests: `tests/test-boots-net.c`.
+
+- `LrgAirNet:things` sends `LrgSimStateful` bytes of components. Something that makes a noise, a mark or a bullet is told by the state just BEFORE it (`_lrg_air_net_tell_thing()`, then the consequence); a guest loads that and runs the same consequence. Never run it on a guest by itself (`_lrg_air_net_is_told()`).
+- Those `load_state()` functions get bytes from a network now: bound every number, and refuse without a change. A changed layout bumps `VERSION_THINGS` in `lrg-air-net.c` and the table of the page.
+- A new kind of component goes at the end of `Kind` (before the level's two: bump the version) and at the end of the types in `lrg-air-names.c`.
+- State that keeps a time of the level needs `LrgWorldTime` in a rollback; clear smoke and air save the time 0.
+
 ### Listening (0.41)
 
 `LrgBinaural` filters by a measured head (`LrgHrtf`, `data/hrtf/`); docs: `docs/modules/audio/{binaural,hrtf-profiles,mixer}.org`.

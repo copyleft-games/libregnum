@@ -138,6 +138,12 @@ fire_rifle (LrgLagCompensator *lag,
 
 Each entity appears once, where the shot enters it, nearest first.
 
+** Bullets that need their time
+:PROPERTIES:
+:CUSTOM_ID: flight
+:END:
+A cast is at one moment, which is right for a pistol across a room. =lrg_lag_compensator_fly()= (0.56) lets an [[file:../firearm/trajectory.org][=LrgTrajectory=]] fly step by step, and rewinds the others by the same time in each step. [[file:../../guides/boots-net.org::#boots-net-server][An example]].
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: cost

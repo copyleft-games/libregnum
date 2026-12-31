@@ -12,6 +12,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../substance/lrg-failure.h"
 #include "../world3d/lrg-entity3d.h"
+#include "lrg-air-net-private.h"
 
 G_BEGIN_DECLS
 
@@ -29,6 +30,7 @@ typedef struct
 	gdouble           flash;      /* m, of the flame before the muzzle */
 	const LrgLoad    *load;       /* what it is made of; NULL for a lump */
 	gboolean          flies;      /* in time: it falls and drifts; else straight and at once */
+	const AirNetShot *told;       /* on a guest: where the muzzle was on the host */
 } AirGunRound;
 
 /* A bullet on its way. */
@@ -53,6 +55,11 @@ G_GNUC_INTERNAL guint    _lrg_air_gun_component_get_flying (LrgAirGunComponent *
 
 /* The bullets in the air and the dice of the gun, for who saves it. */
 G_GNUC_INTERNAL void     _lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
+                                                             LrgStateBuffer     *buffer);
+/* Only the dice and the counts */
+G_GNUC_INTERNAL void     _lrg_air_gun_component_save_dice   (LrgAirGunComponent *self,
+                                                             LrgStateBuffer     *buffer);
+G_GNUC_INTERNAL void     _lrg_air_gun_component_load_dice   (LrgAirGunComponent *self,
                                                              LrgStateBuffer     *buffer);
 G_GNUC_INTERNAL gboolean _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
                                                              LrgStateBuffer     *buffer);

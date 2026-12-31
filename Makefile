@@ -568,6 +568,7 @@ PUBLIC_HEADERS := \
 	src/world3d/lrg-level3d.h \
 	src/world3d/lrg-entity3d.h \
 	src/world3d/lrg-world3d.h \
+	src/world3d/lrg-world-time.h \
 	src/world3d/lrg-world3d-renderer.h \
 	src/world3d/lrg-render-quality.h \
 	src/world3d/components/lrg-mesh-renderer-component.h \
@@ -1973,6 +1974,7 @@ SOURCES := \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-look.c \
 	src/world3d/lrg-world3d.c \
+	src/world3d/lrg-world-time.c \
 	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
 	src/world3d/lrg-render-quality.c \
@@ -2123,6 +2125,7 @@ SOURCES := \
 	src/air/lrg-air-report.c \
 	src/air/lrg-air-names.c \
 	src/air/lrg-air-net.c \
+	src/air/lrg-air-net-things.c \
 	src/liquid/lrg-liquid.c \
 	src/liquid/lrg-liquid-field.c \
 	src/liquid/lrg-buoyancy.c \

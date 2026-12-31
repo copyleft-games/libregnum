@@ -137,13 +137,15 @@ Two or three friends can be [[file:../modules/replay/rollback.org][spectators]] 
 :END:
 1. The server simulates; clients send what they want to do, not what happened.
 2. Clients draw the others 50 to 100 ms in the past, between two updates they already have, and themselves at once.
-3. The server records everybody after each step in an =LrgLagCompensator=, and judges shots with it. See [[file:../modules/net/lag-compensation.org][Lag compensation]].
+3. The server records everybody after each step in an =LrgLagCompensator=, and judges shots with it. See [[file:../modules/net/lag-compensation.org][Lag compensation]]; bullets that need their time are in [[file:boots-net.org::#boots-net-server][Feet, guns, fire and smoke]].
 4. Everything in a message is a claim: check it.
 5. What the engine's own systems send, so that it need not be worked out anew:
 
 | Of the level | Sent by | Page |
 |--------------+---------+------|
 | shots, blasts, panes, weather, gas | =LrgAirNet= | [[file:../modules/air/multiplayer.org][Air]] |
+| feet, guns, flames, grenades, smoke | =LrgAirNet= with =things= | [[file:boots-net.org][Feet, guns, fire and smoke]] |
+| holes and dents | =LrgFailureNet= | [[file:../modules/substance/failure.org][Failure]] |
 | switches, fuses, burnt cables, controls | =LrgElectricNet= | [[file:../modules/electric/multiplayer.org][Electricity]] |
 | cars and trucks, the own one without a delay | =LrgVehicleNet= and =LrgVehicleReplica= | [[file:../modules/automotive/net.org][Vehicles]] |
 | ruts, holes, heaps | =LrgGroundNet= | [[file:../modules/ground/net.org][Ground]] |
@@ -151,7 +153,7 @@ Two or three friends can be [[file:../modules/replay/rollback.org][spectators]] 
 | craters, broken walls, debris | =LrgMmoDestructionReplicator= | [[file:../modules/mmo/destruction-replication.org][Destruction]] |
 | everything else near a player | =LrgMmoReplicator= | [[file:../modules/mmo/index.org][MMO]] |
 
-In a rollback game none of these is needed: register each system's object with the =LrgSimulation=, and set =deterministic= where it has it. A level with cars also needs an =LrgDynamicsState=, registered last, and gives each car its player's =LrgMotorInput=: [[file:../modules/automotive/net.org::#vehicle-net-rollback][Vehicles in a rollback session]].
+In a rollback game none of these is needed: register each system's object with the =LrgSimulation=, and set =deterministic= where it has it. A level where something keeps a time, bullets in the air or smoke, needs an =LrgWorldTime=, registered first: [[file:boots-net.org::#boots-net-rollback][how]]. A level with cars also needs an =LrgDynamicsState=, registered last, and gives each car its player's =LrgMotorInput=: [[file:../modules/automotive/net.org::#vehicle-net-rollback][Vehicles in a rollback session]].
 
 ** Before you ship
 :PROPERTIES:

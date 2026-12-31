@@ -20,6 +20,7 @@
 #include "../animation/lrg-rig-private.h"
 #include "../core/lrg-data-folders-private.h"
 #include "../core/lrg-detmath-private.h"
+#include "../air/lrg-air-net-private.h"
 #include "../air/lrg-air-pulse.h"
 #include "../air/lrg-air-sound-bus.h"
 #include "../air/lrg-air-sound-component.h"
@@ -634,7 +635,7 @@ read_entity (LrgEntity3D *entity,
 	at[0] = (gdouble) m[12];
 	at[1] = (gdouble) m[13];
 	at[2] = (gdouble) m[14];
-	*turn = atan2 ((gdouble) -m[2], (gdouble) m[0]);
+	*turn = lrg_det_atan2 ((gdouble) -m[2], (gdouble) m[0]);
 }
 
 /* from the ground to the hip */
@@ -893,8 +894,12 @@ tell (LrgWalkerComponent *self)
 
 	lrg_stride_read (self->stride, &now);
 	for (i = 0; i < 2u; i++)
-	{
 		(void) lrg_stride_get_foot (self->stride, i, &feet[i]);
+	/* guests make the same of the same state */
+	if ((feet[0].down && !self->down[0]) || (feet[1].down && !self->down[1]) || now.slips != self->slips || (now.falls && !self->fallen))
+		_lrg_air_net_tell_thing (LRG_COMPONENT (self), lrg_world3d_get_fixed_time (lrg_component_get_world3d (LRG_COMPONENT (self))), NULL);
+	for (i = 0; i < 2u; i++)
+	{
 		if (feet[i].down && !self->down[i])
 		{
 			take_step (self, i, &feet[i], &now);
@@ -1009,6 +1014,38 @@ put_saved (LrgWalkerComponent *self)
 		g_warning ("walker3d: what was saved does not fit: %s", error->message);
 }
 
+/* what the host of a match said of them */
+static void
+hear (LrgWalkerComponent *self,
+      gfloat              step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		if (told.how == AIR_NET_THING_MARKS)
+		{
+			LrgSoleMarks *marks = _lrg_sole_marks_new (self->max_marks);
+
+			if (_lrg_sole_marks_unpack (marks, told.state))
+			{
+				g_clear_pointer (&self->marks, _lrg_sole_marks_free);
+				self->marks = g_steal_pointer (&marks);
+			}
+			g_clear_pointer (&marks, _lrg_sole_marks_free);
+		}
+		else if (_lrg_air_net_load (self, told.state) && told.how == AIR_NET_THING_DOES && self->stride != NULL)
+			tell (self);
+		_lrg_air_net_told_clear (&told);
+	}
+}
+
+GBytes *
+_lrg_walker_component_pack_marks (LrgWalkerComponent *self)
+{
+	return lrg_walker_component_get_n_marks (self) > 0 ? _lrg_sole_marks_pack (self->marks) : NULL;
+}
+
 static void
 lrg_walker_component_fixed_update (LrgComponent *component,
                                    gfloat        step)
@@ -1038,6 +1075,10 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 	ensure_stride (self, entity);
 	if (self->saved != NULL)
 		put_saved (self);
+	hear (self, step);
+	/* who heard of a step may have taken them away */
+	if (lrg_component_get_entity (component) != entity || lrg_component_get_world3d (component) == NULL || self->stride == NULL)
+		return;
 	if (is_held (self, entity, at, turn))
 		return;
 	self->gives = NULL;
@@ -1046,7 +1087,9 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 	get_tired (self, (gdouble) step);
 	if (self->marks != NULL)
 		_lrg_sole_marks_step (self->marks, (gdouble) step);
-	tell (self);
+	/* the host says when a foot comes down; between that the feet go by themselves */
+	if (!_lrg_air_net_is_told (component))
+		tell (self);
 }
 
 LrgStride *
@@ -1223,7 +1266,7 @@ read_state (LrgWalkerComponent  *self,
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	for (i = 0; i < G_N_ELEMENTS (numbers); i++)
-		good = good && isfinite (numbers[i]);
+		good = good && fabs (numbers[i]) <= 1e9;
 	if (!good || version != STATE_VERSION || (flags & 0xe0u) != 0 || ground > (guint32) LRG_FOOTSTEP_GROUND_ICE || ((flags & 1u) != 0 && entity == NULL))
 	{
 		g_set_error (error, LRG_FOOTWEAR_ERROR, LRG_FOOTWEAR_ERROR_FILE, "this is no state of a walker");

@@ -7,6 +7,13 @@
 
 #include "config.h"
 
+#include "../explosive/lrg-blowout-component.h"
+#include "../explosive/lrg-grenade-component.h"
+#include "../explosive/lrg-smoke-component.h"
+#include "../explosive/lrg-sprayer-component.h"
+#include "../firearm/lrg-firearm-component.h"
+#include "../flame/lrg-flame-component.h"
+#include "../foot/lrg-walker-component.h"
 #include "../bond/lrg-bond-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../liquid/lrg-liquid-component.h"
@@ -27,7 +34,12 @@ _lrg_air_names_new (LrgWorld3D *world)
 		                                     lrg_liquid_component_get_type, lrg_liquid_source_component_get_type,
 		                                     lrg_air_component_get_type, lrg_hull_component_get_type,
 		                                     lrg_vessel_component_get_type, lrg_pipe_component_get_type,
-		                                     lrg_bond_source_component_get_type, lrg_dew_component_get_type };
+		                                     lrg_bond_source_component_get_type, lrg_dew_component_get_type,
+		                                     /* these last: what was named before keeps its name */
+		                                     lrg_walker_component_get_type, lrg_firearm_component_get_type,
+		                                     lrg_flame_component_get_type, lrg_smoke_component_get_type,
+		                                     lrg_sprayer_component_get_type, lrg_grenade_component_get_type,
+		                                     lrg_blowout_component_get_type };
 	AirNames             *self = g_new0 (AirNames, 1);
 	g_autoptr(GHashTable) seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	guint                 t;

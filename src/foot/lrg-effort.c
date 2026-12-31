@@ -255,7 +255,7 @@ lrg_effort_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < 6u; i++)
 	{
 		is[i] = lrg_state_buffer_read_double (buffer);
-		good = good && isfinite (is[i]) && is[i] >= 0.0;
+		good = good && is[i] >= 0.0 && is[i] <= 1e12;
 	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
