@@ -42,6 +42,8 @@ Move the entity as before. Its y should go smoothly up stairs, as a controller d
 | =mass= | kg | 1 to 1000 | 75 | with all that is carried |
 | =leg= | m | 0 to 3 | 0 | from the ground to the hip; 0 measures the bones, or takes 0.915 where there are none |
 | =care= | | 0 to 1 | 0 | how softly feet are put down: sneaking |
+| =load= | kg | 0 to 500 | 0 | how much of =mass= is carried, for [[file:effort.org][effort]] |
+| =fitness= | ml/min/kg | 15 to 95 | 45 | oxygen at the most: 30 unfit, 70 an athlete |
 | =ground-mask= | | | all | layers of the physics that feet stand on |
 
 | Signal | With | When |
@@ -86,7 +88,7 @@ In =ground3d= feet leave prints with the outline and the tread of the sole. A st
 :PROPERTIES:
 :CUSTOM_ID: walker-switch
 :END:
-=footsteps= switches the [[file:footsteps.org][sound]] of steps, and =footing= the feet, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
+=footsteps= switches the [[file:footsteps.org][sound]] of steps, =effort= people who get tired (off until it is asked for), and =footing= the feet, for a project, a level or one person (=materials:=, =material-parts3d=). It is on where there is a =walker3d= and nobody says otherwise. Off, the animation walks as if there were none, to the last bit.
 
 ** Limits
 :PROPERTIES:

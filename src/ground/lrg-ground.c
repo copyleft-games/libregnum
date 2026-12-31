@@ -1348,6 +1348,7 @@ settle (LrgGround  *self,
 	g_autofree gdouble   *steep = g_new (gdouble, (gsize) wide * (gsize) deep);
 	g_autofree gint64    *comes = g_new (gint64, (gsize) wide * (gsize) deep);
 	g_autofree Column   **columns = g_new (Column *, (gsize) wide * (gsize) deep);
+	g_autofree guint8    *moved = g_new0 (guint8, (gsize) wide * (gsize) deep);
 	guint                 pass;
 	gint                  x;
 	gint                  z;
@@ -1413,9 +1414,12 @@ settle (LrgGround  *self,
 			layer = &columns[z]->layers[columns[z]->n - 1u];
 			layer->thickness = (gfloat) ((gdouble) layer->thickness * (gdouble) (layer->mass + comes[z]) / (gdouble) layer->mass);
 			layer->mass += comes[z];
-			touch (self, low[0] + z % wide, low[1] + z / wide);
+			moved[z] = 1;
 		}
 	}
+	for (z = 0; z < wide * deep; z++)
+		if (moved[z])
+			touch (self, low[0] + z % wide, low[1] + z / wide);
 }
 
 

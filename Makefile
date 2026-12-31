@@ -780,6 +780,7 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-footwear.h \
 	src/foot/lrg-stride.h \
 	src/foot/lrg-footstep-sound.h \
+	src/foot/lrg-effort.h \
 	src/foot/lrg-walker-component.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
@@ -2221,6 +2222,7 @@ SOURCES := \
 	src/foot/lrg-footwear.c \
 	src/foot/lrg-stride.c \
 	src/foot/lrg-footstep-sound.c \
+	src/foot/lrg-effort.c \
 	src/foot/lrg-walker-component.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \

@@ -438,6 +438,53 @@ test_steps_sound (void)
 	}
 }
 
+/* Up a slope with a load: slower and slower, and never without the switch. */
+static void
+test_effort (void)
+{
+	gdouble  speeds[2] = { 0.0, 0.0 };
+	guint    on, t;
+
+	for (on = 0; on < 2; on++)
+	{
+		Course           course;
+		LrgEffortReading now;
+		gdouble          x = 0.0, speed = 0.0;
+		gfloat           load, fitness;
+
+		/* land that rises by a third */
+		open_course (&course, FALSE, "footwear: boot, mass: 110, load: 30, fitness: 35, leg: 0.9",
+		             "  - name: Hill\n"
+		             "    transform: {rotation: [0, 0, 0.32175]}\n"
+		             "    physics: {body: static, shapes: [{kind: box, half_extents: [900, 0.001, 5]}]}\n");
+		if (on)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (course.who)), LRG_FOOT_SYSTEM_EFFORT, LRG_SUBSTANCE_SWITCH_ON);
+		g_assert_cmpfloat (lrg_walker_component_get_speed (course.walker, 1.5), ==, 1.5);
+		for (t = 0; t < 7200; t++)
+		{
+			speed = lrg_walker_component_get_speed (course.walker, 1.5);
+			x += speed * DT;
+			move_to (&course, (gfloat) x, (gfloat) (x / 3.0));
+		}
+		speeds[on] = speed;
+		g_object_get (course.walker, "load", &load, "fitness", &fitness, NULL);
+		g_assert_cmpfloat (load, ==, 30.0f);
+		g_assert_cmpfloat (fitness, ==, 35.0f);
+		if (!on)
+			g_assert_null (lrg_walker_component_get_effort (course.walker));
+		else
+		{
+			lrg_effort_read (lrg_walker_component_get_effort (course.walker), &now);
+			g_test_message ("two minutes uphill: %.0f m, now %.2f m/s, pulse %.0f, %.2f left", x, speed, now.pulse, now.reserve);
+			g_assert_cmpfloat (now.pulse, >, 140.0);
+			g_assert_cmpfloat (now.reserve, <, 0.5);
+		}
+		close_course (&course);
+	}
+	g_assert_cmpfloat (speeds[0], >, 1.45);
+	g_assert_cmpfloat (speeds[1], <, 0.7);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -452,5 +499,6 @@ main (int   argc,
 	g_test_add_func ("/walker/soft", test_soft);
 	g_test_add_func ("/walker/prints", test_prints);
 	g_test_add_func ("/walker/steps-sound", test_steps_sound);
+	g_test_add_func ("/walker/effort", test_effort);
 	return g_test_run ();
 }

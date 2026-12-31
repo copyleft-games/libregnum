@@ -19,6 +19,7 @@
 #include "../animation/lrg-blend-tree.h"
 #include "../animation/lrg-rig-private.h"
 #include "../core/lrg-data-folders-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "../air/lrg-air-pulse.h"
 #include "../air/lrg-air-sound-bus.h"
 #include "../air/lrg-air-sound-component.h"
@@ -61,6 +62,8 @@ struct _LrgWalkerComponent
 	gfloat              mass;
 	gfloat              leg;            /* 0: by the bones */
 	gfloat              care;
+	gfloat              load;           /* kg of the mass that are carried */
+	gfloat              fitness;
 	guint               mask;
 
 	LrgStride          *stride;
@@ -80,6 +83,10 @@ struct _LrgWalkerComponent
 	LrgGroundComponent *gives;          /* only compared and used within a step */
 	LrgFootstepGround   sounds;         /* what was looked at last */
 	gboolean            on_sounds;
+	gboolean            on_effort;
+	LrgEffort          *effort;
+	gdouble             slope;          /* of the ground the way that they go */
+	gdouble             terrain;
 	LrgFootstep         last;
 	guint               n_steps;
 };
@@ -93,6 +100,8 @@ enum
 	PROP_MASS,
 	PROP_LEG,
 	PROP_CARE,
+	PROP_LOAD,
+	PROP_FITNESS,
 	PROP_GROUND_MASK,
 	N_PROPS
 };
@@ -554,6 +563,8 @@ _lrg_foot_systems_know (void)
 {
 	lrg_substance_part_register (LRG_FOOT_SYSTEM_FOOTING, "people with a walker3d: feet are planted, slip, sink and leave prints; off: the animation has them");
 	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_FOOTING, "some us a step for each, and some ms for a footprint");
+	lrg_substance_part_register (LRG_FOOT_SYSTEM_EFFORT, "people with a walker3d: who climbs, runs or carries gets tired; off: never");
+	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_EFFORT, "nothing to speak of");
 	lrg_substance_part_register (LRG_FOOT_SYSTEM_FOOTSTEPS, "people with a walker3d: steps sound by sole, ground and force; off: silent, the game plays its own");
 	lrg_substance_part_set_cost (LRG_FOOT_SYSTEM_FOOTSTEPS, "1 to 2 ms for each step that is taken");
 }
@@ -721,6 +732,41 @@ tell (LrgWalkerComponent *self)
 	}
 }
 
+/* How steep it is the way that they go, and how heavy the ground; and what that costs. */
+static void
+get_tired (LrgWalkerComponent *self,
+           gdouble             seconds)
+{
+	LrgStrideReading now;
+	LrgFootwearSpec  spec;
+	guint            i;
+	gdouble          slope = 0.0;
+	gdouble          sunk = 0.0;
+	guint            n = 0;
+
+	for (i = 0; i < 2u; i++)
+	{
+		LrgStrideFoot foot;
+
+		(void) lrg_stride_get_foot (self->stride, i, &foot);
+		if (!foot.down)
+			continue;
+		slope -= (foot.normal[0] * lrg_det_cos (foot.turn) - foot.normal[2] * lrg_det_sin (foot.turn)) / foot.normal[1];
+		sunk = MAX (sunk, foot.sunk);
+		n++;
+	}
+	if (n > 0)
+		self->slope += (slope / n - self->slope) * MIN (seconds / 0.5, 1.0);
+	self->terrain = lrg_effort_get_terrain (self->last.ground, sunk);
+	if (!self->on_effort)
+		return;
+	if (self->effort == NULL)
+		self->effort = lrg_effort_new (MAX ((gdouble) (self->mass - self->load), 1.0), (gdouble) self->fitness);
+	lrg_stride_read (self->stride, &now);
+	lrg_footwear_get_spec (lrg_stride_get_footwear (self->stride), &spec);
+	lrg_effort_step (self->effort, lrg_effort_get_power (MAX ((gdouble) (self->mass - self->load), 1.0), (gdouble) self->load, 2.0 * spec.mass, now.speed, self->slope, self->terrain), seconds);
+}
+
 static void
 lrg_walker_component_fixed_update (LrgComponent *component,
                                    gfloat        step)
@@ -738,6 +784,9 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 		self->asked = TRUE;
 		/* somebody gave it feet, so it has them unless somebody says not */
 		self->on = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FOOT_SYSTEM_FOOTING) != LRG_SUBSTANCE_SWITCH_OFF;
+		self->on_effort = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FOOT_SYSTEM_EFFORT) == LRG_SUBSTANCE_SWITCH_ON;
+		if (!self->on_effort)
+			g_clear_object (&self->effort);
 		self->on_sounds = lrg_substance_part_get_state (G_OBJECT (entity), LRG_FOOT_SYSTEM_FOOTSTEPS) != LRG_SUBSTANCE_SWITCH_OFF;
 	}
 	look_around (self, entity);
@@ -761,6 +810,7 @@ lrg_walker_component_fixed_update (LrgComponent *component,
 	self->gives = NULL;
 	lrg_stride_step (self->stride, at[0], at[1], at[2], turn, (gdouble) step);
 	leave_prints (self);
+	get_tired (self, (gdouble) step);
 	tell (self);
 }
 
@@ -769,6 +819,37 @@ lrg_walker_component_get_stride (LrgWalkerComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), NULL);
 	return self->stride;
+}
+
+gdouble
+lrg_walker_component_get_speed (LrgWalkerComponent *self,
+                                gdouble             wanted)
+{
+	LrgStrideReading now;
+
+	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), 0.0);
+	if (!(wanted > 0.0))
+		return 0.0;
+	if (self->stride == NULL || !self->on)
+		return wanted;
+	if (self->fallen)
+		return 0.0;
+	if (self->effort != NULL)
+	{
+		LrgFootwearSpec spec;
+
+		lrg_footwear_get_spec (lrg_stride_get_footwear (self->stride), &spec);
+		wanted = lrg_effort_get_speed (self->effort, wanted, (gdouble) self->load, 2.0 * spec.mass, self->slope, self->terrain);
+	}
+	lrg_stride_read (self->stride, &now);
+	return wanted * now.gives;
+}
+
+LrgEffort *
+lrg_walker_component_get_effort (LrgWalkerComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_WALKER_COMPONENT (self), NULL);
+	return self->effort;
 }
 
 gboolean
@@ -812,6 +893,7 @@ lrg_walker_component_detached_entity (LrgComponent *component,
 	(void) entity;
 	let_go (self);
 	g_clear_object (&self->stride);
+	g_clear_object (&self->effort);
 	self->asked = FALSE;
 }
 
@@ -836,6 +918,12 @@ lrg_walker_component_get_property (GObject    *object,
 		break;
 	case PROP_CARE:
 		g_value_set_float (value, self->care);
+		break;
+	case PROP_LOAD:
+		g_value_set_float (value, self->load);
+		break;
+	case PROP_FITNESS:
+		g_value_set_float (value, self->fitness);
 		break;
 	case PROP_GROUND_MASK:
 		g_value_set_uint (value, self->mask);
@@ -873,6 +961,12 @@ lrg_walker_component_set_property (GObject      *object,
 		if (self->stride != NULL)
 			lrg_stride_set_care (self->stride, (gdouble) self->care);
 		break;
+	case PROP_LOAD:
+		self->load = g_value_get_float (value);
+		break;
+	case PROP_FITNESS:
+		self->fitness = g_value_get_float (value);
+		break;
 	case PROP_GROUND_MASK:
 		self->mask = g_value_get_uint (value);
 		break;
@@ -888,6 +982,7 @@ lrg_walker_component_dispose (GObject *object)
 
 	let_go (self);
 	g_clear_object (&self->stride);
+	g_clear_object (&self->effort);
 	G_OBJECT_CLASS (lrg_walker_component_parent_class)->dispose (object);
 }
 
@@ -950,6 +1045,24 @@ lrg_walker_component_class_init (LrgWalkerComponentClass *klass)
 	 */
 	props[PROP_CARE] = g_param_spec_float ("care", NULL, "How softly feet are put down", 0.0f, 1.0f, 0.0f, rw);
 	/**
+	 * LrgWalkerComponent:load:
+	 *
+	 * How many kg of #LrgWalkerComponent:mass are carried and not the body: climbing with
+	 * them tires.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_LOAD] = g_param_spec_float ("load", NULL, "kg of the mass that are carried", 0.0f, 500.0f, 0.0f, rw);
+	/**
+	 * LrgWalkerComponent:fitness:
+	 *
+	 * ml of oxygen a minute for each kg at the most: 30 for somebody who sits all day, 45 for
+	 * one who moves, 70 for an athlete.  Counts from when somebody begins to get tired.
+	 *
+	 * Since: 0.51
+	 */
+	props[PROP_FITNESS] = g_param_spec_float ("fitness", NULL, "ml of oxygen a minute for each kg: 30 unfit, 45 usual, 70 an athlete", 15.0f, 95.0f, 45.0f, rw);
+	/**
 	 * LrgWalkerComponent:ground-mask:
 	 *
 	 * Layers of the physics that feet stand on.
@@ -995,6 +1108,8 @@ static void
 lrg_walker_component_init (LrgWalkerComponent *self)
 {
 	self->mass = 75.0f;
+	self->fitness = 45.0f;
+	self->terrain = 1.0;
 	self->mask = G_MAXUINT;
 	self->grips = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
 	self->down[0] = self->down[1] = TRUE;

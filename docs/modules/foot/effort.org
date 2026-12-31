@@ -1,0 +1,90 @@
+#+title: Effort
+#+description: What walking costs by speed, slope, load and ground, and people who get tired
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2026-12-30T22:40:00-05:00
+#+updated: 2026-12-30T22:40:00-05:00
+#+version: 0.51
+
+* Effort
+:PROPERTIES:
+:CUSTOM_ID: effort
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][On foot]]* > Effort
+#+end_quote
+
+=lrg_effort_get_power()= is what a body burns at a speed, and =LrgEffort= is somebody who has only so much of it. Since 0.51.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: effort-level
+:END:
+Switch =effort= on for a project, a level or a person, and ask the [[file:walker.org][walker]] how fast it goes:
+
+#+begin_src c
+static void
+move (LrgWalkerComponent *walker, gdouble *x, gdouble seconds)
+{
+	/* somebody would like to run */
+	*x += lrg_walker_component_get_speed (walker, 3.5) * seconds;
+}
+#+end_src
+
+- Without the switch nobody gets tired, and =lrg_walker_component_get_speed()= only knows what the ground gives back: less when feet sink or slip.
+- =load= of =walker3d= is the part of =mass= that is carried, and =fitness= how much oxygen somebody can use.
+- =lrg_walker_component_get_effort()= has breath, pulse and what is left: for sounds, for a HUD, for hands that shake.
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: effort-alone
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgEffort) hiker = lrg_effort_new (80.0, 45.0);
+	const gdouble        mud = lrg_effort_get_terrain (LRG_FOOTSTEP_GROUND_MUD, 0.0);
+	LrgEffortReading     now;
+	guint                t;
+
+	/* ten minutes up a hill of 10 % in mud, with 20 kg and boots */
+	for (t = 0; t < 600; t++)
+	{
+		const gdouble speed = lrg_effort_get_speed (hiker, 1.3, 20.0, 1.6, 0.10, mud);
+
+		lrg_effort_step (hiker, lrg_effort_get_power (80.0, 20.0, 1.6, speed, 0.10, mud), 1.0);
+	}
+	lrg_effort_read (hiker, &now);
+	g_print ("%.0f W, pulse %.0f, %.0f %% left\n", now.power, now.pulse, 100.0 * now.reserve);
+	return 0;
+}
+#+end_src
+
+** The laws
+:PROPERTIES:
+:CUSTOM_ID: effort-laws
+:END:
+| What | Law | Source |
+|------+-----+--------|
+| Walking | 1.5 W + 2 (W + L)(L / W)² + n (W + L)(1.5 V² + 0.35 V G) | Pandolf et al. 1977 |
+| Downhill | the same less a correction; cheapest at 9 % down | Santee et al. 2001 |
+| Running, from 2.1 m/s on | 3.6 J for each kg and metre on the level, more and less by slope | Minetti et al. 2002 |
+| Ground | road 1, earth 1.1, swamp 1.8, loose sand 2.1; snow 1.3 and 0.082 for each cm | Soule and Goldman 1972; Pandolf et al. 1976 |
+| Gravel, dead leaves | 1.2 | a guess |
+| A kg on the feet | as five on the back | Soule and Goldman 1969: 4.2 to 6.3 |
+| Lasting power | 0.8 of the most | Poole et al. 2016: 0.75 to 0.85 |
+| The reserve | 1.1 kJ/kg, back by 380 s of rest | Skiba et al. 2012 |
+| Heart and lungs | 35 s behind | Whipp 1971 |
+
+Beside a table that these laws were not made from (Ainsworth et al. 2011), walking at 4 to 5.6 km/h and running at 10 and 13 km/h come out within 5 %: [[file:../air/physics.org::#checks-walking][walking]].
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: effort-limits
+:END:
+- Slopes count between 45 % down and 45 % up.
+- Heat, thirst, food, height and sleep are not in it.
+- Breaths and pulse go by the share of the most: guesses that look right, not a model of a heart.

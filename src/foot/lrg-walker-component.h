@@ -16,6 +16,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
+#include "lrg-effort.h"
 #include "lrg-footstep-sound.h"
 #include "lrg-stride.h"
 
@@ -40,6 +41,16 @@ G_BEGIN_DECLS
  * Since: 0.51
  */
 #define LRG_FOOT_SYSTEM_FOOTSTEPS "footsteps"
+
+/**
+ * LRG_FOOT_SYSTEM_EFFORT:
+ *
+ * The switch of people who get tired.  Off until somebody says so: then nobody ever is, and
+ * lrg_walker_component_get_speed() only knows what the ground gives.
+ *
+ * Since: 0.51
+ */
+#define LRG_FOOT_SYSTEM_EFFORT "effort"
 
 #define LRG_TYPE_WALKER_COMPONENT (lrg_walker_component_get_type ())
 
@@ -102,5 +113,33 @@ void lrg_walker_component_get_up (LrgWalkerComponent *self);
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_walker_component_get_step (LrgWalkerComponent *self,
                                         LrgFootstep        *out);
+
+/**
+ * lrg_walker_component_get_speed:
+ * @self: an #LrgWalkerComponent
+ * @wanted: m/s that somebody would like to go
+ *
+ * What comes of it here and now: feet that sink or slip give less back, and who is tired or
+ * climbs with a load cannot go as fast (with the switch %LRG_FOOT_SYSTEM_EFFORT on).  Move
+ * the entity at that speed.
+ *
+ * Returns: m/s, at most @wanted
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_walker_component_get_speed (LrgWalkerComponent *self,
+                                        gdouble             wanted);
+
+/**
+ * lrg_walker_component_get_effort:
+ * @self: an #LrgWalkerComponent
+ *
+ * Returns: (transfer none) (nullable): how tired they are, %NULL while nobody asked for that
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEffort * lrg_walker_component_get_effort (LrgWalkerComponent *self);
 
 G_END_DECLS
