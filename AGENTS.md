@@ -649,12 +649,16 @@ lrg_procedural_audio_play (synth);
 
 ### Firearms (0.52)
 
-`src/firearm/`; docs: `docs/modules/firearm/`; guns: `data/firearms/` (generators `make-*.py`, `--check` must be clean); example `examples/brass.c`.
+`src/firearm/`; docs: `docs/modules/firearm/`; guns: `data/firearms/` (generators `make-*.py`, `--check` must be clean); examples `examples/brass.c`, `examples/dirty-gun.c`; loads: `data/cartridges/`, `data/projectiles/`.
 
 - `firearm3d` drives the `air-gun3d` on an entity below it (`src/air/lrg-air-gun-component-private.h`); an `air-gun3d` alone must stay as before 0.52, to the bit.
 - What moves in a model is where the masses of `LrgAction` are. Never pose a part by hand: name it under `parts:` in the `*.firearm.yaml`.
 - `let_fly()` marks a shot as ended at its start and says otherwise only at its end: every early return means that something stopped it.
 - The gun is placed first (sights between eye and target, butt in the shoulder), then the hands go to `GripRight`, `GripLeft`, `GripSlide`, `GripMagazine`; look at a new gun with `shooter3d` before calling it done.
+- Switches are asked through `lrg_firearm_system_is_on()` (thing, `systems` of the component, level, project), never through `lrg_substance_part_get_state()` alone.
+- `src/firearm/lrg-firearm-look.c` (tracers, glow) and the suppressor's tube are only seen: nothing in the simulation may read them.
+- `lrg_action_state_init()` before `lrg_firearm_dirt_get_state()`: it adds to what stands there, and an extractor of 0 jams everything.
+- The YAML of `docs/guides/build-a-firearm.org` is fired by `/firearm/guide`; a new folder below `data/firearms/` goes into the `install` rule of the Makefile.
 
 ### On Foot (0.51)
 

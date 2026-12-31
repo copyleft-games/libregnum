@@ -16,6 +16,9 @@ nodes:
 
 - Guns: pistol-1911, pistol-9mm, revolver-357, rifle-556, rifle-308, shotgun-12, rifle-50, each also as `*-cutaway.rprefab`; or a `*.firearm.yaml`.
 - Fire with `lrg_firearm_component_set_trigger()`; let go between shots. `hands: true` (default) clears jams and changes magazines.
+- `systems: simple|standard|full` on a `firearm3d` or `shooter3d` sets the switches for that one alone.
+- `cartridge: 45-acp-jhp` loads another one of the same size (`45-acp-fmj`, `45-acp-jhp`, `5-56x45-tracer`, or a `*.cartridge.yaml` with a `projectile`); `suppressor: 30` is in dB.
+- `lrg_firearm_component_clean (gun, 20.0)` takes a gun apart and cleans it: the way out when hands clear the same jam again and again.
 - Signals of `firearm3d`: `fired (speed, time)`, `clicked`, `thrown (live, speed)`, `jammed (jam)`, `handled`.
 - The muzzle is an `air-gun3d` on an entity below it, looking along -Z. Without it nothing comes out.
 - Moving parts are named under `parts:` in the `*.firearm.yaml`; never pose them by hand.
