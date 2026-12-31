@@ -19,6 +19,7 @@
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "lrg-action.h"
+#include "lrg-cartridge-private.h"
 
 #define STATE_VERSION (1u)
 #define DT          (5.0e-5)   /* s */
@@ -33,6 +34,8 @@
 #define HAND_PULLS  (180.0)    /* N that a hand does */
 #define POUNDS      (4.0)      /* times as much as the extractor holds by itself, when the butt hits the ground: a guess */
 #define RESTS       (1e-6)     /* m/s */
+#define BELT_STARTS (0.25)     /* of the way to @feeds the bolt has gone when it takes the belt along: a guess */
+#define LAYS_BELT   (4.0)      /* s to open the cover, lay a belt in and close it: a guess */
 
 typedef enum
 {
@@ -74,7 +77,7 @@ typedef struct
 	guint32  has_thrown;
 	guint32  at;            /* chamber of the drum before the barrel */
 	guint32  cooks;         /* it goes off by itself with the next step */
-	guint32  spare;
+	guint32  link;          /* an empty one is in the tray */
 } Now;
 
 struct _LrgAction
@@ -188,6 +191,7 @@ lrg_action_event_get_type (void)
 			{ LRG_ACTION_EVENT_HELD_OPEN, "LRG_ACTION_EVENT_HELD_OPEN", "held-open" },
 			{ LRG_ACTION_EVENT_JAMMED, "LRG_ACTION_EVENT_JAMMED", "jammed" },
 			{ LRG_ACTION_EVENT_HAND, "LRG_ACTION_EVENT_HAND", "hand" },
+			{ LRG_ACTION_EVENT_LINK, "LRG_ACTION_EVENT_LINK", "link" },
 			{ 0, NULL, NULL }
 		};
 		const GType made = g_flags_register_static ("LrgActionEvent", values);
@@ -209,13 +213,13 @@ lrg_action_spec_init (LrgActionSpec *spec,
 	 * recoil spring of 71 N is the 16 pounds of a pistol in .45.  The forces to strip and to
 	 * close, and what an extractor holds, are guesses. */
 	static const LrgActionSpec known[] = {
-		/* kind barrel moving along locked travel ejects feeds | spring preload rubs port piston | strips closes holds hammer falls | capacity open auto hand gap */
-		{ LRG_ACTION_KIND_BLOWBACK, 0.150, 0.62, 0.0, 0.0, 0.075, 0.050, 0.062, 420.0, 28.0, 3.0, 0.0, 0.0, 14.0, 0.15, 110.0, 0.6, 0.008, 25, FALSE, TRUE, 0.6, 0.0 },
-		{ LRG_ACTION_KIND_RECOIL, 0.127, 0.37, 0.10, 0.0035, 0.052, 0.038, 0.046, 790.0, 30.0, 3.0, 0.0, 0.0, 15.0, 0.25, 110.0, 0.7, 0.006, 7, TRUE, FALSE, 0.6, 0.0 },
-		{ LRG_ACTION_KIND_GAS, 0.508, 0.42, 0.0, 0.006, 0.095, 0.070, 0.080, 260.0, 30.0, 4.0, 0.33, 1.1e-4, 25.0, 0.5, 220.0, 1.2, 0.008, 30, TRUE, FALSE, 0.8, 0.0 },
-		{ LRG_ACTION_KIND_BOLT, 0.610, 0.35, 0.0, 0.0, 0.088, 0.075, 0.080, 0.0, 0.0, 3.0, 0.0, 0.0, 25.0, 0.5, 350.0, 1.5, 0.004, 5, FALSE, FALSE, 1.1, 0.0 },
-		{ LRG_ACTION_KIND_PUMP, 0.470, 0.55, 0.0, 0.0, 0.095, 0.080, 0.088, 0.0, 0.0, 6.0, 0.0, 0.0, 20.0, 0.5, 250.0, 1.3, 0.010, 6, FALSE, FALSE, 0.6, 0.0 },
-		{ LRG_ACTION_KIND_REVOLVER, 0.145, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.012, 6, FALSE, FALSE, 0.3, 1.0e-6 },
+		/* kind barrel moving along locked travel ejects feeds | spring preload rubs port piston | strips closes holds hammer falls | capacity open auto hand gap | open-bolt belt pulls */
+		{ LRG_ACTION_KIND_BLOWBACK, 0.150, 0.62, 0.0, 0.0, 0.075, 0.050, 0.062, 420.0, 28.0, 3.0, 0.0, 0.0, 14.0, 0.15, 110.0, 0.6, 0.008, 25, FALSE, TRUE, 0.6, 0.0, FALSE, FALSE, 0.0 },
+		{ LRG_ACTION_KIND_RECOIL, 0.127, 0.37, 0.10, 0.0035, 0.052, 0.038, 0.046, 790.0, 30.0, 3.0, 0.0, 0.0, 15.0, 0.25, 110.0, 0.7, 0.006, 7, TRUE, FALSE, 0.6, 0.0, FALSE, FALSE, 0.0 },
+		{ LRG_ACTION_KIND_GAS, 0.508, 0.42, 0.0, 0.006, 0.095, 0.070, 0.080, 260.0, 30.0, 4.0, 0.33, 1.1e-4, 25.0, 0.5, 220.0, 1.2, 0.008, 30, TRUE, FALSE, 0.8, 0.0, FALSE, FALSE, 0.0 },
+		{ LRG_ACTION_KIND_BOLT, 0.610, 0.35, 0.0, 0.0, 0.088, 0.075, 0.080, 0.0, 0.0, 3.0, 0.0, 0.0, 25.0, 0.5, 350.0, 1.5, 0.004, 5, FALSE, FALSE, 1.1, 0.0, FALSE, FALSE, 0.0 },
+		{ LRG_ACTION_KIND_PUMP, 0.470, 0.55, 0.0, 0.0, 0.095, 0.080, 0.088, 0.0, 0.0, 6.0, 0.0, 0.0, 20.0, 0.5, 250.0, 1.3, 0.010, 6, FALSE, FALSE, 0.6, 0.0, FALSE, FALSE, 0.0 },
+		{ LRG_ACTION_KIND_REVOLVER, 0.145, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.012, 6, FALSE, FALSE, 0.3, 1.0e-6, FALSE, FALSE, 0.0 },
 	};
 
 	g_return_if_fail (spec != NULL);
@@ -252,7 +256,8 @@ lrg_action_spec_check (const LrgActionSpec  *spec,
 		{ "hammer", G_STRUCT_OFFSET (LrgActionSpec, hammer), 0.0, 100.0 },
 		{ "falls", G_STRUCT_OFFSET (LrgActionSpec, falls), 0.0, 1.0 },
 		{ "hand", G_STRUCT_OFFSET (LrgActionSpec, hand), 0.05, 10.0 },
-		{ "gap", G_STRUCT_OFFSET (LrgActionSpec, gap), 0.0, 1e-3 }
+		{ "gap", G_STRUCT_OFFSET (LrgActionSpec, gap), 0.0, 1e-3 },
+		{ "pulls", G_STRUCT_OFFSET (LrgActionSpec, pulls), 0.0, 1e3 }
 	};
 	guint i;
 
@@ -277,6 +282,11 @@ lrg_action_spec_check (const LrgActionSpec  *spec,
 	if (spec->capacity < 1u || spec->capacity > MOST)
 	{
 		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_SPEC, "a magazine holds 1 to %u cartridges, not %u", MOST, spec->capacity);
+		return FALSE;
+	}
+	if ((spec->open_bolt || spec->belt) && !is_automatic (spec))
+	{
+		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_SPEC, "a belt or an open bolt needs a bolt that the shot moves");
 		return FALSE;
 	}
 	if (spec->kind == LRG_ACTION_KIND_REVOLVER)
@@ -337,6 +347,28 @@ static gdouble
 find_drag (LrgAction *self)
 {
 	return self->spec.rubs + MAX (self->state.drag, 0.0);
+}
+
+/* m back where the sear of an open bolt holds it: behind the next cartridge */
+static gdouble
+find_sear (const LrgActionSpec *spec)
+{
+	return 0.5 * (spec->feeds + spec->travel);
+}
+
+/* the finger holds the sear down */
+static gboolean
+is_let_go (LrgAction *self)
+{
+	return self->now.trigger >= 1.0 && (self->now.let_go || self->spec.full_auto) && self->now.hand == LRG_ACTION_HAND_NONE;
+}
+
+/* 0 to 1: how much of the way to the next cartridge a bolt at @x has pulled the belt */
+static gdouble
+find_pulled (const LrgActionSpec *spec,
+             gdouble              x)
+{
+	return CLAMP ((x / spec->feeds - BELT_STARTS) / (1.0 - BELT_STARTS), 0.0, 1.0);
 }
 
 /* throws away what the extractor has */
@@ -459,11 +491,18 @@ go_back (LrgAction      *self,
 			}
 		}
 	}
-	if (before < COCKS_AT * spec->travel && now->x >= COCKS_AT * spec->travel && !now->cocked)
+	/* the bolt is the hammer of a gun that fires from an open one */
+	if (!spec->open_bolt && before < COCKS_AT * spec->travel && now->x >= COCKS_AT * spec->travel && !now->cocked)
 	{
 		now->cocked = TRUE;
 		if (now->v > 0.0 && !now->by_hand)
 			now->v = sqrt (MAX (now->v * now->v - 2.0 * spec->hammer / spec->moving, 0.0));
+	}
+	/* the next cartridge pushes the empty link out of the tray */
+	if (now->link && now->left > 0 && find_pulled (spec, now->x) > 0.5)
+	{
+		now->link = FALSE;
+		*events |= LRG_ACTION_EVENT_LINK;
 	}
 	if (now->carries != CHAMBER_EMPTY && now->x >= spec->ejects && (now->v >= THROWS || now->by_hand))
 		throw_out (self, now->by_hand ? 1.5 : CLAMP (0.7 * now->v, THROWS, 9.0), events);
@@ -498,6 +537,7 @@ take_round (LrgAction *self)
 	for (i = 0; i < now->left; i++)
 		self->strengths[i] = self->strengths[i + 1u];
 	now->feeding = TRUE;
+	now->link = self->spec.belt;
 	return TRUE;
 }
 
@@ -510,6 +550,14 @@ go_forward (LrgAction      *self,
 	Now                 *now = &self->now;
 	const LrgActionSpec *spec = &self->spec;
 
+	if (spec->open_bolt && before >= find_sear (spec) && now->x < find_sear (spec) && !is_let_go (self))
+	{
+		now->x = find_sear (spec);
+		now->v = 0.0;
+		now->held = TRUE;
+		*events |= LRG_ACTION_EVENT_HELD_OPEN;
+		return;
+	}
 	/* an empty magazine lifts the catch */
 	if (spec->holds_open && now->magazine && now->left == 0 && !now->feeding && before >= spec->feeds && now->x < spec->feeds)
 	{
@@ -526,7 +574,7 @@ go_forward (LrgAction      *self,
 		jam (self, LRG_ACTION_JAM_STOVEPIPE, events);
 		return;
 	}
-	if (before >= spec->feeds && now->x < spec->feeds && !now->feeding && now->behind * MAX (self->state.lips, 0.01) >= RISES && take_round (self))
+	if (before >= spec->feeds && now->x < spec->feeds && !now->feeding && (spec->belt || now->behind * MAX (self->state.lips, 0.01) >= RISES) && take_round (self))
 		*events |= LRG_ACTION_EVENT_FED;
 	/* there is something where it wants to go */
 	if (now->feeding && now->chamber != CHAMBER_EMPTY && now->x < 0.6 * self->round.case_length)
@@ -565,6 +613,9 @@ go_forward (LrgAction      *self,
 		now->chamber = now->carries;
 		now->carries = CHAMBER_EMPTY;
 	}
+	/* a case that nobody could pull out is told of as that */
+	if (spec->open_bolt && !(now->chamber == CHAMBER_SPENT && now->farthest >= spec->ejects))
+		now->falling = spec->falls;
 	*events |= LRG_ACTION_EVENT_CLOSED;
 }
 
@@ -581,7 +632,12 @@ move (LrgAction      *self,
 	gdouble              force = -find_spring (self);
 
 	if (now->v > 0.0)
+	{
 		force -= drag;
+		/* the belt goes one cartridge on while the bolt goes from there to behind the next */
+		if (spec->belt && now->left > 0 && now->x < spec->feeds && now->x > BELT_STARTS * spec->feeds)
+			force -= spec->pulls * LRG_BELT_PITCH * self->round.case_width / ((1.0 - BELT_STARTS) * spec->feeds);
+	}
 	else if (now->v < 0.0)
 		force += drag + strips;
 	else if (now->x <= 0.0)
@@ -630,7 +686,7 @@ find_time (LrgAction     *self,
 	case LRG_ACTION_HAND_TAP: return 0.25;
 	case LRG_ACTION_HAND_PUSH: return 0.3;
 	case LRG_ACTION_HAND_DROP: return self->spec.kind == LRG_ACTION_KIND_REVOLVER ? 1.0 : 0.6;
-	case LRG_ACTION_HAND_INSERT: return self->spec.kind == LRG_ACTION_KIND_REVOLVER ? 2.2 : self->spec.kind == LRG_ACTION_KIND_PUMP ? 0.6 * self->spec.capacity : 1.0;
+	case LRG_ACTION_HAND_INSERT: return self->spec.belt ? LAYS_BELT : self->spec.kind == LRG_ACTION_KIND_REVOLVER ? 2.2 : self->spec.kind == LRG_ACTION_KIND_PUMP ? 0.6 * self->spec.capacity : 1.0;
 	case LRG_ACTION_HAND_RELEASE: return 0.15;
 	case LRG_ACTION_HAND_POUND: return 1.2;
 	case LRG_ACTION_HAND_ROD: return 5.0;
@@ -716,6 +772,17 @@ push_by_hand (LrgAction      *self,
 		go_forward (self, before, events);
 }
 
+/* the last link, that no cartridge pushes out */
+static void
+sweep (LrgAction      *self,
+       LrgActionEvent *events)
+{
+	if (!self->now.link)
+		return;
+	self->now.link = FALSE;
+	*events |= LRG_ACTION_EVENT_LINK;
+}
+
 static void
 finish_hand (LrgAction      *self,
              LrgActionEvent *events)
@@ -743,6 +810,7 @@ finish_hand (LrgAction      *self,
 	case LRG_ACTION_HAND_DROP:
 		now->magazine = FALSE;
 		now->left = 0;
+		sweep (self, events);
 		for (i = 0; i < MOST; i++)
 			self->strengths[i] = -1.0;
 		if (self->spec.kind == LRG_ACTION_KIND_REVOLVER)
@@ -750,6 +818,7 @@ finish_hand (LrgAction      *self,
 		break;
 	case LRG_ACTION_HAND_INSERT:
 		fill (self, NULL, self->spec.capacity);
+		sweep (self, events);
 		break;
 	case LRG_ACTION_HAND_RELEASE:
 		now->held = FALSE;
@@ -854,7 +923,8 @@ lrg_action_get_remedy (LrgAction *self)
 	switch ((LrgActionJam) now->jam)
 	{
 	case LRG_ACTION_JAM_NOT_CLOSED:
-		return LRG_ACTION_HAND_PUSH;
+		/* one that closes would fire */
+		return self->spec.open_bolt ? LRG_ACTION_HAND_RACK : LRG_ACTION_HAND_PUSH;
 	case LRG_ACTION_JAM_DOUBLE_FEED:
 	case LRG_ACTION_JAM_STUCK_CASE:
 		if (now->magazine)
@@ -871,6 +941,15 @@ lrg_action_get_remedy (LrgAction *self)
 	}
 	if (now->chamber == CHAMBER_SPENT && self->state.sticks > self->spec.holds * self->state.extractor)
 		return LRG_ACTION_HAND_POUND;
+	if (self->spec.open_bolt)
+	{
+		if (now->falling >= 0.0 || now->kick_in >= 0.0 || (now->x > 0.0 && !now->held))
+			return LRG_ACTION_HAND_NONE;
+		if (!now->magazine || now->left == 0)
+			/* nothing is left of a belt that is empty */
+			return now->magazine && !self->spec.belt ? LRG_ACTION_HAND_DROP : LRG_ACTION_HAND_INSERT;
+		return now->held ? LRG_ACTION_HAND_NONE : LRG_ACTION_HAND_RACK;
+	}
 	if (now->held)
 		return !now->magazine ? LRG_ACTION_HAND_INSERT : now->left > 0 ? LRG_ACTION_HAND_RELEASE : LRG_ACTION_HAND_DROP;
 	if (now->x > 0.0 || now->chamber == CHAMBER_LIVE)
@@ -917,6 +996,11 @@ use_trigger (LrgAction      *self,
 		now->falling = spec->falls;
 		return;
 	}
+	if (spec->open_bolt)
+	{
+		now->held = FALSE;
+		return;
+	}
 	if (now->cocked && now->x <= 0.0 && now->jam == LRG_ACTION_JAM_NONE)
 		now->falling = spec->falls;
 }
@@ -939,7 +1023,7 @@ lrg_action_step (LrgAction *self,
 
 		/* nothing moves by itself: hands and finger need no such small steps */
 		if (calm && now->hand == LRG_ACTION_HAND_NONE && (!now->pulled || now->trigger >= 1.0) && (now->pulled || now->trigger <= 0.0) &&
-		    !(now->pulled && (now->let_go || self->spec.full_auto) && (now->cocked || self->spec.kind == LRG_ACTION_KIND_REVOLVER)))
+		    !(now->pulled && (now->let_go || self->spec.full_auto) && (now->cocked || (self->spec.open_bolt && now->held) || self->spec.kind == LRG_ACTION_KIND_REVOLVER)))
 			break;
 		seconds -= dt;
 		now->behind += dt;
@@ -1019,6 +1103,15 @@ lrg_action_read (LrgAction        *self,
 	}
 	out->case_back = now->carries != CHAMBER_EMPTY ? now->x : 0.0;
 	out->round_up = now->feeding ? CLAMP (1.0 - now->x / spec->feeds, 0.0, 1.0) : 0.0;
+	if (spec->belt && now->left > 0)
+	{
+		/* pawls hold it only once it has gone all of the way */
+		if (now->feeding || (now->x <= 0.0 && now->chamber != CHAMBER_EMPTY))
+			out->belt = 1.0;
+		else if (now->farthest < spec->feeds)
+			out->belt = 1.0 - find_pulled (spec, now->x);
+	}
+	out->link = now->link != 0;
 	out->jam = (LrgActionJam) now->jam;
 	out->hand = (LrgActionHand) now->hand;
 	out->hand_part = now->hand != LRG_ACTION_HAND_NONE ? MIN (now->hand_time / find_time (self, (LrgActionHand) now->hand), 1.0) : 0.0;
@@ -1212,7 +1305,7 @@ lrg_action_load_state (LrgSimStateful  *stateful,
 	memcpy (&now.chamber, words, sizeof words);
 	/* what indexes something, or is a kind of something */
 	good = good && now.chamber <= CHAMBER_SPENT && now.carries <= CHAMBER_SPENT && now.jam <= LRG_ACTION_JAM_NOT_CLOSED && now.hand <= LRG_ACTION_HAND_ROD &&
-	       now.left <= self->spec.capacity && now.at < self->spec.capacity && now.x >= 0.0 && now.x <= self->spec.travel && flags <= 3u;
+	       now.left <= self->spec.capacity && now.at < self->spec.capacity && now.x >= 0.0 && now.x <= self->spec.travel && now.link <= 1u && flags <= 3u;
 	if (!good)
 	{
 		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "this is no state of such an action");

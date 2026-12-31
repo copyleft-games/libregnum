@@ -34,6 +34,7 @@ struct _LrgFirearm
 	LrgBarrelSpec      barrel;
 	LrgTrajectoryBody  bullet;
 	LrgFirearmHandling handling;
+	guint              tracer_every;
 	GArray            *parts;
 };
 
@@ -55,6 +56,8 @@ lrg_firearm_motion_get_type (void)
 			{ LRG_FIREARM_MOTION_DRUM, "LRG_FIREARM_MOTION_DRUM", "drum" },
 			{ LRG_FIREARM_MOTION_MAGAZINE, "LRG_FIREARM_MOTION_MAGAZINE", "magazine" },
 			{ LRG_FIREARM_MOTION_CATCH, "LRG_FIREARM_MOTION_CATCH", "catch" },
+			{ LRG_FIREARM_MOTION_HANDLE, "LRG_FIREARM_MOTION_HANDLE", "handle" },
+			{ LRG_FIREARM_MOTION_COVER, "LRG_FIREARM_MOTION_COVER", "cover" },
 			{ 0, NULL, NULL }
 		};
 		const GType made = g_enum_register_static ("LrgFirearmMotion", values);
@@ -86,7 +89,8 @@ static const Number action_numbers[] = {
 	{ "piston", G_STRUCT_OFFSET (LrgActionSpec, piston), 0.0, 1e-2 }, { "strips", G_STRUCT_OFFSET (LrgActionSpec, strips), 0.0, 1e3 },
 	{ "closes", G_STRUCT_OFFSET (LrgActionSpec, closes), 0.0, 100.0 }, { "holds", G_STRUCT_OFFSET (LrgActionSpec, holds), 0.0, 1e4 },
 	{ "hammer", G_STRUCT_OFFSET (LrgActionSpec, hammer), 0.0, 100.0 }, { "falls", G_STRUCT_OFFSET (LrgActionSpec, falls), 0.0, 1.0 },
-	{ "hand", G_STRUCT_OFFSET (LrgActionSpec, hand), 0.05, 10.0 }, { "gap", G_STRUCT_OFFSET (LrgActionSpec, gap), 0.0, 1e-3 }
+	{ "hand", G_STRUCT_OFFSET (LrgActionSpec, hand), 0.05, 10.0 }, { "gap", G_STRUCT_OFFSET (LrgActionSpec, gap), 0.0, 1e-3 },
+	{ "pulls", G_STRUCT_OFFSET (LrgActionSpec, pulls), 0.0, 1e3 }
 };
 
 static const Number barrel_numbers[] = {
@@ -183,6 +187,10 @@ read_action (LrgFirearm    *self,
 		return _lrg_terrain_rd_boolean (rd, node, path, &self->action.holds_open);
 	if (g_str_equal (key, "full-auto"))
 		return _lrg_terrain_rd_boolean (rd, node, path, &self->action.full_auto);
+	if (g_str_equal (key, "open-bolt"))
+		return _lrg_terrain_rd_boolean (rd, node, path, &self->action.open_bolt);
+	if (g_str_equal (key, "belt"))
+		return _lrg_terrain_rd_boolean (rd, node, path, &self->action.belt);
 	if (read_number (rd, action_numbers, G_N_ELEMENTS (action_numbers), &self->action, key, path, node, &good))
 		return good;
 	return _lrg_terrain_rd_fail (rd, path, "unknown key");
@@ -219,6 +227,8 @@ read_bullet (LrgFirearm    *self,
 		self->bullet.curve = (LrgDragCurve) curve;
 		return TRUE;
 	}
+	if (g_str_equal (key, "tracer-every"))
+		return _lrg_terrain_rd_uint (rd, node, path, 1, 200, &self->tracer_every);
 	if (read_number (rd, bullet_numbers, G_N_ELEMENTS (bullet_numbers), &self->bullet, key, path, node, &good))
 		return good;
 	return _lrg_terrain_rd_fail (rd, path, "unknown key");
@@ -613,6 +623,21 @@ lrg_firearm_get_sound (LrgFirearm *self)
 	return self->sound;
 }
 
+guint
+lrg_firearm_get_tracer_every (LrgFirearm *self)
+{
+	g_return_val_if_fail (LRG_IS_FIREARM (self), 1);
+	return self->tracer_every;
+}
+
+gboolean
+lrg_firearm_is_tracer (LrgFirearm *self,
+                       guint       left)
+{
+	g_return_val_if_fail (LRG_IS_FIREARM (self), FALSE);
+	return self->bullet.tracer > 0.0 && (left + 1u) % self->tracer_every == 0;
+}
+
 gboolean
 lrg_firearm_get_part (LrgFirearm     *self,
                       guint           index,
@@ -656,6 +681,17 @@ lrg_firearm_get_motion (LrgFirearm             *self,
 		return reading->magazine ? 0.0 : 1.0;
 	case LRG_FIREARM_MOTION_CATCH:
 		return reading->held_open ? 1.0 : 0.0;
+	case LRG_FIREARM_MOTION_HANDLE:
+		if (reading->hand != LRG_ACTION_HAND_RACK && reading->hand != LRG_ACTION_HAND_POUND)
+			return 0.0;
+		/* back with the bolt, and then forward by itself */
+		if (reading->hand_part > 0.8)
+			return (1.0 - reading->hand_part) / 0.2;
+		return reading->hand_part / 0.8 * (reading->hand_part / 0.8) * (3.0 - 2.0 * reading->hand_part / 0.8);
+	case LRG_FIREARM_MOTION_COVER:
+		if (reading->hand != LRG_ACTION_HAND_DROP && reading->hand != LRG_ACTION_HAND_INSERT)
+			return 0.0;
+		return CLAMP (MIN (reading->hand_part, 1.0 - reading->hand_part) / 0.2, 0.0, 1.0);
 	default:
 		return 0.0;
 	}
@@ -688,6 +724,7 @@ lrg_firearm_class_init (LrgFirearmClass *klass)
 static void
 lrg_firearm_init (LrgFirearm *self)
 {
+	self->tracer_every = 1u;
 	self->parts = g_array_new (FALSE, TRUE, sizeof (Part));
 	g_array_set_clear_func (self->parts, clear_part);
 }

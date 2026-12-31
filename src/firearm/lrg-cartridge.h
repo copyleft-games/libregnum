@@ -309,6 +309,9 @@ void lrg_cartridge_get_spec (LrgCartridge     *self,
  * @LRG_CARTRIDGE_PIECE_HULL: the plastic of a shell, folded shut in front
  * @LRG_CARTRIDGE_PIECE_OPEN: the same after it was fired
  * @LRG_CARTRIDGE_PIECE_BULLET: what looks out of the case
+ * @LRG_CARTRIDGE_PIECE_TIP: the paint on the front of a bullet, that says what it is (Since: 0.55)
+ * @LRG_CARTRIDGE_PIECE_LINK: what holds it to the next one of a belt, which is on its right
+ *   (Since: 0.55)
  *
  * What a cartridge is seen as.
  *
@@ -319,7 +322,9 @@ typedef enum
 	LRG_CARTRIDGE_PIECE_CASE,
 	LRG_CARTRIDGE_PIECE_HULL,
 	LRG_CARTRIDGE_PIECE_OPEN,
-	LRG_CARTRIDGE_PIECE_BULLET
+	LRG_CARTRIDGE_PIECE_BULLET,
+	LRG_CARTRIDGE_PIECE_TIP,
+	LRG_CARTRIDGE_PIECE_LINK
 } LrgCartridgePiece;
 
 LRG_AVAILABLE_IN_ALL
