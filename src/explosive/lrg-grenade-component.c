@@ -23,6 +23,7 @@
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-grenade-component.h"
+#include "lrg-color-text-private.h"
 #include "lrg-save-by-state-private.h"
 #include "lrg-smoke-component.h"
 
@@ -145,13 +146,13 @@ furnish (LrgGrenadeComponent *self,
 		return;
 	case LRG_GRENADE_KIND_SMOKE:
 	{
-		GrlColor color = { (guint8) (255.0f * self->color[0] + 0.5f), (guint8) (255.0f * self->color[1] + 0.5f), (guint8) (255.0f * self->color[2] + 0.5f), 255 };
+		g_autofree gchar *color = color_to_text (self->color);
 
 		if (self->smoke != NULL)
 			return;
 		/* a third of a kilogram in a minute, three quarters of which are seen */
 		self->smoke = lrg_smoke_component_new (5.0, 60.0);
-		g_object_set (self->smoke, "smoking", FALSE, "color", &color, NULL);
+		g_object_set (self->smoke, "smoking", FALSE, "color", color, NULL);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (self->smoke));
 		return;
 	}
@@ -453,13 +454,7 @@ lrg_grenade_component_get_property (GObject    *object,
 	{
 	case PROP_KIND:   g_value_set_enum (value, self->kind); break;
 	case PROP_FUSE:   g_value_set_double (value, self->fuse); break;
-	case PROP_COLOR:
-	{
-		GrlColor color = { (guint8) (255.0f * self->color[0] + 0.5f), (guint8) (255.0f * self->color[1] + 0.5f), (guint8) (255.0f * self->color[2] + 0.5f), 255 };
-
-		g_value_set_boxed (value, &color);
-		break;
-	}
+	case PROP_COLOR:  g_value_take_string (value, color_to_text (self->color)); break;
 	case PROP_IMPACT: g_value_set_boolean (value, self->impact); break;
 	case PROP_ARMED:  g_value_set_boolean (value, self->armed); break;
 	default:
@@ -485,16 +480,9 @@ lrg_grenade_component_set_property (GObject      *object,
 		self->fuse = g_value_get_double (value);
 		break;
 	case PROP_COLOR:
-	{
-		const GrlColor *color = g_value_get_boxed (value);
-
-		if (color == NULL)
-			break;
-		self->color[0] = (gfloat) color->r / 255.0f;
-		self->color[1] = (gfloat) color->g / 255.0f;
-		self->color[2] = (gfloat) color->b / 255.0f;
+		if (!color_from_text (g_value_get_string (value), self->color))
+			g_log ("Libregnum-Explosive", G_LOG_LEVEL_WARNING, "grenade3d: \"%s\" is no colour, write \"#rrggbb\"", g_value_get_string (value));
 		break;
-	}
 	case PROP_IMPACT: self->impact = g_value_get_boolean (value); break;
 	case PROP_ARMED:
 		if (g_value_get_boolean (value))
@@ -549,11 +537,11 @@ lrg_grenade_component_class_init (LrgGrenadeComponentClass *klass)
 	/**
 	 * LrgGrenadeComponent:color:
 	 *
-	 * Of the smoke.
+	 * Of the smoke, "#rrggbb".
 	 *
 	 * Since: 0.55
 	 */
-	properties[PROP_COLOR] = g_param_spec_boxed ("color", NULL, "Colour of the smoke", GRL_TYPE_COLOR, rw);
+	properties[PROP_COLOR] = g_param_spec_string ("color", NULL, "Colour of the smoke, #rrggbb", "#dbdbdb", rw);
 	/**
 	 * LrgGrenadeComponent:impact:
 	 *

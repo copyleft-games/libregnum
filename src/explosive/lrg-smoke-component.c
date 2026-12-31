@@ -17,6 +17,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../replay/lrg-replay.h"
+#include "lrg-color-text-private.h"
 #include "lrg-save-by-state-private.h"
 #include "lrg-smoke-component.h"
 
@@ -233,9 +234,9 @@ lrg_smoke_component_get_property (GObject    *object,
 	{
 	case PROP_COLOR:
 	{
-		GrlColor color = { (guint8) (255.0f * sqrtf (self->color[0]) + 0.5f), (guint8) (255.0f * sqrtf (self->color[1]) + 0.5f), (guint8) (255.0f * sqrtf (self->color[2]) + 0.5f), 255 };
+		const gfloat seen[3] = { sqrtf (self->color[0]), sqrtf (self->color[1]), sqrtf (self->color[2]) };
 
-		g_value_set_boxed (value, &color);
+		g_value_take_string (value, color_to_text (seen));
 		break;
 	}
 	case PROP_RATE:    g_value_set_double (value, self->rate); break;
@@ -263,13 +264,14 @@ lrg_smoke_component_set_property (GObject      *object,
 	{
 	case PROP_COLOR:
 	{
-		const GrlColor *color = g_value_get_boxed (value);
+		gfloat seen[3];
+		guint  k;
 
-		if (color == NULL)
-			break;
-		self->color[0] = (gfloat) color->r / 255.0f * (gfloat) color->r / 255.0f;
-		self->color[1] = (gfloat) color->g / 255.0f * (gfloat) color->g / 255.0f;
-		self->color[2] = (gfloat) color->b / 255.0f * (gfloat) color->b / 255.0f;
+		if (color_from_text (g_value_get_string (value), seen))
+			for (k = 0; k < 3; k++)
+				self->color[k] = seen[k] * seen[k];
+		else
+			g_log ("Libregnum-Explosive", G_LOG_LEVEL_WARNING, "smoke3d: \"%s\" is no colour, write \"#rrggbb\"", g_value_get_string (value));
 		break;
 	}
 	case PROP_RATE:    self->rate = g_value_get_double (value); break;
@@ -310,11 +312,11 @@ lrg_smoke_component_class_init (LrgSmokeComponentClass *klass)
 	/**
 	 * LrgSmokeComponent:color:
 	 *
-	 * Of the smoke in daylight.
+	 * Of the smoke in daylight, "#rrggbb".
 	 *
 	 * Since: 0.55
 	 */
-	properties[PROP_COLOR] = g_param_spec_boxed ("color", NULL, "Colour of the smoke", GRL_TYPE_COLOR, rw);
+	properties[PROP_COLOR] = g_param_spec_string ("color", NULL, "Colour of the smoke, #rrggbb", "#d8d8d8", rw);
 	/**
 	 * LrgSmokeComponent:rate:
 	 *
