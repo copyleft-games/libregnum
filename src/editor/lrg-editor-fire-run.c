@@ -619,7 +619,7 @@ look_for_flashover (Run *run)
 		return;
 	run->flashover = run->time;
 	run->flashed = run->most_flux_on;
-	tell (run, "flashover", run->flashed->guid, "Flashover: hot smoke shines 20 kW/m2 on %s, and all that can burn does", run->flashed->name);
+	tell (run, "flashover", run->flashed->guid, "Flashover: 20 kW/m2 of smoke on %s", run->flashed->name);
 }
 
 /* Why there was no flashover */

@@ -549,6 +549,7 @@ test_panel (EditorAppFixture *f,
 	g_assert_cmpstr (lrg_table_get_cell_text (LRG_TABLE (efx_find (f, "fire-table")), 0, 4), ==, "0:00");
 
 	/* by the button, which stops it, too */
+	g_assert_true (act (f, "fire.fires"));
 	lrg_spin_box_set_value (LRG_SPIN_BOX (efx_find (f, "fire-seconds")), 1800.0);
 	efx_click_widget (f, efx_find (f, "fire-run"));
 	efx_frames (f, 20);

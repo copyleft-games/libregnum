@@ -450,6 +450,15 @@ show_view (LrgEditorFirePanel *self,
  * The job
  * ========================================================================== */
 
+/* What its button does next */
+static void
+say_run (LrgEditorFirePanel *self,
+         gboolean            running)
+{
+	editor_chip_set_icon (self->run, running ? LRG_ICON_STOP : LRG_ICON_PLAY);
+	editor_chip_set_label (self->run, running ? "Stop" : "Run");
+}
+
 /* Looks after the last run, whoever started it. */
 static void
 follow_job (LrgEditorFirePanel *self)
@@ -466,7 +475,7 @@ follow_job (LrgEditorFirePanel *self)
 		forget_run (self);
 		self->job = id;
 		self->running = TRUE;
-		editor_chip_set_label (self->run, "Stop");
+		say_run (self, TRUE);
 		look (self);
 	}
 	g_clear_pointer (&self->told, g_free);
@@ -478,7 +487,7 @@ follow_job (LrgEditorFirePanel *self)
 		return;
 	}
 	self->running = FALSE;
-	editor_chip_set_label (self->run, "Run");
+	say_run (self, FALSE);
 	if (state == LRG_EDITOR_JOB_DONE)
 	{
 		self->result = lrg_editor_job_dup_result (job);
@@ -567,6 +576,16 @@ paint_one (LrgEditorFirePanel *self,
 			lrg_paint_list_text (list, font, when, at + 2.0f, top + high + 3.0f, fs, 0.0f, muted);
 	}
 	lrg_paint_list_line (list, left, top + high, left + wide, top + high, 1.0f, &grid);
+	/* the top of the scale and half of it, where that can be read */
+	for (i = 1; high > 5.0f * fs && i <= 2u; i++)
+	{
+		const gdouble     value = 0.5 * i * scale;
+		const gfloat      at = top + high * (1.0f - 0.5f * (gfloat) i);
+		g_autofree gchar *much = heat ? heat_of (value) : g_strdup_printf ("%.0f °C", value);
+
+		lrg_paint_list_line (list, left, at, left + wide, at, 1.0f, &grid);
+		lrg_paint_list_text (list, font, much, left + 3.0f, at + 1.0f, fs, 0.0f, muted);
+	}
 	/* the flashover, for both */
 	if (json_object_has_member (result_of (self), "flashover"))
 	{
@@ -741,7 +760,7 @@ on_replaced (LrgEditorFirePanel *self)
 {
 	self->forgotten = self->job;
 	self->running = FALSE;
-	editor_chip_set_label (self->run, "Run");
+	say_run (self, FALSE);
 	forget_run (self);
 	self->stale = TRUE;
 }
@@ -946,8 +965,8 @@ new_table (LrgEditorFirePanel *self,
 static void
 lrg_editor_fire_panel_init (LrgEditorFirePanel *self)
 {
-	static const gchar *const  titles[COLUMNS] = { "Fire", "Burns", "Heat", "Now", "Caught", "Peak" };
-	static const gfloat        widths[COLUMNS] = { 100.0f, 104.0f, 74.0f, 76.0f, 72.0f, 74.0f };
+	static const gchar *const  titles[COLUMNS] = { "Fire", "Burns", "Heat", "At first", "Caught", "Peak" };
+	static const gfloat        widths[COLUMNS] = { 100.0f, 116.0f, 74.0f, 78.0f, 72.0f, 74.0f };
 	static const gchar *const  views[N_VIEWS] = { "Fires", "Events", "Problems" };
 	static const gchar *const  view_names[N_VIEWS] = { "fire-view-fires", "fire-view-events", "fire-view-problems" };
 	const LrgCustomWidgetFuncs funcs = { .paint = paint_chart };
@@ -1048,6 +1067,15 @@ a_light (gpointer data)
 }
 
 static void
+a_fires (gpointer data)
+{
+	LrgEditorFirePanel *self = raise_panel (data);
+
+	if (self != NULL)
+		show_view (self, VIEW_FIRES);
+}
+
+static void
 a_events (gpointer data)
 {
 	LrgEditorFirePanel *self = raise_panel (data);
@@ -1098,6 +1126,7 @@ lrg_editor_fire_panel_new (LrgEditorApp *app)
 	lrg_editor_actions_add (actions, "fire.show-panel", "Fire Panel", "Fire", NULL, a_show, NULL, NULL, app);
 	lrg_editor_actions_add (actions, "fire.run", "What Happens If This Is Lit", "Fire", NULL, a_run, NULL, NULL, app);
 	lrg_editor_actions_add (actions, "fire.light", "Light It or Put It Out", "Fire", NULL, a_light, NULL, NULL, app);
+	lrg_editor_actions_add (actions, "fire.fires", "The Fires of the Level", "Fire", NULL, a_fires, NULL, NULL, app);
 	lrg_editor_actions_add (actions, "fire.events", "What Happened in the Fire", "Fire", NULL, a_events, NULL, NULL, app);
 	lrg_editor_actions_add (actions, "fire.problems", "What Is Wrong with the Fires", "Fire", NULL, a_problems, NULL, NULL, app);
 	lrg_editor_actions_add (actions, "fire.give-candle", "Burn Like a Candle", "Fire", NULL, a_candle, NULL, NULL, app);

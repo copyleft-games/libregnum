@@ -979,6 +979,14 @@ check 'firearm strike' "$(ctl firearm strike firearm=rifle-308 cartridge=7-62x51
 check 'firearm fire' "$(ctl firearm fire firearm=pistol-9mm shots=5 -o json)" '"group_cm"'
 check 'firearm problems' "$(ctl firearm problems)" 'kind: no-muzzle'
 
+# Fire.
+check 'fire give' "$(ctl fire give log --node Line)" 'thing: log'
+check 'fire list' "$(ctl fire list -o json)" '"oak"'
+check 'fire info' "$(ctl fire info Line -o json)" '"flame_height"'
+check 'fire info by material' "$(ctl fire info material=pine -o json)" '"critical_kw_m2"'
+check 'fire run --wait' "$(ctl fire run Line seconds=5 --wait -o json)" '"no_flashover"'
+check 'fire problems' "$(ctl fire problems)" 'kind: no-air'
+
 # People on foot.
 check 'foot wear' "$(ctl foot wear boot --node Line)" 'footwear: boot'
 check 'foot list' "$(ctl foot list -o json)" '"snowshoe"'
