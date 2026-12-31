@@ -1,0 +1,142 @@
+#+title: A template's player in a level
+#+description: LrgFPSTemplate and LrgThirdPersonTemplate on the feet, guns and grenades of a level: switches, actions, hooks, limits
+#+authors: Zach Podbielniak
+#+categories: libregnum template
+#+created: 2026-12-31T18:00:00-05:00
+#+updated: 2026-12-31T18:00:00-05:00
+#+version: 0.56
+
+* A template's player in a level
+:PROPERTIES:
+:CUSTOM_ID: template-level
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Template]]* > A player in a level
+#+end_quote
+
+[[file:templates/fps-template.org][LrgFPSTemplate]] and [[file:templates/third-person-template.org][LrgThirdPersonTemplate]] move a point over a floor at 0 and count shots of their own. Bound to an =LrgWorld3D=, the player is somebody in it: with feet that slip and leave prints, a gun that has to be reloaded by hands, and grenades that bounce. Each of that has a switch, and all are off at first. Since 0.56.
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: template-level-start
+:END:
+#+begin_src c
+static void
+play_in (LrgFPSTemplate *game,
+         LrgWorld3D     *world)
+{
+	lrg_fps_template_set_level (game, world, "Sam", "Rifle");
+	g_object_set (game,
+	              "level-steps", TRUE,
+	              "level-guns", TRUE,
+	              "level-grenades", TRUE,
+	              NULL);
+}
+#+end_src
+
+The [[file:../../guides/template-player.org][guide]] has the level to it, and =examples/training-yard.c= both games ([[file:../../examples/training-yard.org][page]]).
+
+** Switches
+:PROPERTIES:
+:CUSTOM_ID: template-level-switches
+:END:
+| Property | On | Off, or when the level has none of it |
+|----------+----+---------------------------------------|
+| =level-steps= | the physics of the level hold the player: ground, walls, stairs, tables to crouch under. A =walker3d= says how fast they get, and slips, falls, prints and sounds | the wanted speed at once, on a floor at 0 |
+| =level-guns= | trigger, magazine and jams are those of a =firearm3d=; a =shooter3d= aims it | the template's own count of shots |
+| =level-grenades= | they throw each =grenade3d= that is below their entity in the tree | none |
+| =level-body= (third person) | their =person3d= is the character, and lifts the gun to aim | the template's cylinder; the gun is always up |
+
+| Property | At first | |
+|----------+----------+-|
+| =step-level= | =TRUE= | the template calls =lrg_world3d_step()=, once for each step that feet make. Off: the game does |
+| =view-kick= | 0.5 | how much of the kick of a gun turns the view. The gun itself moves by all of it |
+
+While all switches are off, or nobody of that name is in the level, every number is as without a level, and the level is not run. What slips, tires, kicks or jams is for the [[file:../firearm/systems.org][switches of the level]] to say: =handling=, =effort=, =fouling= and so on.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: template-level-functions
+:END:
+The same for both, with =lrg_fps_template_= or =lrg_third_person_template_= before them:
+
+| Function | |
+|----------+-|
+| =set_level (self, world, player, gun)= | names of entities. Without a gun it is what their =shooter3d= holds. Again with another gun: they take that one |
+| =get_level ()=, =get_player ()= | the world, and the entity once a frame was played |
+| =get_n_grenades ()= | how many are left |
+| =throw_grenade (self, speed)= | for a game with an input of its own |
+
+=lrg_fps_template_get_ammo()=, =set_ammo()= and =is_reloading()= are about the gun of the level while there is one.
+
+The player begins where their entity stands and looks along its +X, as people do. The camera of the template is the active one of the level: it is seen and heard from there.
+
+** Actions
+:PROPERTIES:
+:CUSTOM_ID: template-level-actions
+:END:
+They are in the [[file:../input/index.org][input map]] of the template from the moment on that a switch asks for them. An action that the game has already keeps its own bindings.
+
+| Action | Keys | Gamepad | With |
+|--------+------+---------+------|
+| =move-forward=, =move-back=, =move-left=, =move-right= | W, S, A, D | left stick | any |
+| =jump= | Space | lower face button | any |
+| =sprint= | left Shift | left shoulder | any |
+| =crouch= | C, first person also left Control | right face button, third person right stick | any |
+| =sneak= | left Alt | D-pad down | any |
+| =dodge= (third person) | left Control | right face button | any |
+| =fire= | left mouse button | right trigger | =level-guns= |
+| =aim= | right mouse button | left trigger | =level-guns= |
+| =reload= | R | left face button | =level-guns= |
+| =hold-breath=, while aiming | left Shift | left stick | =level-guns= |
+| =grenade= | G | right shoulder | =level-grenades= |
+
+#+begin_src c
+/* another key for grenades, before or after the switch */
+static void
+throw_with_f (LrgGameTemplate *game)
+{
+	LrgInputMap                *map = lrg_game_template_get_input_map (game);
+	g_autoptr(LrgInputAction)   grenade = lrg_input_action_new ("grenade");
+	g_autoptr(LrgInputBinding)  key = lrg_input_binding_new_keyboard (GRL_KEY_F, LRG_INPUT_MODIFIER_NONE);
+
+	lrg_input_action_add_binding (grenade, key);
+	lrg_input_map_remove_action (map, "grenade");
+	lrg_input_map_add_action (map, grenade);
+}
+#+end_src
+
+** What hands do
+:PROPERTIES:
+:CUSTOM_ID: template-level-hands
+:END:
+- *Trigger.* The gun is carried low. Aiming or shooting lifts it, a third of a second, and only then the finger pulls. It stays up for 1.2 s after a shot, and not while running.
+- *Stance.* Crouched is on a knee; standing with the aim held is =standing=, without it =hip=.
+- *Reload.* One press changes the magazine, or does what the action asks for: clear a jam, let the slide go. A cartridge in the chamber stays there. After eight things that did not help hands give up; then it has to be [[file:../firearm/firearm.org][taken apart]].
+- *By themselves* hands clear jams and change empty magazines as long as =hands= of the =firearm3d= is =true=. Set it to =false= and the player has to press the key.
+- *Grenades.* Held down, the key takes one out; let go, it flies with 14 m/s to where the player looks. Its fuse burns from then on. Who pulls the trigger with one in the hand lets the lever go: it burns in the hand.
+
+** Hooks
+:PROPERTIES:
+:CUSTOM_ID: template-level-hooks
+:END:
+| Method | Signal | When |
+|--------+--------+------|
+| =on_fire=, in third person =on_attack= | =fired=, =attacked= | a shot has left the barrel. Not when the key goes down |
+| =on_slip= | =slipped= | a foot slipped so far that it is felt |
+| =on_fall= | =fell= | one slipped too far. They get up by themselves: by =living3d=, or after 1.5 s |
+| =on_jam= | =jammed= | the gun has jammed |
+| =on_grenade_thrown= | =grenade-thrown= | one has left the hand |
+
+Any of them may bind another level, or none.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: template-level-limits
+:END:
+- In a level =check_ground= is not asked: the physics know.
+- The player moves in =pre_update=, as before. That is not part of a =deterministic= template's ticks.
+- With =level-steps= people set out at 4.5 m/s2 and stop at 7 (guesses), and never faster than soles and ground hold: on ice they slide on.
+- The numbers of lying for 1.5 s, the gun up for 1.2 s and half of the kick for the view are guesses.
+- Left and right follow the picture in a level. Without one, both templates have them the other way round, for the mouse as well, and in third person forwards and backwards too; that is left as it was.
+- In first person the camera is at the right eye of the =person3d=. What is nearer than the near plane of the renderer is not drawn, which takes the nose out of the picture.

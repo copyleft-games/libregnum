@@ -1872,6 +1872,10 @@ my_game_class_init (MyGameClass *klass)
 }
 ```
 
+### Players in a Level (0.56.0)
+
+`lrg_fps_template_set_level()` / `lrg_third_person_template_set_level()` bind a template's player to an entity of an `LrgWorld3D`; `level-steps`, `level-guns`, `level-grenades` and (third person) `level-body` say what of it is used. The shared half is `src/template/lrg-template-level.c` (private). With all off every number is as before (`/template/level/off-unchanged` has checksums taken from 0.55; never regenerate them): old code paths keep their mirrored controls. Docs: `docs/modules/template/level.org`.
+
 ### Template Key Features
 
 | Template | Key Features |

@@ -40,6 +40,7 @@ Pre-built templates for specific game genres:
 | [[file:templates/shooter-template.org][LrgTwinStickTemplate / LrgShmupTemplate]]  | 2D shooter variants                     |
 | [[file:templates/fps-template.org][LrgFPSTemplate]]                               | First-person shooters                   |
 | [[file:templates/third-person-template.org][LrgThirdPersonTemplate]]              | Third-person action games               |
+| [[file:level.org][A template's player in a level]] | Feet, guns and grenades of a level for the two above (0.56) |
 | [[file:templates/racing-template.org][LrgRacing2DTemplate / LrgRacing3DTemplate]] | Racing games                            |
 | [[file:templates/tycoon-template.org][LrgTycoonTemplate]]                         | Tycoon/management games                 |
 
