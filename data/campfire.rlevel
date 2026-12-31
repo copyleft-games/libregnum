@@ -1,0 +1,266 @@
+# campfire.rlevel - a camp fire at night, for examples/campfire.c; written by make-campfire.py
+#
+# Look at it in the editor: lrgeditor -p data -l campfire.rlevel
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: campfire
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.015, 0.022, 0.050], horizon: [0.050, 0.060, 0.090], ground: [0.010, 0.011, 0.014]}
+  ambient: {color: [0.05, 0.06, 0.09], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  # the moon
+  - name: Sun
+    transform: {rotation: [0.9, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.05, color: [0.65, 0.75, 1.0]}}
+  - name: Wind
+    transform: {location: [0, -0.1, 0]}
+    components:
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.25, wind-speed: 1.0, turbulence: 1.0, seed: 4}}
+  - name: Air
+    transform: {location: [0, 6, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 40, size-y: 14, size-z: 40, cell: 1, full-scale: 96, ears: speakers}}
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 60, half-extent-y: 0.5, half-extent-z: 30}}
+  - name: Land
+    transform: {location: [0, -0.05, 0]}
+    components:
+      - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
+  # two logs on the ground, and five that lean on each other
+  - name: Log0
+    transform: {location: [0.0000, 0.0550, -0.0950], rotation: [0.0535, 0.0000, -1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.055, height: 0.5608}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.055, height: 0.5608}]}
+    children:
+      - name: Log0Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0670, length: 0.3477, cell: 0.02}}
+  - name: Log1
+    transform: {location: [0.0100, 0.0550, 0.1050], rotation: [-0.0535, 0.0000, -1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.055, height: 0.5608}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.055, height: 0.5608}]}
+    children:
+      - name: Log1Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0670, length: 0.3477, cell: 0.02}}
+  - name: Log2
+    transform: {location: [0.1068, 0.2613, 0.0205], rotation: [-0.2113, 0.0000, 0.5692]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03759772386080496, height: 0.5374}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03759772386080496, height: 0.5374}]}
+    children:
+      - name: Log2Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0496, length: 0.3332, cell: 0.02}}
+  - name: Log3
+    transform: {location: [0.0135, 0.2731, 0.1079], rotation: [-0.5777, 0.0000, -0.0422]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.036656500700997734, height: 0.5570}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.036656500700997734, height: 0.5570}]}
+    children:
+      - name: Log3Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0487, length: 0.3454, cell: 0.02}}
+  - name: Log4
+    transform: {location: [-0.0984, 0.2627, 0.0462], rotation: [-0.1400, 0.0000, -0.5856]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03787384828849897, height: 0.5397}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03787384828849897, height: 0.5397}]}
+    children:
+      - name: Log4Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0499, length: 0.3346, cell: 0.02}}
+  - name: Log5
+    transform: {location: [-0.0743, 0.2546, -0.0793], rotation: [0.5114, 0.0000, -0.3627]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.037119086390418055, height: 0.5265}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.037119086390418055, height: 0.5265}]}
+    children:
+      - name: Log5Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0491, length: 0.3264, cell: 0.02}}
+  - name: Log6
+    transform: {location: [0.0525, 0.2657, -0.0952], rotation: [0.4451, 0.0000, 0.4072]}
+    visual: {kind: primitive, primitive: cylinder, material: fire/log.texture.yaml, params: {radius: 0.03992976872519953, height: 0.5448}}
+    physics: {body: static, shapes: [{kind: cylinder, radius: 0.03992976872519953, height: 0.5448}]}
+    children:
+      - name: Log6Fire
+        transform: {rotation: [0, 0, 1.5708]}
+        components:
+          - {type: flame3d, props: {kind: wood, watts: 13000, radius: 0.0519, length: 0.3378, cell: 0.02}}
+  - name: Embers
+    transform: {location: [0, -5, 0]}
+    children:
+      - name: Bed
+        transform: {location: [0, 0, 0]}
+        visual: {kind: mesh_asset, asset: fire/ash-bed.mesh.yaml, material: fire/ash.texture.yaml}
+      - name: Coal0
+        transform: {location: [0.1097, 0.0382, 0.0737], rotation: [2.080, 0.251, 0], scale: [0.039, 0.039, 0.039]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal1
+        transform: {location: [0.2343, 0.0343, -0.0263], rotation: [0.472, 0.090, 0], scale: [0.061, 0.061, 0.061]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal2
+        transform: {location: [-0.0576, 0.0268, -0.0104], rotation: [0.090, 2.784, 0], scale: [0.043, 0.043, 0.043]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal3
+        transform: {location: [-0.2051, 0.0348, 0.0804], rotation: [1.499, 3.975, 0], scale: [0.056, 0.056, 0.056]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal4
+        transform: {location: [-0.1221, 0.0419, 0.0335], rotation: [2.521, 4.247, 0], scale: [0.075, 0.075, 0.075]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal5
+        transform: {location: [-0.0459, 0.0234, 0.1055], rotation: [2.299, 2.402, 0], scale: [0.047, 0.047, 0.047]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal6
+        transform: {location: [0.0851, 0.0389, -0.1226], rotation: [0.002, 1.258, 0], scale: [0.073, 0.073, 0.073]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal7
+        transform: {location: [0.1391, 0.0299, -0.0879], rotation: [0.219, 3.777, 0], scale: [0.074, 0.074, 0.074]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal8
+        transform: {location: [0.0222, 0.0287, -0.1227], rotation: [2.892, 4.548, 0], scale: [0.038, 0.038, 0.038]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal9
+        transform: {location: [0.0879, 0.0232, 0.0804], rotation: [2.391, 1.066, 0], scale: [0.039, 0.039, 0.039]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal10
+        transform: {location: [-0.1495, 0.0366, -0.0584], rotation: [0.393, 3.862, 0], scale: [0.043, 0.043, 0.043]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal11
+        transform: {location: [0.1158, 0.0274, 0.1041], rotation: [2.913, 4.820, 0], scale: [0.044, 0.044, 0.044]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal12
+        transform: {location: [-0.0753, 0.0299, 0.2128], rotation: [2.563, 3.851, 0], scale: [0.043, 0.043, 0.043]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal13
+        transform: {location: [0.1928, 0.0272, 0.1407], rotation: [2.318, 1.974, 0], scale: [0.044, 0.044, 0.044]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal14
+        transform: {location: [-0.0187, 0.0337, 0.0623], rotation: [0.729, 3.608, 0], scale: [0.039, 0.039, 0.039]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal15
+        transform: {location: [-0.1119, 0.0317, 0.1166], rotation: [1.724, 5.199, 0], scale: [0.073, 0.073, 0.073]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal16
+        transform: {location: [0.0386, 0.0384, 0.0860], rotation: [0.748, 1.139, 0], scale: [0.071, 0.071, 0.071]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal17
+        transform: {location: [-0.0155, 0.0410, -0.2322], rotation: [2.647, 3.621, 0], scale: [0.043, 0.043, 0.043]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal18
+        transform: {location: [-0.0681, 0.0413, 0.0366], rotation: [0.715, 4.227, 0], scale: [0.037, 0.037, 0.037]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal19
+        transform: {location: [-0.0096, 0.0279, 0.2176], rotation: [0.526, 4.322, 0], scale: [0.059, 0.059, 0.059]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal20
+        transform: {location: [0.1042, 0.0390, 0.0480], rotation: [1.843, 1.681, 0], scale: [0.057, 0.057, 0.057]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal21
+        transform: {location: [0.0941, 0.0274, -0.0538], rotation: [1.337, 0.363, 0], scale: [0.036, 0.036, 0.036]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal22
+        transform: {location: [0.0651, 0.0246, 0.1304], rotation: [1.086, 5.346, 0], scale: [0.058, 0.058, 0.058]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal23
+        transform: {location: [0.1931, 0.0337, -0.0238], rotation: [0.421, 0.210, 0], scale: [0.063, 0.063, 0.063]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal24
+        transform: {location: [0.2275, 0.0413, 0.0257], rotation: [0.064, 3.817, 0], scale: [0.063, 0.063, 0.063]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal25
+        transform: {location: [-0.2038, 0.0420, 0.0228], rotation: [0.226, 3.277, 0], scale: [0.048, 0.048, 0.048]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal26
+        transform: {location: [-0.0186, 0.0361, -0.2270], rotation: [2.380, 5.490, 0], scale: [0.064, 0.064, 0.064]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal27
+        transform: {location: [-0.1186, 0.0394, 0.1594], rotation: [1.251, 4.743, 0], scale: [0.071, 0.071, 0.071]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal28
+        transform: {location: [0.1188, 0.0296, -0.1374], rotation: [1.748, 3.653, 0], scale: [0.060, 0.060, 0.060]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal29
+        transform: {location: [0.1681, 0.0396, 0.0927], rotation: [2.185, 2.331, 0], scale: [0.075, 0.075, 0.075]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal30
+        transform: {location: [-0.0172, 0.0388, -0.1821], rotation: [0.251, 4.501, 0], scale: [0.053, 0.053, 0.053]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal31
+        transform: {location: [0.1829, 0.0266, 0.0346], rotation: [2.095, 2.984, 0], scale: [0.054, 0.054, 0.054]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal32
+        transform: {location: [-0.1732, 0.0222, -0.1517], rotation: [0.903, 4.069, 0], scale: [0.045, 0.045, 0.045]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Coal33
+        transform: {location: [0.0290, 0.0352, 0.0945], rotation: [1.326, 5.350, 0], scale: [0.071, 0.071, 0.071]}
+        visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Stub0
+        transform: {location: [0.1631, 0.0474, 0.0340], rotation: [1.536, 0.117, 0.000], scale: [1.161, 1.090, 1.161]}
+        visual: {kind: mesh_asset, asset: fire/stub-0.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Stub1
+        transform: {location: [0.0441, 0.0488, 0.1521], rotation: [1.477, -1.090, 0.000], scale: [1.127, 1.074, 1.127]}
+        visual: {kind: mesh_asset, asset: fire/stub-1.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Stub2
+        transform: {location: [-0.1609, 0.0483, 0.1102], rotation: [1.484, -2.361, 0.000], scale: [0.874, 0.757, 0.874]}
+        visual: {kind: mesh_asset, asset: fire/stub-2.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Stub3
+        transform: {location: [-0.1571, 0.0509, -0.0418], rotation: [1.513, -3.066, 0.000], scale: [1.192, 0.876, 1.192]}
+        visual: {kind: mesh_asset, asset: fire/stub-0.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Stub4
+        transform: {location: [-0.0473, 0.0555, -0.0917], rotation: [1.458, -3.952, 0.000], scale: [1.007, 0.805, 1.007]}
+        visual: {kind: mesh_asset, asset: fire/stub-1.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: Stub5
+        transform: {location: [0.0869, 0.0466, -0.0533], rotation: [1.541, -5.723, 0.000], scale: [1.123, 0.769, 1.123]}
+        visual: {kind: mesh_asset, asset: fire/stub-2.mesh.yaml, material: fire/coal.texture.yaml}
+      - name: LastFire
+        transform: {location: [0.03, 0.07, 0]}
+        components:
+          - {type: flame3d, props: {material: pine, moisture: 0.35, watts: 2500, radius: 0.09, lit: false, cell: 0.02, embers: 0.5}}
+      - name: Glow
+        transform: {location: [0, 0.16, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 0.0, range: 2.5, color: [1.0, 0.30, 0.08]}}
+  # stones round them
+  - name: Stone0
+    transform: {location: [0.5199, 0.0200, 0.0105], rotation: [0, 3.951, 0], scale: [0.203, 0.203, 0.203]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone1
+    transform: {location: [0.4187, 0.0200, 0.3084], rotation: [0, 4.114, 0], scale: [0.244, 0.244, 0.244]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone2
+    transform: {location: [0.1602, 0.0200, 0.4947], rotation: [0, 4.299, 0], scale: [0.267, 0.267, 0.267]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone3
+    transform: {location: [-0.0886, 0.0200, 0.5124], rotation: [0, 1.122, 0], scale: [0.233, 0.233, 0.233]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone4
+    transform: {location: [-0.3411, 0.0200, 0.3925], rotation: [0, 4.485, 0], scale: [0.233, 0.233, 0.233]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone5
+    transform: {location: [-0.5025, 0.0200, 0.1337], rotation: [0, 2.171, 0], scale: [0.219, 0.219, 0.219]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone6
+    transform: {location: [-0.4819, 0.0200, -0.1954], rotation: [0, 3.859, 0], scale: [0.236, 0.236, 0.236]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone7
+    transform: {location: [-0.2962, 0.0200, -0.4274], rotation: [0, 4.973, 0], scale: [0.228, 0.228, 0.228]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone8
+    transform: {location: [-0.0070, 0.0200, -0.5200], rotation: [0, 5.857, 0], scale: [0.206, 0.206, 0.206]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-long.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone9
+    transform: {location: [0.2636, 0.0200, -0.4483], rotation: [0, 2.848, 0], scale: [0.209, 0.209, 0.209]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-low.mesh.yaml, material: vehicles/stage/rock.rmat}
+  - name: Stone10
+    transform: {location: [0.4608, 0.0200, -0.2410], rotation: [0, 2.366, 0], scale: [0.264, 0.264, 0.264]}
+    visual: {kind: mesh_asset, asset: vehicles/stage/rock-high.mesh.yaml, material: vehicles/stage/rock.rmat}

@@ -55,6 +55,7 @@ typedef struct
 	gfloat owed_smoke;           /* kg that have not come out yet */
 	gfloat owed_heat;            /* J */
 	gboolean done;
+	gboolean seen;               /* only that: the room has it from somebody else */
 } SmokeSource;
 
 typedef struct _SmokeGpu SmokeGpu;
@@ -170,5 +171,15 @@ G_GNUC_INTERNAL void       _lrg_air_smoke_draw_free (LrgAirSmoke     *self);
  * processor. */
 G_GNUC_INTERNAL gfloat   * _lrg_air_smoke_picture   (LrgAirSmoke     *self,
                                                      const gfloat    *to_sun);
+
+/* lrg_air_smoke_puff() that is only seen: the room of the place gets nothing, for it has the heat
+ * and the soot from who burns there.  The smoke takes on @color, by and by. */
+G_GNUC_INTERNAL void _lrg_air_smoke_show (LrgAirSmoke  *self,
+                                          const gfloat *point,
+                                          gfloat        radius,
+                                          const gfloat *velocity,
+                                          gfloat        smoke,
+                                          gfloat        joules,
+                                          const gfloat *color);
 
 G_END_DECLS

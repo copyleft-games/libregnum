@@ -1423,6 +1423,22 @@ Guns on paper and in the level ([[file:firearms.org][Firearms]]). A node may be 
 | =firearm.give= | =firearm=, =node?= | ={node, firearm}=; adds a =firearm3d= to a node that has none |
 | =firearm.problems= | =node?= (without it all) | ={findings: [{severity, kind, text, node}]}=, the worst first |
 
+** Fire methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-fire
+:END:
+What burns, and what happens when it is lit ([[file:fire.org][Fire]]). Since 0.54. A node may be left out when it is selected or the only fire, and may be the thing that the fire is in. Numbers that there are none of are left out: a time that never came, a mass without end.
+
+| Method | Parameters | Result |
+|--------+------------+--------|
+| =fire.list= |  | ={in_level: [{node, name, type, material or kind, watts, lit, catches}], things: [NAME]}=; =type= is =flame3d=, =fire3d= or =shimmer3d= |
+| =fire.info= | =node?=, or =material?= or =kind?=; =watts?= (20000), =moisture?= (0 to 3), =radius?= m (0.1), =mass?= kg, each over what the node says | ={node?, name?, material or kind, watts, radius, moisture, heat_mj_kg, soot_share, burns_kg_min, mw_m2, flame_height, critical_kw_m2, ignition: [{kw_m2, seconds?}], shines: [{distance, kw_m2}], mass, lasts?}= |
+| =fire.give= | =thing= (=candle=, =torch=, =log=, =dustbin=, =armchair=, =sofa=, =car=), =node?= | ={node, thing}=; adds a =flame3d= to a node that has none |
+| =fire.run= | =light?= a node; without it what burns already, =seconds?= (1 to 1800, 180), =every?= s (1 to 60, 5) | a [[#ipc-studio][job]]; changes nothing. Its result is the TIMELINE |
+| =fire.problems= | =node?= (without it all) | ={findings: [{severity, kind, text, node}]}=, the worst first |
+
+TIMELINE is ={seconds, every, light?, fires: [{node, name, phase, caught?, peak_watts, peak_at?, starved?, burnt_out?, burnt_kg}], panes: [{node, name, broke?}], flashover?, flashover_on?, no_flashover?, rooms: [{room, name, volume}], events: [{time, kind, text, node?}], samples: [{time, watts, rooms: [{room, high, low, oxygen}]}], took}=. Times are seconds since it was lit, =high= and =low= the hottest and the coldest layer in °C, =oxygen= percent of the air 1.5 m over the floor. =no_flashover= says in words why there was none. =kind= is =lit=, =caught=, =starved=, =flared= (it has air again), =burnt-out=, =broke= or =flashover=; at most 400 events are kept. =phase= is =cold=, =burning=, =starved= or =out=. =took= is how long the work was.
+
 ** Foot methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-foot

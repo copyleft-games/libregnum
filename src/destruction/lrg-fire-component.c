@@ -14,8 +14,12 @@
 #include <math.h>
 
 #include "lrg-fire-component.h"
+#include "lrg-fire-system-private.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-follow.h"
+#include "../flame/lrg-flame-level-private.h"
+#include "../flame/lrg-room-fire-private.h"
+#include "../substance/lrg-substance-library.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 
@@ -29,6 +33,9 @@ typedef struct
 	GWeakRef       air;           /* LrgAirFlow, which it was joined to */
 	GWeakRef       air_seen;      /* LrgAirFlowComponent, as _lrg_air_flow_component_seek() has it */
 	guint          air_wait;
+	guint          flame_round;
+	gboolean       flames;        /* they are burning gas */
+	GHashTable    *fuels;         /* name of a material: FireFuel */
 } Shared;
 
 struct _LrgFireComponent
@@ -41,6 +48,7 @@ struct _LrgFireComponent
 	gdouble  air_power;
 	gboolean lit;
 	gboolean draws;
+	LrgFlameKind flame_kind;
 	guint    round;
 };
 
@@ -54,7 +62,8 @@ enum
 	PROP_LIT,
 	PROP_DRAWS,
 	PROP_CELL_SIZE,
-	PROP_AIR_POWER
+	PROP_AIR_POWER,
+	PROP_FLAME_KIND
 };
 
 static GQuark
@@ -74,6 +83,7 @@ shared_free (gpointer data)
 
 	g_clear_object (&shared->fire);
 	g_ptr_array_unref (shared->members);
+	g_clear_pointer (&shared->fuels, g_hash_table_unref);
 	g_weak_ref_clear (&shared->air);
 	g_weak_ref_clear (&shared->air_seen);
 	g_free (shared);
@@ -171,6 +181,70 @@ join_air (Shared     *shared,
 	shared->air_power = power;
 }
 
+typedef struct
+{
+	FlameLevel *level;
+	gdouble     cell;
+	LrgFlameKind kind;
+	GHashTable *fuels;
+} FlameCells;
+
+/* What the gas of a material is */
+typedef struct
+{
+	gboolean     known;
+	LrgFlameKind kind;
+	LrgFlameFuel fuel;
+} FireFuel;
+
+/* Materials of the game's own that the library does not know burn as the flame-kind says. */
+static const FireFuel *
+fuel_of (GHashTable  *fuels,
+         const gchar *material)
+{
+	FireFuel     *out = g_hash_table_lookup (fuels, material);
+	LrgSubstance *substance;
+
+	if (out != NULL)
+		return out;
+	out = g_new0 (FireFuel, 1);
+	substance = lrg_substance_library_get (lrg_substance_library_get_default (), material, NULL);
+	out->known = substance != NULL && lrg_flame_fuel_init_from_substance (&out->fuel, substance, 0.0, &out->kind);
+	g_hash_table_insert (fuels, g_strdup (material), out);
+	return out;
+}
+
+/* a cell that burns gives gas */
+static void
+give_cell (const gdouble *position,
+           const gchar   *material,
+           gdouble        fuel_fraction,
+           gpointer       user_data)
+{
+	FlameCells     *cells = user_data;
+	const FireFuel *fuel = material != NULL ? fuel_of (cells->fuels, material) : NULL;
+	FlameGiver      giver;
+	guint       k;
+
+	memset (&giver, 0, sizeof giver);
+	giver.key = cells;
+	giver.kind = cells->kind;
+	if (fuel != NULL && fuel->known)
+	{
+		giver.kind = fuel->kind;
+		giver.own = TRUE;
+		giver.fuel = fuel->fuel;
+	}
+	for (k = 0; k < 3; k++)
+		giver.at[k] = (gfloat) position[k];
+	giver.radius = (gfloat) (0.5 * cells->cell);
+	giver.most = WATTS_FOR_M2 * cells->cell * cells->cell;
+	/* it dies down as it runs out */
+	giver.watts = giver.most * CLAMP (4.0 * fuel_fraction, 0.15, 1.0);
+	giver.bright = giver.shine = giver.loud = giver.embers = 1.0f;
+	_lrg_flame_level_give (cells->level, &giver);
+}
+
 static void
 lrg_fire_component_fixed_update (LrgComponent *component,
                                  gfloat        step)
@@ -193,6 +267,21 @@ lrg_fire_component_fixed_update (LrgComponent *component,
 		join_air (shared, world);
 		if (!shared->given)
 			lrg_fire_system_step (fire, step);
+		if (_lrg_flames_are_on (G_OBJECT (entity)))
+		{
+			FlameCells cells = { _lrg_flame_level_of (world, TRUE), 0.0, self->flame_kind, NULL };
+
+			if (shared->fuels == NULL)
+				shared->fuels = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+			cells.fuels = shared->fuels;
+			_lrg_flame_level_turn (cells.level, &shared->flame_round, step);
+			g_object_get (fire, "cell-size", &cells.cell, NULL);
+			shared->flames = _lrg_flame_level_works (cells.level);
+			if (shared->flames)
+				_lrg_fire_system_foreach_burning (fire, give_cell, &cells);
+		}
+		else
+			shared->flames = FALSE;
 		/* who heard what caught fire may have taken this away, and the fire with it */
 		if (lrg_component_get_world3d (component) != world || shared->fire != fire)
 			return;
@@ -248,7 +337,8 @@ lrg_fire_component_collect_render (LrgComponent  *component,
 	FireDraw         *d;
 	guint             i;
 
-	if (shared == NULL || shared->fire == NULL || !self->draws || lrg_fire_system_get_cell_count (shared->fire) == 0)
+	/* gas that burns is drawn with the smoke of the level */
+	if (shared == NULL || shared->fire == NULL || shared->flames || !self->draws || lrg_fire_system_get_cell_count (shared->fire) == 0)
 		return;
 	/* the first that draws does so for all */
 	for (i = 0; i < shared->members->len; i++)
@@ -315,6 +405,7 @@ lrg_fire_component_get_property (GObject    *object,
 	case PROP_DRAWS:       g_value_set_boolean (value, self->draws); break;
 	case PROP_CELL_SIZE:   g_value_set_double (value, self->cell_size); break;
 	case PROP_AIR_POWER:   g_value_set_double (value, self->air_power); break;
+	case PROP_FLAME_KIND:  g_value_set_enum (value, (gint) self->flame_kind); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -335,6 +426,7 @@ lrg_fire_component_set_property (GObject      *object,
 	case PROP_DRAWS:       self->draws = g_value_get_boolean (value); break;
 	case PROP_CELL_SIZE:   self->cell_size = g_value_get_double (value); break;
 	case PROP_AIR_POWER:   self->air_power = g_value_get_double (value); break;
+	case PROP_FLAME_KIND:  self->flame_kind = (LrgFlameKind) g_value_get_enum (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -402,6 +494,16 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 * Since: 0.38
 	 */
 	g_object_class_install_property (object_class, PROP_AIR_POWER, g_param_spec_double ("air-power", NULL, "Watts into the air for a watt of its grid", 0.0, 100.0, 0.0, flags));
+	/**
+	 * LrgFireComponent:flame-kind:
+	 *
+	 * What its flames look like and how they smoke, with the switch `flames`, where a material
+	 * of the game's own burns that the library does not know; that of the
+	 * component that steps the fire of the level counts for all of it.
+	 *
+	 * Since: 0.54
+	 */
+	g_object_class_install_property (object_class, PROP_FLAME_KIND, g_param_spec_enum ("flame-kind", NULL, "What burns, for its flames", LRG_TYPE_FLAME_KIND, LRG_FLAME_KIND_WOOD, flags));
 }
 
 static void

@@ -95,7 +95,11 @@ G_GNUC_INTERNAL gdouble       _lrg_air_flame_speed      (const gdouble     *mass
 G_GNUC_INTERNAL gdouble       _lrg_air_burn_solid       (gdouble           *mass,
                                                          gdouble           *energy,
                                                          gdouble            joules,
-                                                         gdouble            soot);
+                                                         gdouble            soot,
+                                                          gdouble            least);
+/* The share of oxygen, by volume, below which nothing burns in air of @temperature */
+G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_least    (LrgAirGas         *self,
+                                                          gdouble            temperature);
 
 typedef enum
 {

@@ -1,0 +1,8 @@
+# wardrobe.mesh.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: wardrobe.shape.yaml
+cell-size: 0.016
+simplify: 0.00064
+simplify-shading: 12

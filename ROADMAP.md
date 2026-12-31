@@ -6,6 +6,15 @@ Last updated: 2026-12-31
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.54.0: fire and smoke
+
+- **Flames** (`src/flame/`): `LrgFlame` burns gas in a flow with changing density on the GPU, by kind or by material; `flame3d` with light, smoke, embers and sound; `fire3d` burns with it while `flames` is on.
+- **Burning**: ignition by radiation, growth, starving and burning down, deterministic and saved; brands.
+- **Rooms**: oxygen, flashover, backdraft, panes that crack, flames outside of windows; `LrgOpenAir` outdoors.
+- **Shimmer** over flames, hot barrels and `shimmer3d`. Examples `campfire`, `house-fire`.
+- **Editor**: the panel Fire with a timeline of what happens when something is lit, `fire.*` over IPC, CLI and MCP.
+- **Remaining**: blasts and fire fighting (0.55); flame tips are longer than Heskestad's; walls and ceilings burn with `fire3d` only.
+
 ### v0.53.0: what a bullet does
 
 Third track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).
@@ -20,7 +29,7 @@ Second track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fi
 
 - **Guns** (`src/firearm/`): cartridges by published numbers, actions as masses on springs that jam for reasons, barrels that get hot and wear, dirt, bullets in time with drag and wind, projectiles from files. `firearm3d` with seven unbranded guns, whole and cut open; `shooter3d` holds, aims, kicks and reloads.
 - **Editor**: the panel Firearms with a bench, `firearm.*` over IPC, CLI and MCP. Examples `brass` and `dirty-gun`, guides `build-a-firearm.org` and `shooting-range.org`.
-- **Remaining**: what a bullet is made of does not count yet (0.53), smoke of the muzzle and shimmer over a hot barrel (0.54), a magazine shows its top cartridge only.
+- **Remaining**: what a bullet is made of does not count yet (0.53), a magazine shows its top cartridge only.
 
 ### v0.51.0: on foot
 

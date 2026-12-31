@@ -1995,6 +1995,18 @@ runs the tests that have some.  Do not edit between the two marks.
 | .45 hollow point in gelatine | makers and testers: 29 to 36 cm (quoted) | 32 | 34.12 | +2.1 | 5 | cm |
 | 9 mm at 448 m/s into a soft vest, in clay | NIJ 0101.06 allows 44; 30 to 42 are common (quoted; fitted to it) | 36 | 35.77 | -0.23 | 6 | mm |
 
+** Fire
+:PROPERTIES:
+:CUSTOM_ID: checks-fire
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| how slowly acrylic catches fire (TRP) | Tewarson, SFPE Handbook (quoted) | 274 | 257.2 | -17 | 70 | kW s^1/2/m2 |
+| how slowly polyethylene catches fire (TRP) | Tewarson, SFPE Handbook (quoted) | 454 | 490.4 | +36 | 1.2e+02 | kW s^1/2/m2 |
+| how slowly pine catches fire (TRP) | Tewarson, SFPE Handbook, for fir (quoted) | 138 | 124.3 | -14 | 35 | kW s^1/2/m2 |
+| under the ceiling when 20 kW/m2 reach the furniture | 500 to 700 C in tests of rooms (Drysdale, quoted) | 600 | 592.8 | -7.2 | 1e+02 | C |
+
 ** Wounds
 :PROPERTIES:
 :CUSTOM_ID: checks-wounds

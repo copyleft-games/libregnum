@@ -785,6 +785,13 @@ PUBLIC_HEADERS := \
 	src/foot/lrg-effort.h \
 	src/foot/lrg-walker-component.h \
 	src/firearm/lrg-projectile.h \
+	src/flame/lrg-flame.h \
+	src/flame/lrg-burn.h \
+	src/flame/lrg-flame-component.h \
+	src/flame/lrg-open-air.h \
+	src/flame/lrg-shimmer-component.h \
+	src/flame/lrg-wisp-component.h \
+	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
 	src/firearm/lrg-action.h \
@@ -2241,6 +2248,19 @@ SOURCES := \
 	src/foot/lrg-walker-component.c \
 	src/foot/lrg-sole-marks.c \
 	src/firearm/lrg-projectile.c \
+	src/flame/lrg-flame.c \
+	src/flame/lrg-flame-draw.c \
+	src/flame/lrg-flame-level.c \
+	src/flame/lrg-flame-component.c \
+	src/flame/lrg-burn.c \
+	src/flame/lrg-flame-embers.c \
+	src/flame/lrg-open-air.c \
+	src/flame/lrg-room-fire.c \
+	src/flame/lrg-shimmer.c \
+	src/flame/lrg-shimmer-component.c \
+	src/flame/lrg-wisp-component.c \
+	src/flame/lrg-flame-plume.c \
+	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \
 	src/firearm/lrg-trajectory.c \
@@ -3170,6 +3190,8 @@ SOURCES += \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
 	src/editor/lrg-editor-firearm.c \
+	src/editor/lrg-editor-fire.c \
+	src/editor/lrg-editor-fire-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
@@ -3273,6 +3295,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-firearm-panel.h \
+	src/editor/ui/lrg-editor-fire-panel.h \
 	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
@@ -3352,6 +3375,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \
+	src/editor/ui/lrg-editor-fire-panel.c \
 	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \

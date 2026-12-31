@@ -367,7 +367,7 @@ too_hot (LrgFireSystem *fire,
 :PROPERTIES:
 :CUSTOM_ID: example-draw
 :END:
-=lrg_fire_system_draw()= draws three flickering camera-facing flame quads per burning cell (additive) and two smoke puffs rising above it (alpha, far to near when the camera position is given), in the profile's colours, through rlgl like [[file:../graphics/billboard-batch.org][LrgBillboardBatch]]. Call it inside the camera pass after the opaque geometry; depth is tested, not written. The flicker comes from the animation time and a hash of the cell, never from simulation state. =lrg_fire_system_get_hottest()= gives the cells to hang point lights on.
+=lrg_fire_system_draw()= (not with the switch =flames=) draws three flickering camera-facing flame quads per burning cell (additive) and two smoke puffs rising above it (alpha, far to near when the camera position is given), in the profile's colours, through rlgl like [[file:../graphics/billboard-batch.org][LrgBillboardBatch]]. Call it inside the camera pass after the opaque geometry; depth is tested, not written. The flicker comes from the animation time and a hash of the cell, never from simulation state. =lrg_fire_system_get_hottest()= gives the cells to hang point lights on.
 
 #+begin_src c
 static void
@@ -436,7 +436,7 @@ Rubble and stubs; the stone wall took the same heat (the stone beside the cabin'
 - Loose pieces of non-mesh destructibles (tilemap debris, pixel-terrain islands, voxel pieces in flight, detached vehicle parts) are not fuel while they fly; voxel pieces are again once they settle back into the world.
 - The grid is world-aligned: fuel is tracked per cell, not per chunk. A piece that falls out of a burning cell takes no fire with it; it burns again where it lands only if that place gets hot.
 - Burnt-out cells are remembered by position, not by destructible: something new built where another thing burnt down does not burn until =lrg_fire_system_clear()=.
-- No oxygen, no smoke simulation, no water as a material: =lrg_fire_system_extinguish()= is the whole of firefighting.
+- By itself it knows no oxygen and no smoke. In a level with an =air-flow3d= =fire3d= takes both from [[file:../air/flow.org][the air]] (=air-power=), and with the switch =flames= its cells burn with [[file:../flame/index.org][gas that flows and smokes]], each as the material that is in it. =lrg_fire_system_extinguish()= is the whole of firefighting.
 - Cell coordinates fit 21 signed bits: about a million cells (500 km at the default size) from the origin; heat sources outside are ignored. A heat source reaches at most 32 cells from its centre.
 - After =lrg_destruction_world_restore_all()= call =lrg_fire_system_clear()=: the fire does not know the level was reset.
 

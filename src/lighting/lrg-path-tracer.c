@@ -1969,7 +1969,7 @@ _lrg_path_tracer_drop_smoke (LrgPathTracer *self)
 	guint i;
 
 	for (i = self->smokes->len; i-- > 0;)
-		if (!((PtSmoke *) g_ptr_array_index (self->smokes, i))->within)
+		if (!((PtSmoke *) g_ptr_array_index (self->smokes, i))->within && !(((PtSmoke *) g_ptr_array_index (self->smokes, i))->flame > 0.0f))
 			g_ptr_array_remove_index (self->smokes, i);
 }
 

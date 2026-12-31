@@ -398,6 +398,20 @@ Guns ([[file:firearms.org][Firearms]]; parameters in the [[file:ipc-protocol.org
 | =firearm give NAME [--node NODE]= | =firearm.give= |
 | =firearm problems [NODE]= | =firearm.problems= |
 
+*** Fire
+:PROPERTIES:
+:CUSTOM_ID: verbs-fire
+:END:
+Fire ([[file:fire.org][Fire]]; parameters in the [[file:ipc-protocol.org::#ipc-fire][IPC protocol]]). Since 0.54.
+
+| Command | Method |
+|---------+--------|
+| =fire list= | =fire.list= |
+| =fire info [NODE] [material=NAME] [watts=W] [moisture=K] [radius=M] [mass=KG]= | =fire.info= |
+| =fire give THING [--node NODE]= | =fire.give= |
+| =fire run [NODE] [seconds=N] [every=N] [--wait]= | =fire.run= |
+| =fire problems [NODE]= | =fire.problems= |
+
 *** Foot
 :PROPERTIES:
 :CUSTOM_ID: verbs-foot

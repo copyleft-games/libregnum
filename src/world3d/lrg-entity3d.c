@@ -147,7 +147,9 @@ enum
 
 static guint signals[N_SIGNALS];
 
-/* Global transform epoch and world-version counter (see file comment). */
+/* Global transform epoch and world-version counter (see file comment).  Atomic: worlds of
+ * their own are stepped on other threads (jobs of the editor), and an epoch that one of them
+ * set back would make old matrices count as new ones. */
 static guint64 transform_epoch = 1;
 static guint64 world_version_counter = 0;
 
@@ -158,7 +160,7 @@ static guint64 world_version_counter = 0;
 guint64
 _lrg_entity3d_get_move_revision (void)
 {
-	return transform_epoch;
+	return __atomic_load_n (&transform_epoch, __ATOMIC_RELAXED);
 }
 
 static LrgEntity3DPrivate *
@@ -182,7 +184,7 @@ transform_mark_changed (LrgEntity3D *self)
 
 	priv = get_priv (self);
 	priv->local_version++;
-	transform_epoch++;
+	(void) __atomic_add_fetch (&transform_epoch, 1, __ATOMIC_RELAXED);
 
 	if (priv->world != NULL)
 	{
@@ -220,12 +222,14 @@ static void
 ensure_world (LrgEntity3D *self)
 {
 	LrgEntity3DPrivate *priv;
+	/* what another thread moves from here on is none of this world */
+	const guint64 epoch = __atomic_load_n (&transform_epoch, __ATOMIC_RELAXED);
 	guint64 parent_version;
 
 	priv = get_priv (self);
 
 	/* Fast path: validated since the last change anywhere. */
-	if (priv->world_valid && priv->world_epoch == transform_epoch)
+	if (priv->world_valid && priv->world_epoch == epoch)
 		return;
 
 	/* Validate the parent chain first. */
@@ -254,10 +258,10 @@ ensure_world (LrgEntity3D *self)
 		priv->world_local_version = priv->local_version;
 		priv->world_parent = priv->parent;
 		priv->world_parent_version = parent_version;
-		priv->world_version = ++world_version_counter;
+		priv->world_version = __atomic_add_fetch (&world_version_counter, 1, __ATOMIC_RELAXED);
 	}
 
-	priv->world_epoch = transform_epoch;
+	priv->world_epoch = epoch;
 }
 
 /*

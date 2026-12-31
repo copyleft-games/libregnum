@@ -1580,7 +1580,7 @@ lrg_air_smoke_step (LrgAirSmoke *self,
 		               source->owed_smoke, source->owed_heat))
 			break;
 		/* the room gets it too */
-		if (find_room (self, state, source->point, &air) && !air.outside)
+		if (!source->seen && find_room (self, state, source->point, &air) && !air.outside)
 		{
 			LrgAirGas    *gas = lrg_air_flow_get_gas (self->flow);
 			LrgAirLayers *layers = lrg_air_flow_get_layers (self->flow);
@@ -1819,7 +1819,7 @@ lrg_air_smoke_puff (LrgAirSmoke  *self,
 	{
 		SmokeSource *s = &g_array_index (self->sources, SmokeSource, i - 1u);
 
-		if (s->id != 0 || s->blows != (velocity != NULL) || s->radius != radius || memcmp (s->point, point, sizeof s->point) != 0
+		if (s->id != 0 || s->seen || s->blows != (velocity != NULL) || s->radius != radius || memcmp (s->point, point, sizeof s->point) != 0
 		    || (velocity != NULL && memcmp (s->velocity, velocity, sizeof s->velocity) != 0))
 			continue;
 		s->owed_smoke += smoke;
@@ -1830,6 +1830,25 @@ lrg_air_smoke_puff (LrgAirSmoke  *self,
 	if (self->sources->len >= MOST_WAIT)
 		return;
 	(void) add_source (self, 0, point, radius, velocity, smoke, joules);
+}
+
+void
+_lrg_air_smoke_show (LrgAirSmoke  *self,
+                     const gfloat *point,
+                     gfloat        radius,
+                     const gfloat *velocity,
+                     gfloat        smoke,
+                     gfloat        joules,
+                     const gfloat *color)
+{
+	guint k;
+
+	if (!are_numbers (point) || !are_numbers (velocity) || !isfinite (radius) || !isfinite (smoke) || !isfinite (joules) || self->sources->len >= MOST_WAIT)
+		return;
+	(void) add_source (self, 0, point, radius, velocity, smoke, joules);
+	g_array_index (self->sources, SmokeSource, self->sources->len - 1u).seen = TRUE;
+	for (k = 0; k < 3; k++)
+		self->color[k] += 0.02f * (CLAMP (color[k], 0.0f, 1.0f) - self->color[k]);
 }
 
 void

@@ -29,6 +29,7 @@
 #include "../core/lrg-math3d.h"
 #include "../firearm/lrg-muzzle-flash-private.h"
 #include "lrg-air-gun-burst-private.h"
+#include "../flame/lrg-wisp-component.h"
 #include "lrg-air-gun-component-private.h"
 #include "lrg-air-sound-bus-private.h"
 #include "lrg-air-net-private.h"
@@ -2911,6 +2912,17 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 	lrg_rigid_body_component_set_ccd (body, TRUE);
 	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (collider));
 	lrg_entity3d_add_component (casing->entity, LRG_COMPONENT (body));
+	if (what->smokes > 0.0f)
+	{
+		g_autoptr(LrgEntity3D)      mouth = lrg_entity3d_new_with_name ("Mouth");
+		g_autoptr(LrgWispComponent) wisp = lrg_wisp_component_new (what->smokes);
+		const gfloat                open[3] = { 0.0f, 0.5f * what->length, 0.0f };
+
+		g_object_set (wisp, "strength", 0.45f, "radius", 0.6f * what->radius, NULL);
+		lrg_entity3d_add_component (mouth, LRG_COMPONENT (wisp));
+		lrg_entity3d_set_position (mouth, open);
+		lrg_entity3d_add_child (casing->entity, mouth);
+	}
 	lrg_world3d_add_entity (world, casing->entity);
 	lrg_rigid_body_component_set_linear_velocity (body, what->velocity);
 	lrg_rigid_body_component_set_angular_velocity (body, what->spin);

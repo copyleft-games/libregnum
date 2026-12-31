@@ -22,7 +22,10 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "lrg-air-net-private.h"
+#include "lrg-air-flow-private.h"
 #include "lrg-air-save-private.h"
+#include "../flame/lrg-flame-level-private.h"
+#include "../flame/lrg-room-fire-private.h"
 #include "lrg-air-surface-component.h"
 #include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-parts.h"
@@ -51,6 +54,7 @@ struct _LrgAirPaneComponent
 	gdouble       holds;            /* Pa, < 0: not worked out */
 	gfloat        held[2];          /* m, the sides that is for */
 	gdouble       load;
+	gdouble       warm;          /* K that it is hotter than its edge in the frame */
 	GWeakRef      air;              /* the LrgAirFlowComponent found last */
 	guint         wait;
 };
@@ -578,6 +582,52 @@ _lrg_air_pane_component_prepare (LrgAirPaneComponent *self)
 		find_strength (self, size, thin);
 }
 
+#define AMBIENT (293.15)
+
+/* Glass beside a fire: its middle gets hot, its edge in the frame stays cold and is pulled apart.
+ * It cracks from there when the middle is strength / (E alpha) warmer, some 70 K for a usual
+ * pane (Keski-Rahkonen 1988; measured 60 to 110). */
+static gboolean
+get_warm (LrgAirPaneComponent *self,
+          LrgAirFlow          *flow,
+          const gfloat        *m,
+          const gfloat        *size,
+          guint                thin,
+          gdouble              dt)
+{
+	/* float glass: 72 GPa, 9e-6 by K, 2500 kg/m3 and 840 J/kg K (EN 572-1) */
+	const gdouble holds = 1e6 * (gdouble) self->by_strength / (72e9 * 9e-6);
+	const gdouble heavy = (gdouble) (self->by_thickness * self->by_density) * 840.0;
+	const gdouble hot = AMBIENT + self->warm;
+	gdouble       in = 0.0;
+	guint         side, k;
+
+	for (side = 0; side < 2; side++)
+	{
+		const gfloat away = (side == 0 ? 1.0f : -1.0f) * (0.5f * size[thin] + 0.3f);
+		gfloat       at[3];
+		LrgAirSample air;
+		gdouble      kelvin = AMBIENT;
+
+		/* its upper part, where the hot smoke is first */
+		for (k = 0; k < 3; k++)
+			at[k] = m[12u + k] + away * m[4u * thin + k];
+		at[1] += 0.3f * size[1];
+		if (_lrg_air_flow_sample_coarse (flow, at, &air))
+		{
+			kelvin = (gdouble) air.temperature;
+			if (!air.outside && air.room != 0)
+				in += 0.85 * _lrg_room_fire_get_flux (flow, at);
+		}
+		/* 25 W/m2 K beside hot smoke that moves, 10 in still air */
+		in += (kelvin > AMBIENT + 60.0 ? 25.0 : 10.0) * (kelvin - hot);
+	}
+	/* and it shines itself, on both sides */
+	in -= 2.0 * 0.85 * 5.67e-8 * (hot * hot * hot * hot - AMBIENT * AMBIENT * AMBIENT * AMBIENT);
+	self->warm = CLAMP (self->warm + in * dt / MAX (heavy, 100.0), 0.0, 1500.0);
+	return self->warm >= holds;
+}
+
 static void
 lrg_air_pane_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
@@ -611,6 +661,11 @@ lrg_air_pane_component_fixed_update (LrgComponent *component,
 	if (!measure (self, m, size, &thin))
 		return;
 	find_strength (self, size, thin);
+	if (_lrg_flames_are_on (G_OBJECT (entity)) && get_warm (self, flow, m, size, thin, (gdouble) step) && !_lrg_air_net_is_guest (world))
+	{
+		_lrg_air_pane_component_shatter (self, 0.0, NULL);
+		return;
+	}
 	if (!lrg_air_flow_get_pressure_drop (flow, m + 12, m + 4u * thin, 0.5f * size[thin], &drop))
 	{
 		self->load = 0.0;

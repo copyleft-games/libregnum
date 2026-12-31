@@ -1,0 +1,99 @@
+#+title: Rooms and Air
+#+description: Oxygen, hot smoke, flashover, backdraft, windows, and the open air
+#+authors: Zach Podbielniak
+#+categories: libregnum flame
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Rooms and Air
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fire and smoke]]* > Rooms and air
+#+end_quote
+
+A fire in a room lives on the air of that room. With an =air-flow3d= whose =layers= are on, each =flame3d= takes the oxygen of the height it burns at, and its heat, smoke and gas rise to the ceiling.
+
+#+begin_src yaml
+materials: {flames: on}
+nodes:
+  - name: Wind
+    components:
+      - {type: air-flow3d, props: {size-x: 18, size-y: 9, size-z: 12, cell: 0.1, layers: true}}
+#+end_src
+
+** What happens in a house
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-story
+:END:
+[[file:../../examples/house-fire.org][house-fire]] lights a sofa in a room of 5 by 4 m whose front door stands open. Nothing of this is written down anywhere, it follows:
+
+| Time | |
+|------+-|
+| 0:50 | 280 °C under the ceiling, 37 near the floor: two layers, one could still crawl out |
+| 1:17 | the window cracks |
+| 1:18 | *flashover*: the smoke shines 20 kW/m2 on the room, and all that can burn does |
+| 1:45 | 1000 °C, 6 MW, as much as air comes in through door and window |
+| later | gas that finds no air inside burns outside of the window |
+
+** Flashover
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-flashover
+:END:
+=lrg_burn_get_layer_flux()= is what hot smoke shines down: grey gas, darker the more soot is in it. Everything with =catches= below it gets that. A room of 5 by 4 m needs about 2 MW; behind closed doors it does not get so far, for want of air.
+
+** Starving, and backdraft
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-backdraft
+:END:
+Without air a thing is =starved=: it glows and gives off carbon monoxide and methane, which stay in the room. Open a door, and air comes in below. As soon as somewhere between the two the mixture can burn and something glows, it goes off: in =test-flame-room= after 26 s, from 400 to 1000 °C in two.
+
+** Windows
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-windows
+:END:
+The pane of an =air-pane3d= gets hot in the middle and stays cold in its frame. It cracks when the middle is =strength / (E alpha)= warmer, 70 K for a usual one. That changes everything for the fire. Give the pane a static =rigid-body3d= and a =collider3d= as well: flames are drawn round what is solid for physics.
+
+** The open air
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-open
+:END:
+Outside there is always air enough, unless =air-outdoors= is on. Then =LrgOpenAir= keeps clouds without oxygen: behind a fire, where a charge went off, where carbon dioxide was blown. They drift with the wind, rise, and thin.
+
+#+begin_src c
+static void
+smother (LrgWorld3D   *world,
+         const gfloat *at)
+{
+	LrgOpenAir *air = lrg_open_air_of (world);
+
+	/* 2 kg of carbon dioxide are a cubic metre */
+	lrg_open_air_take (air, at, 0.6, 1.0, 0.0);
+	g_print ("%.0f %% of the oxygen is left\n", 100.0 * lrg_open_air_get_share (air, at));
+}
+#+end_src
+
+- =lrg_open_air_new()= and =lrg_open_air_step()= for one of your own; =lrg_open_air_get_missing()= is what must not change while it mixes, =lrg_open_air_get_count()= how many clouds there are, =LRG_OPEN_AIR_MOST= at most.
+- =lrg_open_air_of()= is an =LrgSimStateful=: register it with a simulation that uses it.
+- Below 62 % of the usual oxygen nothing burns.
+
+** Laws, and what is guessed
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-laws
+:END:
+- Layers, openings and plumes are those of [[file:../air/layers.org][LrgAirLayers]].
+- Smoke shines on walls, too (=radiation= of =LrgAirGas=, on with =flames=); without that a room would get 1800 °C hot.
+- Oxygen: nothing burns below 13 %, less where the air is hot already, next to none at 900 K (Beyler); the line between is a guess.
+- Glass: Keski-Rahkonen 1988.
+- Unburnt gas is half carbon monoxide and half methane by its heat: a guess after what is measured in starved rooms.
+- Clouds outside: a thermal's quarter (Morton, Taylor and Turner 1956), and 0.15 of the wind.
+
+** What it does not do
+:PROPERTIES:
+:CUSTOM_ID: flame-rooms-limits
+:END:
+- Walls and ceilings do not burn as part of a =flame3d=; =fire3d= does that.
+- A pane cracks as a whole. Real ones often hang on for a while.
+- Without =layers= a room is one mixture: it starves, but does not flash over properly.

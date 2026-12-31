@@ -1,0 +1,43 @@
+#+title: House Fire
+#+description: examples/house-fire.c: a sofa catches fire in a house whose front door stands open
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* House Fire
+:PROPERTIES:
+:CUSTOM_ID: house-fire
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > House Fire
+#+end_quote
+
+A living room and a bedroom, seen as into a dolls' house. The program holds a flame to the sofa after four seconds, and that is all it does. When the window cracks, what burns next and when the room flashes over follows from the furniture, the smoke and the air.
+
+[[file:images/house-fire.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: house-fire-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/house-fire
+build/release/examples/house-fire --film house-fire.mp4
+build/release/examples/house-fire --self-test
+#+end_src
+
+The self-test runs without a picture and checks the times: the window at some 80 s, the flashover just after, 6 MW, 1000 °C.
+
+** What to look at
+:PROPERTIES:
+:CUSTOM_ID: house-fire-look
+:END:
+- =data/house-fire.rlevel=, written by =data/make-house-fire.py=: walls that stop air and light, two panes, eight things with =catches=, =growth= and =mass=.
+- The front wall is solid and has no picture, so that one can look in.
+- Close the front door (a wall where the opening is) and there is no flashover: the fire starves.
+
+See [[file:../modules/flame/rooms.org][Rooms and air]].

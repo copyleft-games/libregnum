@@ -41,6 +41,7 @@
 #include "../graphics/lrg-material.h"
 #include "../scene/lrg-mesh-data.h"
 #include "../air/lrg-air-smoke.h"
+#include "../flame/lrg-flame.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../cinematic/lrg-camera-shot.h"
@@ -667,6 +668,23 @@ void lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_path_tracer_set_smoke (LrgPathTracer *self,
                                 LrgAirSmoke   *smoke);
+
+/**
+ * lrg_path_tracer_add_flame:
+ * @self: an #LrgPathTracer
+ * @flame: burning gas
+ *
+ * Takes a copy of @flame as it is now, besides what smoke and flames there are.  Its soot shines by
+ * its heat and dims what is behind it.  What burns without soot, a blue flame, is not seen.  For
+ * the light on other things there has to be a lamp; the one of a `flame3d` is there.
+ * lrg_path_tracer_add_world() takes over all flames of a world; lrg_path_tracer_clear() drops
+ * them.
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_path_tracer_add_flame (LrgPathTracer *self,
+                                LrgFlame      *flame);
 
 /**
  * lrg_path_tracer_set_sky_color:

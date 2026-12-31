@@ -1,0 +1,10 @@
+# glass.rmat - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: glass
+base_color: [0.55, 0.65, 0.70, 0.16]
+metallic: 0
+roughness: 0.05
+alpha_mode: blend

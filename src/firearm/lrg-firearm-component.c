@@ -10,6 +10,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "../flame/lrg-shimmer-private.h"
+#include "../flame/lrg-wisp-component.h"
 #include "../air/lrg-air-gun-component-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-material.h"
@@ -88,6 +90,7 @@ struct _LrgFirearmComponent
 	gfloat               suppressor;    /* dB; 0 for none */
 	LrgEntity3D         *tube;          /* of it, below the muzzle */
 	LrgEntity3D         *rod;           /* that is pushed through the barrel */
+	LrgWispComponent    *wisp;
 	gdouble              cleaned;       /* s that it is being cleaned, of */
 	gdouble              cleans;        /* s that that takes; 0: it is not */
 	FirearmLook         *look;
@@ -149,6 +152,7 @@ forget_model (LrgFirearmComponent *self)
 	if (self->rod != NULL && lrg_entity3d_get_parent (self->rod) != NULL)
 		lrg_entity3d_remove_child (lrg_entity3d_get_parent (self->rod), self->rod);
 	g_clear_object (&self->rod);
+	g_clear_object (&self->wisp);
 
 	for (i = 0; i < N_SHOWN; i++)
 	{
@@ -540,6 +544,29 @@ ensure_firearm (LrgFirearmComponent *self)
 	return TRUE;
 }
 
+/* a thread of smoke from a muzzle that has fired some rounds */
+static void
+show_wisp (LrgFirearmComponent *self)
+{
+	LrgEntity3D *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+	const gdouble over = self->heat.kelvin[0] - AMBIENT;
+
+	if (muzzle == NULL || !self->on_heat || !(over > 40.0))
+		return;
+	if (self->wisp == NULL)
+	{
+		self->wisp = lrg_wisp_component_new (0.0f);
+		g_object_set (self->wisp, "radius", 0.004f, NULL);
+	}
+	if (lrg_component_get_entity (LRG_COMPONENT (self->wisp)) != muzzle)
+	{
+		if (lrg_component_get_entity (LRG_COMPONENT (self->wisp)) != NULL)
+			lrg_entity3d_remove_component (lrg_component_get_entity (LRG_COMPONENT (self->wisp)), LRG_COMPONENT (self->wisp));
+		lrg_entity3d_add_component (muzzle, LRG_COMPONENT (self->wisp));
+	}
+	g_object_set (self->wisp, "strength", (gfloat) CLAMP (over / 250.0, 0.15, 0.7), "lasts", (gfloat) CLAMP (over / 40.0, 1.0, 6.0), NULL);
+}
+
 static void
 fire (LrgFirearmComponent *self,
       gdouble              time)
@@ -555,6 +582,7 @@ fire (LrgFirearmComponent *self,
 	lrg_cartridge_get_spec (lrg_firearm_get_cartridge (self->firearm), &round);
 	if (self->on_heat)
 		lrg_barrel_heat_fire (&self->heat, &barrel, &shot);
+	show_wisp (self);
 	if (self->on_fouling)
 		lrg_firearm_dirt_fire (&self->dirt, &parts, &round, &shot);
 	if (shot.stuck)
@@ -649,6 +677,8 @@ throw_out (LrgFirearmComponent *self,
 		what.length = (gfloat) round.case_length;
 		look = make_look (self, !thrown.live);
 		what.look = look;
+		/* the last of the powder smoulders in an empty case */
+		what.smokes = self->on_heat && !thrown.live ? 1.6f : 0.0f;
 		_lrg_air_gun_component_throw (self->muzzle, &what);
 	}
 	g_signal_emit (self, signals[SIGNAL_THROWN], 0, thrown.live, thrown.speed);
@@ -704,6 +734,34 @@ tell_state (LrgFirearmComponent *self)
 	lrg_action_set_state (self->action, &state);
 }
 
+/* air that rises from a hot barrel moves what the sights show */
+static void
+show_mirage (LrgFirearmComponent *self,
+             const LrgBarrelSpec *barrel)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgEntity3D  *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+	LrgWorld3D   *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	ShimmerColumn column;
+	gfloat        m[16];
+	guint         k;
+
+	if (entity == NULL || muzzle == NULL || world == NULL || !(self->heat.kelvin[LRG_BARREL_LAYERS - 1] > AMBIENT + 15.0))
+		return;
+	memset (&column, 0, sizeof column);
+	lrg_entity3d_get_world_matrix (entity, m);
+	lrg_entity3d_get_world_position (muzzle, column.at);
+	for (k = 0; k < 3; k++)
+	{
+		column.along[k] = 0.5f * (gfloat) barrel->length * m[8 + k];
+		column.at[k] += column.along[k];
+	}
+	column.radius = 0.5f * (gfloat) barrel->width;
+	column.kelvin = (gfloat) (self->heat.kelvin[LRG_BARREL_LAYERS - 1] - AMBIENT);
+	column.strength = 1.0f;
+	_lrg_shimmer_give (world, self, &column);
+}
+
 static void
 get_warm (LrgFirearmComponent *self,
           gdouble              seconds)
@@ -714,6 +772,7 @@ get_warm (LrgFirearmComponent *self,
 
 	lrg_firearm_get_barrel (self->firearm, &barrel);
 	(void) lrg_barrel_heat_step (&self->heat, &barrel, &air, seconds);
+	show_mirage (self, &barrel);
 	lrg_action_read (self->action, &now);
 	/* a cartridge that lies in it takes up its heat */
 	if (now.loaded && now.slide <= 0.0)

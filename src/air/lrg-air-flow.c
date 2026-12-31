@@ -580,6 +580,16 @@ lrg_air_flow_sample (LrgAirFlow   *self,
 	return lrg_air_state_sample (state, point, out);
 }
 
+gboolean
+_lrg_air_flow_sample_coarse (LrgAirFlow   *self,
+                             const gfloat *point,
+                             LrgAirSample *out)
+{
+	g_autoptr(LrgAirState) state = lrg_air_flow_ref_state (self);
+
+	return _lrg_air_state_sample (state, point, AIR_NO_MOVER, TRUE, out);
+}
+
 void
 lrg_air_flow_get_velocity (const gfloat *point,
                            gfloat       *out_velocity,

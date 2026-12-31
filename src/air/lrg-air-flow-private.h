@@ -53,6 +53,12 @@ G_GNUC_INTERNAL gboolean _lrg_air_state_sample    (LrgAirState  *self,
                                                    gboolean      coarse,
                                                    LrgAirSample *out);
 
+/* lrg_air_flow_sample() without the detailed smoke of the level, which is for looks and may be
+ * another one, or none, on the next machine: for all that decides something. */
+G_GNUC_INTERNAL gboolean _lrg_air_flow_sample_coarse (LrgAirFlow   *self,
+                                                      const gfloat *point,
+                                                      LrgAirSample *out);
+
 /* Pa outside at a height, without wind. */
 G_GNUC_INTERNAL gdouble  _lrg_air_state_get_pressure_outside (LrgAirState *self,
                                                               gdouble      height);

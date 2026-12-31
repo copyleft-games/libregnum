@@ -557,6 +557,8 @@ test-projectile /projectile/speeds
 test-terminal /terminal/steel
 test-terminal /terminal/gelatine
 test-terminal /terminal/armour
+test-flame-room /flame-room/burn
+test-flame-room /flame-room/flashover
 test-wound /wound/gelatine
 test-wound /wound/before
 test-blood /blood/drops

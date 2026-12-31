@@ -40,6 +40,8 @@ Every part of the material system is off until you switch it on. A game that say
 | =fouling= | it gets [[file:../firearm/barrel.org::#firearm-barrel-dirt][dirty and wears]], and jams by it |
 | =handling= | it [[file:../firearm/shooter.org][kicks and sways]] in the hands of a =shooter3d= |
 | =projectiles= | its bullets are [[file:../firearm/projectiles.org][made of parts]]: hard cores, hollow noses, incendiaries |
+| =flames= | fires are [[file:../flame/flames.org][burning gas]], and [[file:../flame/rooms.org][rooms flash over]] |
+| =air-outdoors= | fires and charges [[file:../flame/rooms.org::#flame-rooms-open][use up the oxygen]] of the open air |
 
 What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.
 

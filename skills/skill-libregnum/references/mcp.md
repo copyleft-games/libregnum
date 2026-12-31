@@ -129,6 +129,8 @@ Power (0.42): power_info (ro), power_items (ro), power_create, power_connect, po
 
 Firearms (0.52): firearm_list (ro), firearm_info (ro), firearm_fire (ro: a series on paper), firearm_strike (ro: what its bullet goes through, 0.53), firearm_give, firearm_problems (ro).
 
+Fire (0.54): fire_list (ro), fire_info (ro), fire_give, fire_run (ro: a job; ask `job_status`, then read `result`: what catches fire, panes, rooms, flashover), fire_problems (ro). See `references/fire.md`.
+
 On foot (0.51): foot_list (ro), foot_info (ro), foot_wear, foot_problems (ro).
 
 Vehicles (0.46): vehicle_list (ro), vehicle_info (ro), vehicle_create, vehicle_problems (ro), vehicle_systems, vehicle_state (ro), vehicle_drive, vehicle_fault (0.48), vehicle_presets (ro), vehicle_preset, vehicle_show. After each change ask `vehicle_problems`. See `references/vehicles.md`.

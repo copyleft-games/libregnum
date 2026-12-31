@@ -1,0 +1,24 @@
+# coal.texture.yaml - wood that glows: dark, with ash on it, and red in its cracks
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: fire-coal
+seed: 21
+plane_size: 0.5
+height_scale: 0.010
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: bits, type: cellular, params: {seed: 3}, inputs: {position: here.position, scale: 26, jitter: 0.9}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 3}}
+  - {id: fine, type: fbm, params: {octaves: 5, seed: 4}, inputs: {position: here.position, scale: 34}}
+  - {id: mixed, type: blend, inputs: {a: fine.out, b: broad.out, t: 0.45}}
+  - {id: between, type: sub, inputs: {a: bits.f2, b: bits.f1}}
+  - {id: crack, type: smoothstep, inputs: {edge0: 0.20, edge1: 0.02, x: between.out}}
+  - {id: alive, type: smoothstep, inputs: {edge0: 0.46, edge1: 0.72, x: broad.out}}
+  - {id: warm, type: mul, inputs: {a: crack.out, b: alive.out}}
+  - {id: ash, type: smoothstep, inputs: {edge0: 0.36, edge1: 0.78, x: mixed.out}}
+  - {id: tone, type: blend, inputs: {a: "#0d0c0c", b: "#77736d", t: ash.out}}
+  - {id: glow, type: ramp, inputs: {t: warm.out}, params: {interpolation: smooth, stops: [{at: 0.0, color: "#000000"}, {at: 0.35, color: "#2a0501"}, {at: 0.75, color: "#8a1c04"}, {at: 1.0, color: "#d85a14"}]}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.97, metallic: 0.0, height: bits.f1, emission: glow.rgb}}

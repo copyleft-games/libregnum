@@ -24,6 +24,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "../core/lrg-detmath-private.h"
+#include "../flame/lrg-burn.h"
 #include "lrg-air-gas-private.h"
 
 #define GAS_CONSTANT  8314.462618            /* J/(kmol K) */
@@ -34,7 +36,8 @@
                                               * over comes in the next step */
 #define MOST_OUT      0.25                   /* of the air of a room in one step */
 #define N_NODES       7                      /* of a wall */
-#define WALL_STEP     0.1                    /* s between looks at the walls */
+#define WALL_STEP     0.1                    /* s between looks at the walls; while hot smoke shines on
+                                              * them each step has one, or the air would be pumped */
 #define MOST_STEPS    1000.0                 /* of a tenth of a second or more in one call */
 #define MOST_PARTS    200u                   /* of those in which much air leaves a room, in one call */
 #define HOTTEST       20000.0                /* K: beyond it nothing here means anything */
@@ -208,6 +211,7 @@ struct _LrgAirGas
 	gdouble             opening;       /* coefficient of openings */
 	gdouble             gravity;
 	gboolean            heat_walls;
+	gboolean            radiation;
 	LrgAirPressureFunc  wind;
 	gpointer            wind_data;
 	GDestroyNotify      wind_destroy;
@@ -229,6 +233,7 @@ enum
 	PROP_DISCHARGE,
 	PROP_GRAVITY,
 	PROP_WALL_HEAT,
+	PROP_RADIATION,
 	N_PROPS
 };
 
@@ -1786,6 +1791,20 @@ no_further (gdouble capacity,       /* of the air, J/K */
 	return share < 0.1 ? h : h * (1.0 - exp (0.1 - share) * 0.9) / share;
 }
 
+/* W/m2 K that hot smoke in @zone shines on a wall of @surface K, over what it gives by touching
+ * it: grey gas as thick as the room is wide (Hottel), against a wall that is black in the
+ * infrared, which all but metal are. */
+static gdouble
+shines_on (const Zone *zone,
+           gdouble     surface)
+{
+	const gdouble t = zone->temperature;
+
+	if (!(zone->volume > 0.0) || !(MAX (t, surface) > 330.0))
+		return 0.0;
+	return (1.0 - lrg_burn_get_layer_share (0.6 * lrg_det_cbrt (zone->volume), zone->mass[LRG_AIR_SOOT] / zone->volume)) * 5.670e-8 * (t * t + surface * surface) * (t + surface);
+}
+
 static void
 heat_walls (LrgAirGas *self,
             gdouble    dt)
@@ -1806,6 +1825,10 @@ heat_walls (LrgAirGas *self,
 		gdouble t[N_NODES];
 		gdouble heat;
 
+		if (self->radiation && slab->a != OUTSIDE && a->pressure > 0.0)
+			ha += shines_on (a, slab->node[0]);
+		if (self->radiation && b != NULL && slab->b != OUTSIDE && b->pressure > 0.0)
+			hb += shines_on (b, slab->node[N_NODES - 1]);
 		/* wind keeps outer walls at the air's temperature more or less */
 		if (slab->a == OUTSIDE && a->pressure > 0.0)
 			ha = MAX (ha, 15.0);
@@ -1912,7 +1935,7 @@ lrg_air_gas_step (LrgAirGas *self,
 		while (step - done > 1e-9)
 			done += advance (self, step - done);
 		self->wall_time += step;
-		if (self->heat_walls && self->wall_time >= WALL_STEP - 1e-9)
+		if (self->heat_walls && self->wall_time >= (self->radiation ? 1e-6 : WALL_STEP - 1e-9))
 		{
 			heat_walls (self, self->wall_time);
 			self->wall_time = 0.0;
@@ -2852,7 +2875,7 @@ lrg_air_gas_burn (LrgAirGas *self,
 		return joules;             /* there is enough outside */
 	z = zone_at (self, number);
 	zone_sum (z, &burnt_before);
-	joules = _lrg_air_burn_solid (z->mass, &z->energy, joules, soot);
+	joules = _lrg_air_burn_solid (z->mass, &z->energy, joules, soot, _lrg_air_gas_get_least (self, z->temperature));
 	note_burnt (self, z, &burnt_before);
 	settle (z);
 	note_given (z, &burnt_before, (gdouble) NAN);
@@ -3110,21 +3133,32 @@ fraction_of (const gdouble *mass,
 }
 
 gdouble
+_lrg_air_gas_get_least (LrgAirGas *self,
+                        gdouble    temperature)
+{
+	/* 13 % as a rule (Beyler: 12 to 14).  What is hot already needs less of it to stay hot enough,
+	 * and near 900 K gas burns with next to none (SFPE Handbook, flammability limits); on a
+	 * straight line between them, a guess. */
+	return self->radiation ? 0.13 * (1.0 - 0.9 * CLAMP ((temperature - 450.0) / 450.0, 0.0, 1.0)) : 0.13;
+}
+
+gdouble
 _lrg_air_burn_solid (gdouble *mass,
                      gdouble *energy,
                      gdouble  joules,
-                     gdouble  soot)
+                     gdouble  soot,
+                     gdouble  least)
 {
 	const gdouble share = fraction_of (mass, LRG_AIR_OXYGEN);
 	gdouble       kg;
 	gdouble       poor;
 
 	soot = CLAMP (soot, 0.0, 1.0);
-	if (share <= 0.13 || joules <= 0.0)
+	if (share <= least || joules <= 0.0)
 		return 0.0;
 	/* less and less from 17 % down */
-	joules *= MIN ((share - 0.13) / 0.04, 1.0);
-	kg = MIN (joules / 13.1e6, mass[LRG_AIR_OXYGEN] * (1.0 - 0.13 / share));
+	joules *= MIN ((share - least) / 0.04, 1.0);
+	kg = MIN (joules / 13.1e6, mass[LRG_AIR_OXYGEN] * (1.0 - least / share));
 	joules = kg * 13.1e6;
 	poor = CLAMP ((0.19 - share) / 0.06, 0.0, 1.0);
 	/* wood, CH1.7O0.74: 1.30 kg of carbon dioxide and 0.45 of water for a kg
@@ -3402,6 +3436,9 @@ lrg_air_gas_get_property (GObject    *object,
 	case PROP_WALL_HEAT:
 		g_value_set_boolean (value, self->heat_walls);
 		break;
+	case PROP_RADIATION:
+		g_value_set_boolean (value, self->radiation);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -3425,6 +3462,9 @@ lrg_air_gas_set_property (GObject      *object,
 		break;
 	case PROP_WALL_HEAT:
 		self->heat_walls = g_value_get_boolean (value);
+		break;
+	case PROP_RADIATION:
+		self->radiation = g_value_get_boolean (value);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -3468,6 +3508,16 @@ lrg_air_gas_class_init (LrgAirGasClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_WALL_HEAT] = g_param_spec_boolean ("wall-heat", NULL, "Heat goes into walls", TRUE, flags);
+	/**
+	 * LrgAirGas:radiation:
+	 *
+	 * Whether hot smoke also shines on walls, which is most of what a burning room loses: with
+	 * it a room that has flashed over is 900 to 1200 C hot.  An `air-flow3d` sets it while
+	 * `flames` is on.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_RADIATION] = g_param_spec_boolean ("radiation", NULL, "Hot smoke shines on walls", FALSE, flags);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

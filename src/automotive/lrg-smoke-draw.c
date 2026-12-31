@@ -34,6 +34,7 @@
 struct _SmokeDraw
 {
 	gfloat    reach;
+	gfloat    lamps;              /* how much they count, less 1: 0 as made */
 	GArray   *puffs;
 	guint64   clouds;             /* that there were */
 	guint64   ready;              /* the cloud in the buffer */
@@ -168,10 +169,18 @@ release (SmokeDraw *self)
 	self->vao = self->vbo = self->vbo_room = 0;
 }
 
+void
+_lrg_smoke_draw_set_lamps (SmokeDraw *self,
+                           gfloat     lamps)
+{
+	self->lamps = lamps - 1.0f;
+}
+
 /* Lamps near it.  The sun is seen to for each pixel. */
 static void
 light_puff (GPtrArray    *lights,
             const gfloat *ambient,
+            gfloat        lamps,
             SmokePuff    *puff)
 {
 	guint i, k;
@@ -199,7 +208,7 @@ light_puff (GPtrArray    *lights,
 			strong *= CLAMP ((along - cosf (lamp->outer_angle)) / MAX (cosf (lamp->inner_angle) - cosf (lamp->outer_angle), 1e-3f), 0.0f, 1.0f);
 		}
 		for (k = 0; k < 3; k++)
-			puff->light[k] += strong * lamp->color[k];
+			puff->light[k] += lamps * strong * lamp->color[k];
 	}
 }
 
@@ -232,6 +241,8 @@ make_ready (SmokeDraw    *self,
 	self->ready = cloud->number;
 	self->ready_source = source;
 	self->ready_view = *view;
+	if (self->lamps < 0.0f)
+		ambient[0] = ambient[1] = ambient[2] = 0.0f;
 	if (environment != NULL)
 	{
 		gfloat color[3], strong;
@@ -252,7 +263,7 @@ make_ready (SmokeDraw    *self,
 			/* no pixel of it is drawn */
 			puff->thick = puff->radius = 0.0f;
 		else
-			light_puff (lights, ambient, puff);
+			light_puff (lights, ambient, 1.0f + self->lamps, puff);
 	}
 	for (i = 0; i < cloud->n_groups; i++)
 		qsort (&g_array_index (self->puffs, SmokePuff, cloud->groups[i].first), cloud->groups[i].n, sizeof (SmokePuff), by_distance);

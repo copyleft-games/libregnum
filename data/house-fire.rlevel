@@ -1,0 +1,233 @@
+# house-fire.rlevel - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: house-fire
+default_view: 3d
+materials: {flames: on}
+environment:
+  sky: {source: gradient, zenith: [0.050, 0.075, 0.145], horizon: [0.150, 0.160, 0.200], ground: [0.030, 0.032, 0.036]}
+  ambient: {color: [0.10, 0.12, 0.17], intensity: 1.0}
+  render_quality: {level: high}
+nodes:
+  - name: Sun
+    transform: {rotation: [0.8, 0.5, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.12, color: [0.65, 0.75, 1.0]}}
+  - name: Wind
+    transform: {location: [-0.4, -0.1, -2]}
+    components:
+      - {type: air-flow3d, props: {size-x: 18, size-y: 9, size-z: 12, cell: 0.1, wind-speed: 0.8, wind-heading: 180, turbulence: 0.5, layers: true, smoke: true, smoke-size-x: 11, smoke-size-y: 6, smoke-size-z: 8, seed: 3}}
+  - name: Air
+    transform: {location: [-0.4, 1.5, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 16, size-y: 6, size-z: 16, cell: 1, full-scale: 96, ears: speakers}}
+  - name: Lawn
+    transform: {location: [0, -0.05, 0]}
+    components:
+      - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
+  # --- the house
+  - name: Floor
+    transform: {location: [-0.4, -0.06, -2.04]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/boards.texture.yaml, params: {size_x: 9.6, size_y: 0.12, size_z: 4.32}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 4.8000, half-extent-y: 0.0600, half-extent-z: 2.1600}}
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Ceiling
+    transform: {location: [-0.4, 2.65, -2.04]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 9.6, size_y: 0.3, size_z: 4.32}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 4.8000, half-extent-y: 0.1500, half-extent-z: 2.1600}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Front1
+    transform: {location: [-4.9, 1.25, 0.06]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3000, half-extent-y: 1.2500, half-extent-z: 0.0600}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Front2
+    transform: {location: [0.35, 1.25, 0.06]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 4.0500, half-extent-y: 1.2500, half-extent-z: 0.0600}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: FrontLintel
+    transform: {location: [-4.15, 2.275, 0.06]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.4500, half-extent-y: 0.2250, half-extent-z: 0.0600}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Left
+    transform: {location: [-5.1, 1.25, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 2.5, size_z: 4.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 1.2500, half-extent-z: 2.1000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Back1
+    transform: {location: [-4.2, 1.25, -4.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 1.6, size_y: 2.5, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.8000, half-extent-y: 1.2500, half-extent-z: 0.1000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Back2
+    transform: {location: [-2.7, 0.45, -4.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 1.4, size_y: 0.9, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.7000, half-extent-y: 0.4500, half-extent-z: 0.1000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Back3
+    transform: {location: [-2.7, 2.3, -4.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 1.4, size_y: 0.4, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.7000, half-extent-y: 0.2000, half-extent-z: 0.1000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Back4
+    transform: {location: [1.2, 1.25, -4.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 6.4, size_y: 2.5, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 3.2000, half-extent-y: 1.2500, half-extent-z: 0.1000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Window
+    transform: {location: [-2.7, 1.5, -4.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/glass.rmat, params: {size_x: 1.4, size_y: 1.2, size_z: 0.02}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.700, half-extent-y: 0.600, half-extent-z: 0.010}}
+      - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 1.4, size-y: 1.2, size-z: 0.02, thickness: 0.004, strength: 45, shards: 60}}
+  - name: Between1
+    transform: {location: [0.1, 1.25, -2.95]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 2.5, size_z: 2.1}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 1.2500, half-extent-z: 1.0500}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Between2
+    transform: {location: [0.1, 1.25, -0.5]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 2.5, size_z: 1.0}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 1.2500, half-extent-z: 0.5000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Lintel
+    transform: {location: [0.1, 2.275, -1.45]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 0.45, size_z: 0.9}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 0.2250, half-extent-z: 0.4500}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Right1
+    transform: {location: [4.3, 1.25, -3.35]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 2.5, size_z: 1.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 1.2500, half-extent-z: 0.6500}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Right2
+    transform: {location: [4.3, 0.45, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 0.9, size_z: 1.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 0.4500, half-extent-z: 0.6000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Right3
+    transform: {location: [4.3, 2.3, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 0.4, size_z: 1.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 0.2000, half-extent-z: 0.6000}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: Right4
+    transform: {location: [4.3, 1.25, -0.75]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 0.2, size_y: 2.5, size_z: 1.5}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1000, half-extent-y: 1.2500, half-extent-z: 0.7500}}
+      - {type: air-surface3d, props: {material: gypsum-board}}
+  - name: SideWindow
+    transform: {location: [4.3, 1.5, -2.1]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/glass.rmat, params: {size_x: 0.02, size_y: 1.2, size_z: 1.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.010, half-extent-y: 0.600, half-extent-z: 0.600}}
+      - {type: air-surface3d, props: {material: glass}}
+      - {type: air-pane3d, props: {size-x: 0.02, size-y: 1.2, size-z: 1.2, thickness: 0.004, strength: 45, shards: 60}}
+  # --- lamps
+  - name: Lamp
+    transform: {location: [-2.6, 2.25, -1.9]}
+    visual: {kind: light, params: {light_type: point, intensity: 0.9, range: 7, cast_shadows: true, color: [1.0, 0.82, 0.60]}}
+  - name: BedLamp
+    transform: {location: [2.2, 2.25, -1.9]}
+    visual: {kind: light, params: {light_type: point, intensity: 0.9, range: 7, cast_shadows: true, color: [1.0, 0.82, 0.60]}}
+  # --- what burns.  The sofa is lit by the example.
+  - name: Sofa
+    transform: {location: [-3.55, 0.0, -2.75], rotation: [0, 0.0, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/sofa.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: SofaFire
+        transform: {location: [0, 0.52, 0]}
+        components:
+          - {type: flame3d, props: {material: soft-foam, watts: 1700000, growth: 100, mass: 26, radius: 0.62, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: Armchair
+    transform: {location: [-1.25, 0.0, -1.95], rotation: [0, -1.1, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/armchair.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: ArmchairFire
+        transform: {location: [0, 0.52, 0]}
+        components:
+          - {type: flame3d, props: {material: soft-foam, watts: 700000, growth: 80, mass: 13, radius: 0.40, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: Table
+    transform: {location: [-3.0, 0.0, -1.35], rotation: [0, 0.12, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/table.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: TableFire
+        transform: {location: [0, 0.48, 0]}
+        components:
+          - {type: flame3d, props: {material: pine, watts: 260000, growth: 150, mass: 16, radius: 0.38, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: Shelf
+    transform: {location: [-0.85, 0.0, -3.8], rotation: [0, 0.0, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/shelf.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: ShelfFire
+        transform: {location: [0, 1.05, 0]}
+        components:
+          - {type: flame3d, props: {material: pine, watts: 900000, growth: 150, mass: 60, radius: 0.45, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: Bed
+    transform: {location: [2.9, 0.0, -2.75], rotation: [0, 0.0, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/bed.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: BedFire
+        transform: {location: [0, 0.62, 0]}
+        components:
+          - {type: flame3d, props: {material: soft-foam, watts: 1500000, growth: 110, mass: 30, radius: 0.70, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: Wardrobe
+    transform: {location: [1.0, 0.0, -3.65], rotation: [0, 0.0, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/wardrobe.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: WardrobeFire
+        transform: {location: [0, 1.4, 0]}
+        components:
+          - {type: flame3d, props: {material: pine, watts: 800000, growth: 160, mass: 70, radius: 0.42, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: CurtainL
+    transform: {location: [-3.62, 1.42, -3.93], rotation: [0, 0.0, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/curtain.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: CurtainLFire
+        transform: {location: [0, 0.0, 0]}
+        components:
+          - {type: flame3d, props: {material: cotton, watts: 160000, growth: 20, mass: 1.6, radius: 0.22, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}
+  - name: CurtainR
+    transform: {location: [-1.78, 1.42, -3.93], rotation: [0, 0.0, 0]}
+    visual: {kind: mesh_asset, asset: house-fire/curtain.mesh.yaml, material: house-fire/cloth.rmat}
+    children:
+      - name: CurtainRFire
+        transform: {location: [0, 0.0, 0]}
+        components:
+          - {type: flame3d, props: {material: cotton, watts: 160000, growth: 20, mass: 1.6, radius: 0.22, lit: false, catches: true, cell: 0.07, chars: true, shine: 0.07, brightness: 1.8}}

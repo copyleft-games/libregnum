@@ -1,0 +1,17 @@
+# boards.texture.yaml - written by make-house-fire.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: boards
+seed: 8
+plane_size: 1
+height_scale: 0.0016
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [0.14, 1, 1]}}
+  - {id: bend, type: warp, params: {octaves: 3, seed: 2}, inputs: {position: long.out, amount: 0.10, scale: 2.2}}
+  - {id: bands, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: bend.out, scale: 9}}
+  - {id: tone, type: blend, inputs: {a: "#6f4a2b", b: "#a87a4c", t: bands.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.55, height: bands.out}}

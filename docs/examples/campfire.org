@@ -1,0 +1,43 @@
+#+title: Camp Fire
+#+description: examples/campfire.c: a camp fire at night in a wind that turns
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T14:00:00-05:00
+#+updated: 2026-12-31T14:00:00-05:00
+#+version: 0.54
+
+* Camp Fire
+:PROPERTIES:
+:CUSTOM_ID: campfire
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Camp Fire
+#+end_quote
+
+Seven logs with a =flame3d= each, which burn in one box. The program only turns the wind of the level: it rises, turns round, blows hard and drops. Flames, smoke, embers, light and sound follow. Then it is morning: what is left of the logs glows, and smokes a little.
+
+[[file:images/campfire.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: campfire-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/campfire
+build/release/examples/campfire --film campfire.mp4
+build/release/examples/campfire --self-test
+#+end_src
+
+Without a graphics card that computes nothing is seen of it, and the self-test says so.
+
+** What to look at
+:PROPERTIES:
+:CUSTOM_ID: campfire-look
+:END:
+- =data/campfire.rlevel=, written by =data/make-campfire.py=: logs, stones, =air-flow3d= and =air-sound3d=.
+- =step_camp()=: =wind-speed= and =wind-heading= of the =air-flow3d=, which is there from the first step on.
+- The node with the wind must not be called =Air=: films without sound take that one away.
+
+See [[file:../modules/flame/flames.org][Flames]].

@@ -92,6 +92,7 @@ loading_update (MyGame *game)
 | =LrgHorizonRing= | the upload of its built static batch |
 | =LrgTireMarksComponent= | the shader of its marks (0.46.0) |
 | =LrgTireSmokeComponent= | the shader of its smoke (0.46.0) |
+| =LrgFlameComponent= | the programs that work out burning gas, once for a level (0.54.0) |
 | =LrgCarGlassComponent= | the shader of fog, frost and rain on its pane (0.48.0) |
 | =LrgGroundRenderer= | its two shaders, the grain of soils and the grids (0.47.0) |
 | =LrgGroundSpray= | the shaders and the mesh of its lumps, and the shader of its dust (0.47.0) |

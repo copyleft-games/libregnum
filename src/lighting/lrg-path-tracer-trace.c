@@ -3995,6 +3995,21 @@ path_smoke (Path          *p,
 	for (k = 0; k < 3; k++)
 		at[k] = p->ray.o[k] + p->ray.d[k] * way;
 
+	if (m->flame > 0.0f)
+	{
+		/* Soot as bright as a black body, as lrg-flame-draw.c has it.  The level has a lamp
+		 * for the light of it already, so what falls on other things must not count again. */
+		if (p->bounces == 0 && heat > 350.0f)
+		{
+			const gfloat t = 293.15f + heat, hot = CLAMP ((heat - 350.0f) / 350.0f, 0.0f, 1.0f), much = 3.2e7f * 0.45f * m->flame * hot * hot;
+
+			c[0] = much * expf (-23580.0f / t);
+			c[1] = much * 1.68f * expf (-26160.0f / t);
+			c[2] = much * 3.89f * expf (-30940.0f / t);
+			path_add (p, c, 1.0f);
+		}
+		heat = 0.0f;
+	}
 	/* it glows where it is hot, as the live smoke does */
 	heat = CLAMP ((heat - 480.0f) / 900.0f, 0.0f, 1.5f);
 	if (heat > 0.0f)
