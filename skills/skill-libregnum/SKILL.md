@@ -138,7 +138,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Sound through rooms, wind, gas, smoke, shots, liquids | `references/air.md` | `air info`, `air breathe`, `air create`, `air bake --wait` |
 | Lamps with switches, breakers, generators, motors, gears, sensors, timers, electric shocks | `references/electric.md` | `power create`, `power connect`, `power info`, `power cable` |
 | Fire, flames, smoke, embers, burning houses, heat shimmer | `references/fire.md` | `fire info`, `fire run`, `fire problems` |
-| Grenades, smoke screens, TNT against fires, oil wells, extinguishers | `references/explosives.md` | |
+| Grenades, smoke screens, TNT against fires, oil wells, extinguishers | `references/explosives.md` | `blast info`, `blast run`, `blast problems` |
 | Guns, ammunition, recoil, jams, bullet drop, brass | `references/firearms.md` | `firearm info`, `firearm fire`, `firearm problems` |
 | Walking on terrain, footwear, footprints, footstep sound, slipping | `references/on-foot.md` | `foot wear`, `foot info`, `foot problems` |
 | Cars, engines, gearboxes, tires, roads that grip more or less | `references/vehicles.md` | `vehicle create`, `vehicle problems`, `vehicle drive`, `vehicle state` |

@@ -14,7 +14,7 @@
 *[[file:../index.org][Home]]* > *Guides* > Grenades
 #+end_quote
 
-Each step is a level or some lines of code. The pages of the [[file:../modules/explosive/index.org][module]] have the laws and the limits.
+Each step is a level or some lines of code. The pages of the [[file:../modules/explosive/index.org][module]] have the laws and the limits. The [[file:../editor/explosives.org][panel Explosives]] of the editor makes a node such a thing, says how far it gets, and works out what happens when it goes off.
 
 ** 1. Throw one
 :PROPERTIES:

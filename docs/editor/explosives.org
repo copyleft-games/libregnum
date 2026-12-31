@@ -1,0 +1,107 @@
+#+title: Explosives in the Editor
+#+description: The panel Explosives: what goes off in a level, what it does on paper, and what happens when it is set off
+#+authors: Zach Podbielniak
+#+categories: libregnum editor explosive
+#+created: 2026-12-31T18:00:00-05:00
+#+updated: 2026-12-31T18:00:00-05:00
+#+version: 0.55
+
+* Explosives in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-explosives
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor]]* > Explosives
+#+end_quote
+
+The panel *Explosives* (bottom, a tab beside Fire; =blast.show-panel= in the palette) is about [[file:../modules/explosive/index.org][charges, grenades, smoke and wells]]: =air-charge3d=, =grenade3d=, =smoke3d= and =blowout3d=. Effects and published numbers for a game.
+
+#+caption: A charge of 5 kg in a yard: the pool beside it goes out, the barrel does not
+[[file:images/explosives-panel.png]]
+
+- *The things.* Select a node and click what it shall be (=blast.give-frag= and so on). What is thrown gets a =rigid-body3d= and a =collider3d= when the node has none. A node is one of these things: what was a grenade is none when it is a well. One step to undo.
+- *Things* lists those of the level: what each is, how strong, how far windows and eardrums break, and after a run when it went off. Under it stands what the selected one does, and to which fires.
+- *The curve* is the pressure of the front by distance, with the ball of fire and what breaks where. Of a well it is the TNT that puts it out, by distance. Point at it to read it.
+- *Run* (=blast.run=) sets the selected one off in a copy of the level; *Stop* ends it. The level is not changed. With some *s of fire first* all fires and wells are lit and burn for so long before: hot steel lights a well again.
+- *Events* is what came of it, line by line.
+- *Problems* is what will not work. A click on a line selects its node.
+
+In the viewport the selected one has rings, whichever panel is open: the ball of fire, eardrums, and windows. A well has a line as high as its flames, or as its oil when it does not burn.
+
+** The things
+:PROPERTIES:
+:CUSTOM_ID: editor-explosives-things
+:END:
+| Thing | Component | Values |
+|-------+-----------+--------|
+| frag | =grenade3d= | fragmentation, fuse of 4 s |
+| smoke, smoke-red, smoke-green | =grenade3d= | smoke, 4 s |
+| flash | =grenade3d= | flash, 1.6 s |
+| thermite | =grenade3d= | thermite, 2 s |
+| incendiary | =grenade3d= | incendiary, goes off where it hits, or after 6 s |
+| charge-1kg, charge-10kg, charge-100kg | =air-charge3d= | TNT on the ground, which waits; =walls= 16, 32 and 60 m |
+| well | =blowout3d= | 5000 barrels a day, burns, =shine= 0.1 for a day |
+
+They look like what the node looks like. Grenades with a model are the prefabs in =data/explosives/=.
+
+** What the numbers mean
+:PROPERTIES:
+:CUSTOM_ID: editor-explosives-numbers
+:END:
+- *Windows*: half of all panes of a square metre break there (=lrg_blast_get_window_probability()=, by which the engine breaks them).
+- *Eardrums* and *lungs*: 1 in 100, from =lrg_blast_list_effects()=. *Houses*: walls and roofs come down in part.
+- *Ball of fire*: 1.75 m for each cube root of a kilogram.
+- *Likely to hit*: within that somebody who stands there is hit by one piece on average that has 79 J or more, which US rules call dangerous. That somebody shows half a square metre is a guess. *The heaviest harms to*: so far it has 79 J.
+- *Goes out*, *would do*, *more would do*: =lrg_snuff_blast()= and =lrg_snuff_get_charge()= from where it stands. It counts every fire as if it burnt.
+- *Lights it again*: after so much fire the steel of a well is hot enough to light it.
+
+All of it is in the open. Walls between are left out here; a run has them.
+
+** What a run does
+:PROPERTIES:
+:CUSTOM_ID: editor-explosives-run
+:END:
+- A copy of the level is stepped beside the editor, 60 times for each second. It needs no graphics card, and comes out the same each time.
+- A charge goes off at once; a grenade when its fuse is burnt, where it has fallen to by then. From outside it can be thrown as well. Smoke begins, a well is lit. Other things with a fuse go off by themselves, as in the game.
+- It lasts ten seconds, or six more than the fuse.
+- The copy has charges, grenades, smoke, wells, fires, air, panes, panels that break, bodies, walls, ground and what is destructible. Scripts, people, cars and floods are left out: nobody is hurt in there, and oil does not run.
+- Times are the ends of steps of 1/60 s: what the wave does within some metres has the same time.
+- A body counts as thrown when a step gives it more than half a metre a second and it is faster than 1 m/s after it.
+- Puddles of a fire bottle, and pieces of what broke, are not told of one by one.
+
+** From outside
+:PROPERTIES:
+:CUSTOM_ID: editor-explosives-cli
+:END:
+#+begin_src bash
+lrgeditorctl blast list                                  # what explodes, smokes or gushes
+lrgeditorctl blast info Charge                           # how far, and which fires it puts out
+lrgeditorctl blast info mass=14 explosive=comp-b casing=shell-105   # without a node
+lrgeditorctl blast give charge-10kg --node Crate
+lrgeditorctl blast run Charge --wait                     # what happened, with times
+lrgeditorctl blast run WellCharge burns=240 seconds=8 --wait        # after four minutes of fire
+lrgeditorctl blast run Grenade 'throw=[12,8,0]' --wait   # m/s
+lrgeditorctl blast problems
+#+end_src
+
+A node may be the thing or what it is in: =WellHead= will do for =WellHead/Well=. =blast run= starts a job; =--wait= prints what came of it. The methods are in the [[file:ipc-protocol.org::#ipc-blast][IPC protocol]]; over MCP they are =blast_list=, =blast_info=, =blast_give=, =blast_run= and =blast_problems=.
+
+** What is found
+:PROPERTIES:
+:CUSTOM_ID: editor-explosives-problems
+:END:
+| Kind | Severity | What |
+|------+----------+------|
+| =body= | error | a grenade without a =rigid-body3d=: it cannot be thrown |
+| =collider= | error | a grenade without a =collider3d=: it falls through every floor |
+| =floor= | error | nothing solid is under a grenade, or what is there has no =shapes= |
+| =explosive= | error | no explosive is called so; it counts as TNT |
+| =casing= | error | no casing is called so; no pieces fly |
+| =barrels= | error | nothing comes out of a well |
+| =fragments= | warning | it has a casing, and the [[file:../modules/explosive/systems.org][switch]] =fragments= is off |
+| =flames= | warning | the switch =flames= is not on: its fire is a plain ball |
+| =walls= | warning | a charge with =walls= 0 and something as high as it on three sides within 16 m |
+| =roof= | warning | something is within 30 m over a well |
+| =liquid= | info | a well without a =liquid3d= in the level: its oil is not seen on the ground |
+
+Floors, walls and roofs are looked for among boxes. Ground, terrain and meshes count as a floor wherever they are, and never as a wall or a roof.
