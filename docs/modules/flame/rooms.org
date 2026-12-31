@@ -54,7 +54,7 @@ Without air a thing is =starved=: it glows and gives off carbon monoxide and met
 :PROPERTIES:
 :CUSTOM_ID: flame-rooms-windows
 :END:
-The pane of an =air-pane3d= gets hot in the middle and stays cold in its frame. It cracks when the middle is =strength / (E alpha)= warmer, 70 K for a usual one. That changes everything for the fire.
+The pane of an =air-pane3d= gets hot in the middle and stays cold in its frame. It cracks when the middle is =strength / (E alpha)= warmer, 70 K for a usual one. That changes everything for the fire. Give the pane a static =rigid-body3d= and a =collider3d= as well: flames are drawn round what is solid for physics.
 
 ** The open air
 :PROPERTIES:

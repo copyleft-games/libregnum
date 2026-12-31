@@ -35,11 +35,11 @@ nodes:
       - {type: collider3d, props: {kind: box, half-extent-x: 4.8000, half-extent-y: 0.0600, half-extent-z: 2.1600}}
       - {type: air-surface3d, props: {material: wood}}
   - name: Ceiling
-    transform: {location: [-0.4, 2.56, -2.04]}
-    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 9.6, size_y: 0.12, size_z: 4.32}}
+    transform: {location: [-0.4, 2.65, -2.04]}
+    visual: {kind: primitive, primitive: cube, material: house-fire/wall.texture.yaml, params: {size_x: 9.6, size_y: 0.3, size_z: 4.32}}
     components:
       - {type: rigid-body3d, props: {body-kind: static}}
-      - {type: collider3d, props: {kind: box, half-extent-x: 4.8000, half-extent-y: 0.0600, half-extent-z: 2.1600}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 4.8000, half-extent-y: 0.1500, half-extent-z: 2.1600}}
       - {type: air-surface3d, props: {material: gypsum-board}}
   - name: Front1
     transform: {location: [-4.9, 1.25, 0.06]}
@@ -98,6 +98,8 @@ nodes:
     transform: {location: [-2.7, 1.5, -4.1]}
     visual: {kind: primitive, primitive: cube, material: house-fire/glass.rmat, params: {size_x: 1.4, size_y: 1.2, size_z: 0.02}}
     components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.700, half-extent-y: 0.600, half-extent-z: 0.010}}
       - {type: air-surface3d, props: {material: glass}}
       - {type: air-pane3d, props: {size-x: 1.4, size-y: 1.2, size-z: 0.02, thickness: 0.004, strength: 45, shards: 60}}
   - name: Between1
@@ -153,6 +155,8 @@ nodes:
     transform: {location: [4.3, 1.5, -2.1]}
     visual: {kind: primitive, primitive: cube, material: house-fire/glass.rmat, params: {size_x: 0.02, size_y: 1.2, size_z: 1.2}}
     components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.010, half-extent-y: 0.600, half-extent-z: 0.600}}
       - {type: air-surface3d, props: {material: glass}}
       - {type: air-pane3d, props: {size-x: 0.02, size-y: 1.2, size-z: 1.2, thickness: 0.004, strength: 45, shards: 60}}
   # --- lamps
@@ -170,7 +174,7 @@ nodes:
       - name: SofaFire
         transform: {location: [0, 0.52, 0]}
         components:
-          - {type: flame3d, props: {material: soft-foam, watts: 1700000, growth: 100, mass: 26, radius: 0.62, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: soft-foam, watts: 1700000, growth: 100, mass: 26, radius: 0.62, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: Armchair
     transform: {location: [-1.25, 0.0, -1.95], rotation: [0, -1.1, 0]}
     visual: {kind: mesh_asset, asset: house-fire/armchair.mesh.yaml, material: house-fire/cloth.rmat}
@@ -178,7 +182,7 @@ nodes:
       - name: ArmchairFire
         transform: {location: [0, 0.52, 0]}
         components:
-          - {type: flame3d, props: {material: soft-foam, watts: 700000, growth: 80, mass: 13, radius: 0.40, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: soft-foam, watts: 700000, growth: 80, mass: 13, radius: 0.40, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: Table
     transform: {location: [-3.0, 0.0, -1.35], rotation: [0, 0.12, 0]}
     visual: {kind: mesh_asset, asset: house-fire/table.mesh.yaml, material: house-fire/cloth.rmat}
@@ -186,7 +190,7 @@ nodes:
       - name: TableFire
         transform: {location: [0, 0.48, 0]}
         components:
-          - {type: flame3d, props: {material: pine, watts: 260000, growth: 150, mass: 16, radius: 0.38, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: pine, watts: 260000, growth: 150, mass: 16, radius: 0.38, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: Shelf
     transform: {location: [-0.85, 0.0, -3.8], rotation: [0, 0.0, 0]}
     visual: {kind: mesh_asset, asset: house-fire/shelf.mesh.yaml, material: house-fire/cloth.rmat}
@@ -194,7 +198,7 @@ nodes:
       - name: ShelfFire
         transform: {location: [0, 1.05, 0]}
         components:
-          - {type: flame3d, props: {material: pine, watts: 900000, growth: 150, mass: 60, radius: 0.45, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: pine, watts: 900000, growth: 150, mass: 60, radius: 0.45, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: Bed
     transform: {location: [2.9, 0.0, -2.75], rotation: [0, 0.0, 0]}
     visual: {kind: mesh_asset, asset: house-fire/bed.mesh.yaml, material: house-fire/cloth.rmat}
@@ -202,7 +206,7 @@ nodes:
       - name: BedFire
         transform: {location: [0, 0.62, 0]}
         components:
-          - {type: flame3d, props: {material: soft-foam, watts: 1500000, growth: 110, mass: 30, radius: 0.70, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: soft-foam, watts: 1500000, growth: 110, mass: 30, radius: 0.70, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: Wardrobe
     transform: {location: [1.0, 0.0, -3.65], rotation: [0, 0.0, 0]}
     visual: {kind: mesh_asset, asset: house-fire/wardrobe.mesh.yaml, material: house-fire/cloth.rmat}
@@ -210,7 +214,7 @@ nodes:
       - name: WardrobeFire
         transform: {location: [0, 1.4, 0]}
         components:
-          - {type: flame3d, props: {material: pine, watts: 800000, growth: 160, mass: 70, radius: 0.42, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: pine, watts: 800000, growth: 160, mass: 70, radius: 0.42, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: CurtainL
     transform: {location: [-3.62, 1.42, -3.93], rotation: [0, 0.0, 0]}
     visual: {kind: mesh_asset, asset: house-fire/curtain.mesh.yaml, material: house-fire/cloth.rmat}
@@ -218,7 +222,7 @@ nodes:
       - name: CurtainLFire
         transform: {location: [0, 0.0, 0]}
         components:
-          - {type: flame3d, props: {material: cotton, watts: 160000, growth: 20, mass: 1.6, radius: 0.22, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: cotton, watts: 160000, growth: 20, mass: 1.6, radius: 0.22, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}
   - name: CurtainR
     transform: {location: [-1.78, 1.42, -3.93], rotation: [0, 0.0, 0]}
     visual: {kind: mesh_asset, asset: house-fire/curtain.mesh.yaml, material: house-fire/cloth.rmat}
@@ -226,4 +230,4 @@ nodes:
       - name: CurtainRFire
         transform: {location: [0, 0.0, 0]}
         components:
-          - {type: flame3d, props: {material: cotton, watts: 160000, growth: 20, mass: 1.6, radius: 0.22, lit: false, catches: true, cell: 0.07}}
+          - {type: flame3d, props: {material: cotton, watts: 160000, growth: 20, mass: 1.6, radius: 0.22, lit: false, catches: true, cell: 0.07, shine: 0.07, brightness: 1.8}}

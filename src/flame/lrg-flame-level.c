@@ -416,6 +416,9 @@ add_shape (FlameBox        *box,
 	default:
 		return;
 	}
+	/* a pane is thinner than a cell, and still nothing goes through it */
+	for (k = 0; k < 3; k++)
+		half[k] = MAX (half[k], 0.51f * box->cell);
 	if (lrg_flame_set_solid (box->flame, box->n_solids, matrix, half, round))
 		box->n_solids++;
 }
@@ -452,6 +455,34 @@ look_at_solids (FlameLevel *self,
 }
 
 /* ---- light and smoke ---- */
+
+/* W whose light comes from @box.  Fires that burn beside each other have one lamp, that of the
+ * brightest: there are only so many lamps that throw shadows, and the others would shine
+ * through walls. */
+static gdouble
+gather_light (FlameLevel *self,
+              FlameBox   *box)
+{
+	gdouble sum = box->lit;
+	guint   b, k;
+
+	for (b = 0; b < self->boxes->len; b++)
+	{
+		const FlameBox *other = g_ptr_array_index (self->boxes, b);
+		gfloat          apart = 0.0f;
+
+		if (other == box || !(other->shine > 0.0f))
+			continue;
+		for (k = 0; k < 3; k++)
+			apart += (other->middle[k] - box->middle[k]) * (other->middle[k] - box->middle[k]);
+		if (apart > 25.0f)
+			continue;
+		if (other->lit > box->lit)
+			return 0.0;
+		sum += other->lit;
+	}
+	return sum;
+}
 
 static void
 shine (FlameLevel *self,
@@ -490,8 +521,9 @@ shine (FlameLevel *self,
 	if (!(state.watts > 0.0))
 		at[1] = box->low[1] + 0.3f;
 	lrg_entity3d_set_position (box->entity, at);
-	kilowatts = 1e-3 * box->lit;
-	lrg_light_component_set_intensity (box->light, box->shine * _lrg_flame_get_lamp (box->lit));
+	kilowatts = 1e-3 * gather_light (self, box);
+	lrg_entity3d_set_active (box->entity, kilowatts > 0.0);
+	lrg_light_component_set_intensity (box->light, box->shine * _lrg_flame_get_lamp (1e3 * kilowatts));
 	lrg_light_component_set_range (box->light, (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0));
 }
 
@@ -591,19 +623,18 @@ smoke_out (FlameLevel *self,
 	gfloat               wide;
 
 	lrg_flame_get_state (box->flame, &state);
-	if (air == NULL || !(state.smoke > 0.0 || state.out_watts > 0.0))
+	/* only what is seen goes on into the smoke of the level.  Its rooms have the heat and the soot
+	 * already, from who burns there: they must be the same where nothing is drawn. */
+	if (smoke == NULL || !(state.smoke > 0.0 || state.out_watts > 0.0))
 		return;
 	at[0] = box->middle[0];
-	at[1] = box->high[1] - 0.05f * (box->high[1] - box->low[1]);
+	/* below a ceiling it goes out through the sides, and stays below it */
+	at[1] = MIN (box->low[1] + (gfloat) state.out_height, box->high[1] - 0.05f * (box->high[1] - box->low[1]));
 	at[2] = box->middle[2];
-	wide = 0.22f * (box->high[0] - box->low[0]);
-	if (smoke == NULL)
-	{
-		_lrg_air_flow_component_burst (air, at, wide, NULL, (gfloat) state.smoke * dt, (gfloat) MIN (state.out_watts, box->now) * dt);
-		return;
-	}
+	/* what goes out at the side is a thin layer: a wide puff would reach through the ceiling */
+	wide = 0.25f + (gfloat) state.out_top * (0.22f * (box->high[0] - box->low[0]) - 0.25f);
 	/* as fast as such a plume is where it leaves (McCaffrey 1979) */
-	up[1] = (gfloat) (1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
+	up[1] = (gfloat) (state.out_top * 1.1 * pow (MAX (box->now * 1e-3, 0.0), 1.0 / 3.0) * pow (MAX ((gdouble) (box->high[1] - box->low[1]), 0.2), -1.0 / 3.0));
 	lrg_air_smoke_puff (smoke, at, MAX (wide, 0.15f), up, (gfloat) state.smoke * dt, (gfloat) MIN (state.out_watts, 0.7 * box->now) * dt);
 }
 

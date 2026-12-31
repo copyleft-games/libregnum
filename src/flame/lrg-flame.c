@@ -1188,7 +1188,7 @@ take_layers (LrgFlame *self,
 	const guint32 *l = bytes != NULL ? g_bytes_get_data (bytes, NULL) : NULL;
 	const gdouble  cube = (gdouble) self->h * (gdouble) self->h * (gdouble) self->h;
 	const gdouble  face = (gdouble) self->h * (gdouble) self->h;
-	gdouble        heat = 0.0, light = 0.0, sum[3] = { 0.0, 0.0, 0.0 }, soot = 0.0, warm = 0.0;
+	gdouble        heat = 0.0, light = 0.0, sum[3] = { 0.0, 0.0, 0.0 }, soot = 0.0, warm = 0.0, rises = 0.0, top = 0.0;
 	gint           y, high = 0;
 
 	if (l == NULL || g_bytes_get_size (bytes) < 32u * (gsize) self->n[1])
@@ -1204,11 +1204,16 @@ take_layers (LrgFlame *self,
 			high = y + 1;
 		soot += 1.0e-5 * l[5];
 		warm += l[6];
+		rises += (gdouble) l[6] * y;
+		if (y >= self->n[1] - 2)
+			top += l[6];
 	}
 	self->state.watts = heat * cube * AIR_DENSE * AIR_CP;
 	self->state.height = high * (gdouble) self->h;
 	self->state.smoke = soot * face * AIR_DENSE;
 	self->state.out_watts = warm * face * AIR_DENSE * AIR_CP;
+	self->state.out_height = warm > 0.0 ? (rises / warm + 0.5) * (gdouble) self->h : 0.0;
+	self->state.out_top = warm > 0.0 ? top / warm : 0.0;
 	if (light > 0.0)
 	{
 		self->state.middle[0] = (gdouble) self->corner[0] + (sum[0] / light + 0.5) * (gdouble) self->h;

@@ -117,7 +117,9 @@ def pane(name: str, low: tuple[float, float, float], high: tuple[float, float, f
     at: list[float] = [round(0.5 * (high[k] + low[k]), 4) for k in range(3)]
     return (f"  - name: {name}\n    transform: {{location: [{at[0]}, {at[1]}, {at[2]}]}}\n"
             f"    visual: {{kind: primitive, primitive: cube, material: {NAME}/glass.rmat, params: {{size_x: {size[0]}, size_y: {size[1]}, size_z: {size[2]}}}}}\n"
-            "    components:\n      - {type: air-surface3d, props: {material: glass}}\n"
+            "    components:\n      - {type: rigid-body3d, props: {body-kind: static}}\n"
+            f"      - {{type: collider3d, props: {{kind: box, half-extent-x: {size[0] / 2:.3f}, half-extent-y: {size[1] / 2:.3f}, half-extent-z: {size[2] / 2:.3f}}}}}\n"
+            "      - {type: air-surface3d, props: {material: glass}}\n"
             f"      - {{type: air-pane3d, props: {{size-x: {size[0]}, size-y: {size[1]}, size-z: {size[2]}, thickness: 0.004, strength: 45, shards: 60}}}}\n")
 
 
@@ -125,7 +127,7 @@ def thing(name: str, mesh: str, at: tuple[float, float, float], turn: float, bod
     """Furniture: what is seen, what stops the air, and what burns on top of it."""
     return (f"  - name: {name}\n    transform: {{location: [{at[0]}, {at[1]}, {at[2]}], rotation: [0, {turn}, 0]}}\n"
             f"    visual: {{kind: mesh_asset, asset: {NAME}/{mesh}.mesh.yaml, material: {NAME}/cloth.rmat}}\n"
-            f"    children:\n      - name: {name}Fire\n        transform: {{location: [0, {body[1]}, 0]}}\n        components:\n          - {{type: flame3d, props: {{{fire}}}}}\n")
+            f"    children:\n      - name: {name}Fire\n        transform: {{location: [0, {body[1]}, 0]}}\n        components:\n          - {{type: flame3d, props: {{{fire}, shine: 0.07, brightness: 1.8}}}}\n")
 
 
 def write() -> dict[str, str]:
@@ -134,7 +136,7 @@ def write() -> dict[str, str]:
     wall: str = f"{NAME}/wall.texture.yaml"
     out += "  # --- the house\n"
     out += solid("Floor", (-5.2, -0.12, -4.2), (4.4, 0.0, 0.12), f"{NAME}/boards.texture.yaml", "wood")
-    out += solid("Ceiling", (-5.2, 2.5, -4.2), (4.4, 2.62, 0.12), wall)
+    out += solid("Ceiling", (-5.2, 2.5, -4.2), (4.4, 2.80, 0.12), wall)
     # nobody sees the front
     out += solid("Front1", (-5.2, 0.0, 0.0), (-4.6, 2.5, 0.12), None)
     out += solid("Front2", (-3.7, 0.0, 0.0), (4.4, 2.5, 0.12), None)
@@ -184,7 +186,7 @@ def write() -> dict[str, str]:
 name: wall
 seed: 45
 plane_size: 1
-height_scale: 0.0010
+height_scale: 0.0002
 tileable: true
 nodes:
   - {id: here, type: position}

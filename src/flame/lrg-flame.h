@@ -123,6 +123,8 @@ typedef struct _LrgFlameState LrgFlameState;
  * @middle: (array fixed-size=3): the middle of the light of it
  * @smoke: kg/s that leave through the top and the sides
  * @out_watts: heat that leaves with it
+ * @out_height: m above the floor of the box, where it leaves in the mean
+ * @out_top: how much of it leaves through the top, 0 to 1
  *
  * What a flame does, some steps ago.
  *
@@ -135,6 +137,8 @@ struct _LrgFlameState
 	gdouble middle[3];
 	gdouble smoke;
 	gdouble out_watts;
+	gdouble out_height;
+	gdouble out_top;
 };
 
 #define LRG_TYPE_FLAME (lrg_flame_get_type ())

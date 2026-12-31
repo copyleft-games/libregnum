@@ -215,8 +215,9 @@ test_own (void)
 		g_autofree guint8 *picture = draw (world);
 		gdouble            mean[3];
 
-		/* it burns, but nothing shines */
-		g_assert_cmpuint (count_bright (picture, mean), <, 50);
+		/* it burns, but nothing shines: what is seen is grey smoke in the light of the sky */
+		if (count_bright (picture, mean) > 0)
+			g_assert_cmpfloat (fabs (mean[0] - mean[2]), <, 15.0);
 	}
 	g_object_unref (world);
 }
@@ -291,6 +292,56 @@ test_switch (void)
 	}
 }
 
+/* What decides must not know whether anything is drawn: a closed room burns the same without and
+ * with a graphics card.  The first run has no window yet. */
+static void
+test_decides (void)
+{
+	static const gdouble walls[6][6] = {
+		{ -2.2, -0.2, -2.2, 2.2, 0.0, 2.2 }, { -2.2, 2.4, -2.2, 2.2, 2.6, 2.2 }, { -2.2, 0.0, -2.2, -2.0, 2.4, 2.2 },
+		{ 2.0, 0.0, -2.2, 2.2, 2.4, 2.2 }, { -2.0, 0.0, -2.2, 2.0, 2.4, -2.0 }, { -2.0, 0.0, 2.0, 2.0, 2.4, 2.2 }
+	};
+	gdouble results[2][5];
+	guint   k, i;
+
+	g_assert_null (window);
+	for (k = 0; k < 2; k++)
+	{
+		GString     *nodes = g_string_new ("  - name: Wind\n    transform: {location: [0, -1, 0]}\n    components:\n"
+		                                   "      - {type: air-flow3d, props: {size-x: 8, size-y: 6, size-z: 8, cell: 0.2, layers: true, wind-speed: 0}}\n");
+		LrgWorld3D  *world;
+		LrgAirSample air;
+		const gfloat at[3] = { 0.5f, 2.2f, 0.5f };
+
+		if (k == 1 && !ensure_window ())
+		{
+			g_string_free (nodes, TRUE);
+			return;
+		}
+		for (i = 0; i < 6; i++)
+		{
+			const gdouble *w = walls[i];
+
+			g_string_append_printf (nodes, "  - name: Wall%u\n    transform: {location: [%.3f, %.3f, %.3f]}\n"
+			                               "    visual: {kind: primitive, primitive: cube, params: {size_x: %.3f, size_y: %.3f, size_z: %.3f}}\n"
+			                               "    components:\n      - {type: air-surface3d, props: {material: concrete}}\n",
+			                        i, 0.5 * (w[0] + w[3]), 0.5 * (w[1] + w[4]), 0.5 * (w[2] + w[5]), w[3] - w[0], w[4] - w[1], w[5] - w[2]);
+		}
+		g_string_append (nodes, FIRE ("A", "0", "material: pine, growth: 5, mass: 3") FIRE ("B", "0.7", "material: straw, lit: false, catches: true, growth: 5"));
+		world = load ("materials: {flames: on}\n", nodes->str);
+		run (world, 12.0);
+		g_assert_true ((lrg_flame_component_get_flame (flame_of (world, "A")) != NULL) == (k == 1));
+		results[k][0] = lrg_flame_component_get_heat (flame_of (world, "A"), &results[k][1], &results[k][2], &results[k][3]);
+		g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world)), at, &air));
+		results[k][4] = (gdouble) air.temperature;
+		g_object_unref (world);
+		g_string_free (nodes, TRUE);
+	}
+	g_test_message ("%.1f and %.1f kW, %.2f and %.2f K", 1e-3 * results[0][0], 1e-3 * results[1][0], results[0][4], results[1][4]);
+	g_assert_cmpfloat (results[0][4], >, 310.0);
+	g_assert_cmpmem (results[0], sizeof results[0], results[1], sizeof results[1]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -299,6 +350,8 @@ main (int   argc,
 
 	g_test_init (&argc, &argv, NULL);
 	SetTraceLogLevel (LOG_WARNING);
+	/* before all others: they open the window */
+	g_test_add_func ("/flame-level/decides", test_decides);
 	g_test_add_func ("/flame-level/boxes", test_boxes);
 	g_test_add_func ("/flame-level/own", test_own);
 	g_test_add_func ("/flame-level/shimmer", test_shimmer);

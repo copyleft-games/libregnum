@@ -176,6 +176,9 @@ test_pool (void)
 	g_assert_cmpfloat (watts, >, 48e3);
 	g_assert_cmpfloat (watts, <, 66e3);
 	g_assert_cmpfloat (state.height, >, 0.4);
+	/* in the open nearly all goes out at the top */
+	g_assert_cmpfloat (state.out_top, >, 0.7);
+	g_assert_cmpfloat (state.out_height, >, 1.0);
 	look (self, &soot, NULL, NULL);
 	g_assert_cmpfloat (soot, >, 1e-6);
 	g_assert_cmpfloat (soot, <, 2e-3);
