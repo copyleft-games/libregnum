@@ -4,8 +4,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * The program throws two grenade3d and pulls the trigger of a firearm3d.  The smoke is that of the
- * level: bullets leave threads in it, and the blast tears it apart.
+ * The program throws two grenade3d, holds the trigger of a belt-fed gun and swings it.  The smoke is
+ * that of the level: each bullet leaves a hole in it, and the blast opens a clearing.
  */
 
 #include <math.h>
@@ -17,21 +17,29 @@
 #include "lrg-example-drive.h"
 
 #define THROWS   (1.0)
-#define SHOTS    (4u)
-#define SECOND   (27.0)       /* the other grenade */
+#define SECOND   (25.0)       /* the other grenade */
+#define SMOKES   (22.0)       /* s that the tin burns */
 #define SLOW     (10.0f)
 
-/* s in the level at which each shot goes */
-static const gdouble pulls[SHOTS] = { 13.0, 16.0, 18.0, 19.2 };
+/* the bursts: from when to when in the level, and how far the gun swings meanwhile, radians */
+static const struct
+{
+	gdouble from, to;
+	gfloat  turn[2], rise[2];
+} bursts[] = {
+	{ 12.0, 12.62, { 0.015f, -0.045f }, { 0.012f, 0.004f } },
+	{ 14.0, 16.2, { -0.13f, 0.12f }, { 0.004f, 0.030f } },
+	{ 17.4, 19.6, { 0.12f, -0.13f }, { 0.036f, 0.000f } }
+};
 
 typedef struct
 {
-	LrgFirearmComponent *rifle;
+	LrgFirearmComponent *gun;
+	LrgEntity3D         *mount;          /* what of the gun swings */
 	LrgGrenadeComponent *tin;
 	LrgGrenadeComponent *round;
 	gboolean             thrown[2];
 	guint                shot;
-	gdouble              last;           /* s in the level of the last shot */
 	gdouble              bang;           /* s of the film at which the second went off, 0 before */
 	gdouble              bangs;          /* the same in the level */
 	gdouble              after;          /* s of the film since when nothing is slow any more */
@@ -40,6 +48,14 @@ typedef struct
 	gdouble              most;           /* kg/s of smoke that went over the edge of its box */
 	gfloat               at[3];          /* where the second one lay */
 } Screen;
+
+static void
+on_fired (LrgFirearmComponent *gun,
+          gpointer             user_data)
+{
+	(void) gun;
+	((Screen *) user_data)->shot++;
+}
 
 static void
 on_hole (LrgFailureComponent  *board,
@@ -63,11 +79,9 @@ open_screen (ExampleDrive *drive)
 
 	screen->tin = LRG_GRENADE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "SmokeGrenade"), LRG_TYPE_GRENADE_COMPONENT));
 	screen->round = LRG_GRENADE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "FragGrenade"), LRG_TYPE_GRENADE_COMPONENT));
-	{
-		g_autoptr(GPtrArray) rifles = lrg_world3d_get_components_of_type (drive->world, LRG_TYPE_FIREARM_COMPONENT);
-
-		screen->rifle = g_ptr_array_index (rifles, 0);
-	}
+	screen->mount = lrg_world3d_find_by_name (drive->world, "MachineGun762");
+	screen->gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (screen->mount, LRG_TYPE_FIREARM_COMPONENT));
+	g_signal_connect (screen->gun, "fired", G_CALLBACK (on_fired), screen);
 	/* they are in a hand until they are thrown */
 	for (i = 0; i < 2u; i++)
 	{
@@ -98,6 +112,14 @@ throw_it (LrgGrenadeComponent *grenade,
 	(void) lrg_grenade_component_throw (grenade, velocity);
 }
 
+static gfloat
+ease (gdouble t)
+{
+	const gfloat x = (gfloat) CLAMP (t, 0.0, 1.0);
+
+	return x * x * (3.0f - 2.0f * x);
+}
+
 static void
 step_screen (ExampleDrive *drive)
 {
@@ -117,14 +139,32 @@ step_screen (ExampleDrive *drive)
 		screen->thrown[1] = TRUE;
 	}
 	{
-		const gboolean pulled = screen->shot < SHOTS && clock >= pulls[screen->shot];
+		gboolean pulled = FALSE;
+		guint    i;
 
-		lrg_firearm_component_set_trigger (screen->rifle, pulled || (screen->shot > 0 && clock < pulls[screen->shot - 1u] + 0.25));
-		if (pulled)
+		for (i = 0; i < G_N_ELEMENTS (bursts); i++)
 		{
-			screen->last = clock;
-			screen->shot++;
+			const gfloat by = ease ((clock - bursts[i].from) / (bursts[i].to - bursts[i].from));
+			/* on its way to where the next one begins */
+			const gfloat to = i == 0 ? 1.0f : ease ((clock - bursts[i - 1u].to - 0.2) / (bursts[i].from - bursts[i - 1u].to - 0.4));
+			const gfloat turn = bursts[i].turn[0] + by * (bursts[i].turn[1] - bursts[i].turn[0]), rise = bursts[i].rise[0] + by * (bursts[i].rise[1] - bursts[i].rise[0]);
+			const gfloat from[2] = { i == 0 ? turn : bursts[i - 1u].turn[1], i == 0 ? rise : bursts[i - 1u].rise[1] };
+			const gfloat euler[3] = { from[1] + to * (rise - from[1]), from[0] + to * (turn - from[0]), 0.0f };
+
+			if (i > 0 && clock < bursts[i - 1u].to)
+				break;
+			pulled = clock >= bursts[i].from && clock < bursts[i].to;
+			lrg_entity3d_set_rotation_euler (screen->mount, euler);
 		}
+		lrg_firearm_component_set_trigger (screen->gun, pulled);
+	}
+	/* the tin has burnt out by the time of the second one, so that one sees what that does */
+	if (lrg_grenade_component_has_gone_off (screen->tin))
+	{
+		LrgComponent *smoke = lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (screen->tin)), LRG_TYPE_SMOKE_COMPONENT);
+
+		if (smoke != NULL && clock >= SMOKES)
+			lrg_smoke_component_stop (LRG_SMOKE_COMPONENT (smoke));
 	}
 	if (screen->bang <= 0.0 && lrg_grenade_component_has_gone_off (screen->round))
 	{
@@ -135,18 +175,10 @@ step_screen (ExampleDrive *drive)
 		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (screen->round)), screen->at);
 	/* slowly while a thread is young, and while the ball of fire grows */
 	drive->slow = 1.0f;
-	if (screen->shot > 0 && screen->shot <= 2u && clock >= screen->last - 0.01 && clock < screen->last + 0.45)
+	if (screen->shot > 0 && clock < bursts[0].to + 0.25)
 		drive->slow = SLOW;
 	if (screen->thrown[1] && clock > SECOND + 3.38 && (screen->bang <= 0.0 || clock < screen->bangs + 0.40))
 		drive->slow = SLOW;
-}
-
-static gfloat
-ease (gdouble t)
-{
-	const gfloat x = (gfloat) CLAMP (t, 0.0, 1.0);
-
-	return x * x * (3.0f - 2.0f * x);
 }
 
 static void
@@ -174,15 +206,15 @@ look_screen (ExampleDrive *drive,
              gfloat       *fov)
 {
 	/* where the thrower stands; over the rifle; wide; and the board */
-	static const gfloat hand[7] = { -5.4f, 1.8f, 7.2f, -2.6f, 0.8f, 0.0f, 48.0f }, over[7] = { 0.62f, 1.46f, 5.0f, 0.62f, 1.13f, 0.0f, 31.0f };
-	static const gfloat wide[7] = { -0.6f, 1.9f, 8.8f, 1.2f, 1.15f, 0.2f, 50.0f }, board[7] = { 2.75f, 1.25f, 1.35f, 4.1f, 1.02f, 2.3f, 44.0f };
+	static const gfloat hand[7] = { -5.4f, 1.8f, 7.2f, -2.6f, 0.8f, 0.0f, 48.0f }, over[7] = { 0.98f, 1.66f, 6.9f, 0.30f, 1.16f, 0.0f, 42.0f };
+	static const gfloat wide[7] = { -1.2f, 1.9f, 9.6f, 0.9f, 1.15f, 0.2f, 50.0f }, board[7] = { 2.75f, 1.25f, 1.35f, 4.1f, 1.02f, 2.3f, 44.0f };
 	const Screen       *screen = (const Screen *) drive->own;
 	const gdouble       clock = drive->clock;
 
-	if (clock < 21.0)
+	if (clock < 20.6)
 		mix_views (hand, over, ease ((clock - 6.0) / 5.0), eye, target, fov);
 	else if (screen->bang <= 0.0 || clock < screen->bangs + 7.0)
-		mix_views (over, wide, ease ((clock - 21.0) / 3.0), eye, target, fov);
+		mix_views (over, wide, ease ((clock - 20.6) / 3.0), eye, target, fov);
 	else
 		mix_views (wide, board, ease ((clock - screen->bangs - 7.0) / 3.0), eye, target, fov);
 }
@@ -202,10 +234,10 @@ write_screen (ExampleDrive *drive)
 		first = "Smoke grenade";
 		second = g_strdup ("a minute of smoke");
 	}
-	else if (drive->clock > 12.4 && drive->clock < 21.0)
+	else if (drive->clock > 11.6 && drive->clock < 21.0)
 	{
-		first = "7.62x51 through the smoke";
-		second = drive->slow > 1.0f ? g_strdup_printf ("%.0f times slower", (gdouble) drive->slow) : g_strdup_printf ("shot %u", MAX (screen->shot, 1u));
+		first = "Belt-fed gun, 7.62x51, 800 a minute";
+		second = drive->slow > 1.0f ? g_strdup_printf ("%.0f times slower", (gdouble) drive->slow) : g_strdup_printf ("%u shots", screen->shot);
 	}
 	else if (screen->thrown[1])
 	{
@@ -225,10 +257,9 @@ check_screen (ExampleDrive *drive)
 {
 	const Screen *screen = (const Screen *) drive->own;
 
-	/* those that follow go through the hole of the first */
 	g_print ("%u shots, %u of them made a hole in the board behind the smoke; the grenade went off at %.1f s and %.1f %.1f %.1f, %u of its pieces hit the board beside it\n", screen->shot, screen->through,
 	         screen->bangs, (gdouble) screen->at[0], (gdouble) screen->at[1], (gdouble) screen->at[2], screen->holes[1]);
-	return lrg_grenade_component_has_gone_off (screen->tin) && screen->shot == SHOTS && screen->through >= 1u && screen->bang > 0.0 && screen->holes[1] >= 2u;
+	return lrg_grenade_component_has_gone_off (screen->tin) && screen->shot > 50u && screen->through >= 5u && screen->bang > 0.0 && screen->holes[1] >= 2u;
 }
 
 int

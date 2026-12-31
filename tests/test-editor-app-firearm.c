@@ -110,6 +110,14 @@ test_methods (EditorAppFixture *f,
 	few = efx_ipc_result (f, "{'id':5,'method':'firearm.fire','params':{'firearm':'rifle-556','shots':10,'distance':100}}");
 	g_assert_cmpint (json_object_get_int_member (json_node_get_object (few), "shots"), ==, 10);
 	g_assert_cmpint (json_object_get_int_member (json_node_get_object (few), "jams"), ==, 0);
+	/* one that fires from an open bolt: one for each pull there too */
+	{
+		g_autoptr(JsonNode) belt = efx_ipc_result (f, "{'id':39,'method':'firearm.fire','params':{'firearm':'machine-gun-762','shots':10,'distance':100}}");
+
+		g_assert_cmpint (json_object_get_int_member (json_node_get_object (belt), "shots"), ==, 10);
+		g_assert_cmpint (json_object_get_int_member (json_node_get_object (belt), "jams"), ==, 0);
+		g_assert_cmpfloat (number (belt, "seconds"), >, 8.0);
+	}
 	began = g_get_monotonic_time ();
 	many = efx_ipc_result (f, "{'id':6,'method':'firearm.fire','params':{'firearm':'rifle-556','shots':300,'rate':400,'distance':100}}");
 	g_test_message ("300 shots took %.0f ms; %.1f cm and %.0f C, against %.1f cm of ten; %.0f jams", 1e-3 * (gdouble) (g_get_monotonic_time () - began), number (many, "group_cm"),

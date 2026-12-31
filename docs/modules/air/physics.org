@@ -793,6 +793,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | their fall at 300 yards | the same, zeroed at 100 | -16 | -15.56 | +0.44 | 0.8 | in |
 | 3.6 g of 5.56 in 4.5 m/s of wind, at 300 m | Didion's rule | 0.3646 | 0.3646 | -1e-06 | 0.01 | m |
 | slide of a pistol in .45 | high speed films, 20 to 25 ft/s | 6.8 | 6.583 | -0.22 | 0.9 | m/s |
+| rate of a machine gun in 7.62x51 | army manuals of such guns, 650 to 950 rounds a minute | 750 | 804.3 | +54 | 100 | 1/min |
+| speed out of a machine gun in 7.62x51 | army manuals, ball out of 630 mm | 840 | 845.1 | +5.1 | 20 | m/s |
 | a carbine after 540 rounds without a pause | US Army, M4: it failed at 1360 F | 738 | 773.9 | +36 | 80 | C |
 | a pistol in .45 in two hands goes up by | films of shooters, 10 to 15 degrees | 12.5 | 12.49 | -0.0089 | 3.5 | deg |
 | and in one hand by | the same, 20 to 30 degrees | 25 | 26.65 | +1.7 | 7 | deg |
