@@ -2868,6 +2868,7 @@ SOURCES := \
 	src/template/lrg-tycoon-template.c \
 	src/template/lrg-racing-2d-template.c \
 	src/template/lrg-weapon-damage.c \
+	src/template/lrg-template-level.c \
 	src/template/lrg-fps-template.c \
 	src/template/lrg-third-person-template.c \
 	src/template/lrg-racing-3d-template.c \

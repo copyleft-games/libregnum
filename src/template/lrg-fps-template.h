@@ -28,6 +28,9 @@
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "../lrg-enums.h"
+#include "../firearm/lrg-action.h"
+#include "../world3d/lrg-entity3d.h"
+#include "../world3d/lrg-world3d.h"
 #include "lrg-game-3d-template.h"
 
 G_BEGIN_DECLS
@@ -69,6 +72,10 @@ typedef enum
  * @draw_weapon: renders the weapon viewmodel
  * @draw_crosshair: renders the crosshair
  * @draw_hud: renders health, ammo, etc.
+ * @on_slip: called when a foot slips in a level
+ * @on_fall: called when the player falls in a level
+ * @on_jam: called when their gun jams
+ * @on_grenade_thrown: called when a grenade has left the hand
  *
  * Class structure for #LrgFPSTemplate.
  *
@@ -223,8 +230,56 @@ struct _LrgFPSTemplateClass
      */
     void (*draw_hud) (LrgFPSTemplate *self);
 
+    /**
+     * LrgFPSTemplateClass::on_slip:
+     * @self: a #LrgFPSTemplate
+     * @side: 0 the left foot, 1 the right
+     *
+     * Called when a foot slips so far that it is felt
+     * (#LrgFPSTemplate:level-steps).
+     *
+     * Since: 0.56
+     */
+    void (*on_slip) (LrgFPSTemplate *self,
+                     guint           side);
+
+    /**
+     * LrgFPSTemplateClass::on_fall:
+     * @self: a #LrgFPSTemplate
+     *
+     * Called when a foot slipped too far. The player lies there and gets
+     * up by themselves.
+     *
+     * Since: 0.56
+     */
+    void (*on_fall) (LrgFPSTemplate *self);
+
+    /**
+     * LrgFPSTemplateClass::on_jam:
+     * @self: a #LrgFPSTemplate
+     * @jam: what is wrong
+     *
+     * Called when the gun of the player jams (#LrgFPSTemplate:level-guns).
+     *
+     * Since: 0.56
+     */
+    void (*on_jam) (LrgFPSTemplate *self,
+                    LrgActionJam    jam);
+
+    /**
+     * LrgFPSTemplateClass::on_grenade_thrown:
+     * @self: a #LrgFPSTemplate
+     * @grenade: what flies now
+     *
+     * Called when a grenade has left the hand (#LrgFPSTemplate:level-grenades).
+     *
+     * Since: 0.56
+     */
+    void (*on_grenade_thrown) (LrgFPSTemplate *self,
+                               LrgEntity3D    *grenade);
+
     /*< private >*/
-    gpointer _reserved[8];
+    gpointer _reserved[4];
 };
 
 /* ==========================================================================
@@ -742,5 +797,87 @@ void lrg_fps_template_set_crosshair_visible (LrgFPSTemplate *self,
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_fps_template_shoot_environment (LrgFPSTemplate *self);
+
+/* ==========================================================================
+ * In a level
+ * ========================================================================== */
+
+/**
+ * lrg_fps_template_set_level:
+ * @self: a #LrgFPSTemplate
+ * @world: (nullable): the level, %NULL for none
+ * @player: (nullable): name of the player's entity in it, not %NULL with a @world
+ * @gun: (nullable): name of the entity with the `firearm3d` that they have;
+ *   %NULL: what their `shooter3d` holds
+ *
+ * Makes the player somebody in a level. What of it the template uses each has a
+ * switch of its own that is off until the game turns it on:
+ * #LrgFPSTemplate:level-steps, #LrgFPSTemplate:level-guns and
+ * #LrgFPSTemplate:level-grenades. While all are off, or there is nobody of
+ * that name, everything is as without a level.
+ *
+ * The player begins where the entity stands, and the entity goes with them. What
+ * is missing there (no `walker3d`, no `shooter3d`, no gun) is done as the template
+ * does it without a level. Entities may come and go at any time.
+ *
+ * Call it again with another @gun to switch weapons.
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fps_template_set_level (LrgFPSTemplate *self,
+                                 LrgWorld3D     *world,
+                                 const gchar    *player,
+                                 const gchar    *gun);
+
+/**
+ * lrg_fps_template_get_level:
+ * @self: a #LrgFPSTemplate
+ *
+ * Returns: (transfer none) (nullable): the level that was set
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWorld3D * lrg_fps_template_get_level (LrgFPSTemplate *self);
+
+/**
+ * lrg_fps_template_get_player:
+ * @self: a #LrgFPSTemplate
+ *
+ * Returns: (transfer none) (nullable): the player's entity, once a frame was
+ *   played in the level
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+LrgEntity3D * lrg_fps_template_get_player (LrgFPSTemplate *self);
+
+/**
+ * lrg_fps_template_get_n_grenades:
+ * @self: a #LrgFPSTemplate
+ *
+ * Returns: how many the player has left, with the one in their hand
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_fps_template_get_n_grenades (LrgFPSTemplate *self);
+
+/**
+ * lrg_fps_template_throw_grenade:
+ * @self: a #LrgFPSTemplate
+ * @speed: m/s; 14 is what the action `grenade` throws with
+ *
+ * Throws the one in the hand, or the next, to where the player looks: for a
+ * game with an input of its own.
+ *
+ * Returns: %FALSE when there is none, or #LrgFPSTemplate:level-grenades is off
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_fps_template_throw_grenade (LrgFPSTemplate *self,
+                                         gfloat          speed);
 
 G_END_DECLS

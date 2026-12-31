@@ -12,6 +12,7 @@
 
 #include "lrg-third-person-template.h"
 #include "lrg-game-3d-template-private.h"
+#include "lrg-template-level-private.h"
 #include "lrg-weapon-damage.h"
 #include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
@@ -97,6 +98,14 @@ enum
     PROP_WEAPON_DAMAGE,
     PROP_STEP_DESTRUCTION,
 
+    /* In a level */
+    PROP_LEVEL_STEPS,
+    PROP_LEVEL_GUNS,
+    PROP_LEVEL_GRENADES,
+    PROP_LEVEL_BODY,
+    PROP_STEP_LEVEL,
+    PROP_VIEW_KICK,
+
     N_PROPS
 };
 
@@ -115,6 +124,10 @@ enum
     SIGNAL_DAMAGED,
     SIGNAL_DIED,
     SIGNAL_ENVIRONMENT_HIT,
+    SIGNAL_SLIPPED,
+    SIGNAL_FELL,
+    SIGNAL_JAMMED,
+    SIGNAL_GRENADE_THROWN,
 
     N_SIGNALS
 };
@@ -199,6 +212,11 @@ typedef struct _LrgThirdPersonTemplatePrivate
     LrgWeaponDamage     *weapon_damage;     /* never NULL */
     gboolean             step_destruction;
     guint64              shot_count;        /* shots fired at a world: the shot seed */
+
+    /* The player in a level (0.56): all unused while nothing of it is asked for */
+    LrgTemplateLevel      level;
+    LrgTemplateLevelInput input;
+    gboolean              holds_aim;        /* the aim mode is on because a button is held */
 
 } LrgThirdPersonTemplatePrivate;
 
@@ -304,6 +322,10 @@ lrg_third_person_template_real_on_attack (LrgThirdPersonTemplate *self,
 
     priv = lrg_third_person_template_get_instance_private (self);
 
+    /* A gun of the level has fired by itself: nothing else is shot */
+    if (_lrg_template_level_has_gun (&priv->level))
+        return TRUE;
+
     /* Default: no attack system. With a destruction world every attack
      * fires the weapon at the environment (0.17) */
     if (priv->destruction_world != NULL && !priv->is_dead)
@@ -329,6 +351,305 @@ lrg_third_person_template_real_on_death (LrgThirdPersonTemplate *self)
 }
 
 static void
+lrg_third_person_template_real_on_slip (LrgThirdPersonTemplate *self,
+                                        guint                   side)
+{
+    g_signal_emit (self, signals[SIGNAL_SLIPPED], 0, side);
+}
+
+static void
+lrg_third_person_template_real_on_fall (LrgThirdPersonTemplate *self)
+{
+    g_signal_emit (self, signals[SIGNAL_FELL], 0);
+}
+
+static void
+lrg_third_person_template_real_on_jam (LrgThirdPersonTemplate *self,
+                                       LrgActionJam            jam)
+{
+    g_signal_emit (self, signals[SIGNAL_JAMMED], 0, jam);
+}
+
+static void
+lrg_third_person_template_real_on_grenade_thrown (LrgThirdPersonTemplate *self,
+                                                  LrgEntity3D            *grenade)
+{
+    g_signal_emit (self, signals[SIGNAL_GRENADE_THROWN], 0, grenade);
+}
+
+/* ==========================================================================
+ * In a level (0.56)
+ * ========================================================================== */
+
+/* The eye of the player's body, or where one would be. */
+static void
+get_eye (LrgThirdPersonTemplate *self,
+         gfloat                 *out)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+
+    if (_lrg_template_level_get_eye (&priv->level, out))
+        return;
+    out[0] = priv->player_x;
+    out[1] = priv->player_y + 1.62f - 0.5f * priv->level.low;
+    out[2] = priv->player_z;
+}
+
+/* What the camera has in its middle: the place, and the way there from the eye. */
+static void
+find_aim (LrgThirdPersonTemplate *self,
+          const gfloat           *eye,
+          gfloat                 *out_at,
+          gfloat                 *out_ahead)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+    gfloat camera[3];
+    gfloat ahead[3];
+    gfloat yaw;
+    gfloat pitch;
+    gfloat skip;
+    gfloat size;
+    guint k;
+
+    if (priv->aim_mode == LRG_THIRD_PERSON_AIM_MODE_LOCK_ON && priv->has_lock_on_target)
+    {
+        out_at[0] = priv->lock_on_x;
+        out_at[1] = priv->lock_on_y;
+        out_at[2] = priv->lock_on_z;
+    }
+    else
+    {
+        yaw = lrg_game_3d_template_get_yaw (LRG_GAME_3D_TEMPLATE (self)) * (gfloat)(G_PI / 180.0);
+        pitch = lrg_game_3d_template_get_pitch (LRG_GAME_3D_TEMPLATE (self)) * (gfloat)(G_PI / 180.0);
+        /* the camera rises with the pitch, and looks down */
+        ahead[0] = cosf (pitch) * sinf (yaw);
+        ahead[1] = -sinf (pitch);
+        ahead[2] = cosf (pitch) * cosf (yaw);
+        camera[0] = priv->camera_current_x;
+        camera[1] = priv->camera_current_y;
+        camera[2] = priv->camera_current_z;
+        /* what is between the camera and the player is not aimed at */
+        skip = 0.6f;
+        for (k = 0; k < 3; k++)
+            skip += (eye[k] - camera[k]) * ahead[k];
+        (void)_lrg_template_level_look (&priv->level, camera, ahead, MAX (skip, 0.0f), 0.0f, out_at);
+    }
+    size = 0.0f;
+    for (k = 0; k < 3; k++)
+    {
+        out_ahead[k] = out_at[k] - eye[k];
+        size += out_ahead[k] * out_ahead[k];
+    }
+    size = sqrtf (size);
+    for (k = 0; k < 3; k++)
+        out_ahead[k] = size > 1e-4f ? out_ahead[k] / size : (k == 2 ? 1.0f : 0.0f);
+}
+
+/* An aim button that is held is the aim mode, for as long as that. */
+static void
+hold_aim (LrgThirdPersonTemplate *self,
+          gboolean                aim)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+
+    if (aim && priv->aim_mode == LRG_THIRD_PERSON_AIM_MODE_FREE)
+    {
+        priv->holds_aim = TRUE;
+        lrg_third_person_template_set_aim_mode (self, LRG_THIRD_PERSON_AIM_MODE_AIM);
+    }
+    else if (!aim && priv->holds_aim)
+    {
+        priv->holds_aim = FALSE;
+        if (priv->aim_mode == LRG_THIRD_PERSON_AIM_MODE_AIM)
+            lrg_third_person_template_set_aim_mode (self, LRG_THIRD_PERSON_AIM_MODE_FREE);
+    }
+}
+
+/* The hands and feet of the player: the level says what comes of what they want. */
+static void
+move_in_level (LrgThirdPersonTemplate *self,
+               gdouble                 delta)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+    LrgThirdPersonTemplateClass *klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (self);
+    LrgTemplateLevelInput *input = &priv->input;
+    const gfloat yaw = lrg_game_3d_template_get_yaw (LRG_GAME_3D_TEMPLATE (self));
+    const gfloat yaw_rad = yaw * (gfloat)(G_PI / 180.0);
+    const gboolean moves = hypotf (input->ahead, input->right) > 0.01f;
+    gfloat eye[3];
+    gfloat at[3];
+    gfloat ahead[3];
+    gfloat pos[3];
+    gfloat wish[2];
+    gfloat speed;
+    gfloat landed;
+    gfloat goes_to;
+    gfloat turns;
+    gfloat most;
+    gboolean crouch;
+
+    /* the right of who looks along +Z is -X */
+    wish[0] = sinf (yaw_rad) * input->ahead - cosf (yaw_rad) * input->right;
+    wish[1] = cosf (yaw_rad) * input->ahead + sinf (yaw_rad) * input->right;
+
+    if (_lrg_template_level_has_gun (&priv->level))
+        hold_aim (self, input->aim);
+
+    pos[0] = priv->player_x;
+    pos[1] = priv->player_y;
+    pos[2] = priv->player_z;
+    crouch = input->crouch || (priv->level.low > 0.5f && !_lrg_template_level_can_stand (&priv->level, pos));
+    priv->is_running = input->sprint && moves && !crouch && !input->aim && !input->fire;
+
+    if (input->dodge && lrg_third_person_template_can_dodge (self))
+    {
+        priv->is_dodging = TRUE;
+        priv->dodge_timer = priv->dodge_duration;
+        priv->dodge_direction_x = moves ? wish[0] : sinf (priv->player_rotation * (gfloat)(G_PI / 180.0));
+        priv->dodge_direction_z = moves ? wish[1] : cosf (priv->player_rotation * (gfloat)(G_PI / 180.0));
+        priv->stamina -= priv->dodge_stamina_cost;
+
+        if (klass->on_dodge != NULL)
+            klass->on_dodge (self, priv->dodge_direction_x, priv->dodge_direction_z);
+
+        g_signal_emit (self, signals[SIGNAL_DODGED], 0, priv->dodge_direction_x, priv->dodge_direction_z);
+    }
+
+    speed = priv->move_speed;
+    if (priv->is_running)
+        speed *= priv->run_multiplier;
+    else if (crouch)
+        speed *= 0.5f;
+    else if (input->sneak || lrg_third_person_template_is_aiming (self))
+        speed *= 0.6f;
+
+    if (priv->is_dodging)
+    {
+        priv->dodge_timer -= (gfloat)delta;
+        if (priv->dodge_timer <= 0.0f)
+            priv->is_dodging = FALSE;
+        wish[0] = priv->dodge_direction_x;
+        wish[1] = priv->dodge_direction_z;
+        speed = priv->dodge_distance / priv->dodge_duration;
+        /* a leap: it is that fast at once */
+        priv->level.way[0] = wish[0] * speed;
+        priv->level.way[1] = wish[1] * speed;
+    }
+
+    /* who shoots or throws faces it, others the way they go */
+    if (priv->aim_mode != LRG_THIRD_PERSON_AIM_MODE_FREE || priv->level.raised || priv->level.in_hand != NULL)
+        goes_to = normalize_angle (yaw);
+    else if (moves)
+        goes_to = normalize_angle (atan2f (wish[0], wish[1]) * (gfloat)(180.0 / G_PI));
+    else
+        goes_to = priv->player_rotation;
+    turns = angle_difference (priv->player_rotation, goes_to);
+    most = priv->rotation_speed * (gfloat)delta;
+    priv->player_rotation = normalize_angle (priv->player_rotation + CLAMP (turns, -most, most));
+
+    get_eye (self, eye);
+    find_aim (self, eye, at, ahead);
+    if (!(priv->level.raised || priv->level.in_hand != NULL) || fabsf (angle_difference (priv->player_rotation, normalize_angle (yaw))) > 60.0f)
+    {
+        /* the gun is carried before them, whatever the camera looks at */
+        at[0] = eye[0] + 20.0f * sinf (priv->player_rotation * (gfloat)(G_PI / 180.0));
+        at[1] = eye[1];
+        at[2] = eye[2] + 20.0f * cosf (priv->player_rotation * (gfloat)(G_PI / 180.0));
+    }
+    if (input->reload && _lrg_template_level_start_reload (&priv->level))
+        input->reload = FALSE;
+    _lrg_template_level_handle (&priv->level, input, eye, ahead, at,
+                                crouch ? LRG_AIM_STANCE_KNEELING :
+                                lrg_third_person_template_is_aiming (self) ? LRG_AIM_STANCE_STANDING : LRG_AIM_STANCE_HIP,
+                                (gfloat)delta);
+
+    if (input->jump && priv->is_on_ground && !priv->is_dodging)
+    {
+        priv->velocity_y = calculate_jump_velocity (priv->gravity, priv->jump_height);
+        priv->is_on_ground = FALSE;
+
+        if (klass->on_jump != NULL)
+            klass->on_jump (self);
+
+        g_signal_emit (self, signals[SIGNAL_JUMPED], 0);
+    }
+
+    wish[0] *= speed;
+    wish[1] *= speed;
+    landed = _lrg_template_level_walk (&priv->level, pos, &priv->velocity_y, &priv->is_on_ground, wish,
+                                       priv->player_rotation, crouch, input->sneak, priv->gravity, (gfloat)delta);
+    priv->player_x = pos[0];
+    priv->player_y = pos[1];
+    priv->player_z = pos[2];
+    priv->velocity_x = priv->level.way[0];
+    priv->velocity_z = priv->level.way[1];
+    if (landed > 0.0f)
+    {
+        if (klass->on_land != NULL)
+            klass->on_land (self, landed);
+
+        g_signal_emit (self, signals[SIGNAL_LANDED], 0, landed);
+    }
+
+    if (!priv->is_running && !priv->is_dodging)
+        priv->stamina = MIN (priv->stamina + priv->stamina_regen * (gfloat)delta, priv->max_stamina);
+}
+
+static void
+level_slipped (gpointer owner,
+               guint    side)
+{
+    LrgThirdPersonTemplateClass *klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (owner);
+
+    if (klass->on_slip != NULL)
+        klass->on_slip (owner, side);
+}
+
+static void
+level_fell (gpointer owner)
+{
+    LrgThirdPersonTemplateClass *klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (owner);
+
+    if (klass->on_fall != NULL)
+        klass->on_fall (owner);
+}
+
+static void
+level_fired (gpointer owner)
+{
+    LrgThirdPersonTemplateClass *klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (owner);
+
+    if (klass->on_attack != NULL)
+        (void)klass->on_attack (owner, 0);
+
+    g_signal_emit (owner, signals[SIGNAL_ATTACKED], 0, 0);
+}
+
+static void
+level_jammed (gpointer     owner,
+              LrgActionJam jam)
+{
+    LrgThirdPersonTemplateClass *klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (owner);
+
+    if (klass->on_jam != NULL)
+        klass->on_jam (owner, jam);
+}
+
+static void
+level_thrown (gpointer     owner,
+              LrgEntity3D *grenade)
+{
+    LrgThirdPersonTemplateClass *klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (owner);
+
+    if (klass->on_grenade_thrown != NULL)
+        klass->on_grenade_thrown (owner, grenade);
+}
+
+static const LrgTemplateLevelHooks level_hooks = {
+    level_slipped, level_fell, level_fired, level_jammed, level_thrown
+};
+
+static void
 lrg_third_person_template_real_update_movement (LrgThirdPersonTemplate *self,
                                                 gdouble                 delta)
 {
@@ -351,6 +672,12 @@ lrg_third_person_template_real_update_movement (LrgThirdPersonTemplate *self,
 
     if (priv->is_dead)
         return;
+
+    if (_lrg_template_level_is_on (&priv->level))
+    {
+        move_in_level (self, delta);
+        return;
+    }
 
     /* Handle dodge */
     if (priv->is_dodging)
@@ -703,6 +1030,17 @@ lrg_third_person_template_real_update_camera_orbit (LrgThirdPersonTemplate *self
             gfloat look_x;
             gfloat look_y;
             gfloat look_z;
+            gfloat left;
+            gfloat up;
+
+            /* A share of what the gun did (0.56) */
+            _lrg_template_level_get_kick (&priv->level, &left, &up);
+            if (left != 0.0f || up != 0.0f)
+            {
+                yaw_rad += left * (gfloat)(G_PI / 180.0);
+                pitch_rad = CLAMP (pitch_rad - up * (gfloat)(G_PI / 180.0), -1.55f, 1.55f);
+                cos_pitch = cosf (pitch_rad);
+            }
 
             look_x = priv->camera_current_x + cos_pitch * sinf (yaw_rad);
             look_y = priv->camera_current_y - sinf (pitch_rad);
@@ -727,6 +1065,31 @@ lrg_third_person_template_real_check_camera_collision (LrgThirdPersonTemplate *s
                                                        gfloat                 *out_y,
                                                        gfloat                 *out_z)
 {
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+
+    /* In a level it stays on this side of its walls (0.56) */
+    if (_lrg_template_level_is_on (&priv->level) && priv->level.steps)
+    {
+        const gfloat from[3] = { priv->player_x, priv->player_y + priv->camera_height, priv->player_z };
+        gfloat way[3] = { camera_x - from[0], camera_y - from[1], camera_z - from[2] };
+        const gfloat far = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        gfloat at[3];
+        gboolean hit = FALSE;
+        guint k;
+
+        for (k = 0; far > 1e-3f && k < 3; k++)
+            way[k] /= far;
+        if (far > 1e-3f)
+            hit = _lrg_template_level_look (&priv->level, from, way, 0.0f, far + 0.2f, at);
+        if (hit)
+        {
+            *out_x = at[0] - 0.2f * way[0];
+            *out_y = at[1] - 0.2f * way[1];
+            *out_z = at[2] - 0.2f * way[2];
+            return TRUE;
+        }
+    }
+
     /* Default: no collision, return unchanged position */
     if (out_x != NULL)
         *out_x = camera_x;
@@ -748,6 +1111,10 @@ lrg_third_person_template_real_draw_character (LrgThirdPersonTemplate *self)
     Color color;
 
     priv = lrg_third_person_template_get_instance_private (self);
+
+    /* Who has a body in the level is drawn with it */
+    if (priv->level.body && priv->level.person != NULL && _lrg_template_level_is_on (&priv->level))
+        return;
 
     /* Draw a capsule/cylinder to represent the character */
     position.x = priv->player_x;
@@ -905,6 +1272,8 @@ lrg_third_person_template_real_draw_hud (LrgThirdPersonTemplate *self)
 
         DrawText (mode_text, screen_width - 100, screen_height - 40, 20, WHITE);
     }
+
+    _lrg_template_level_draw_hands (&priv->level, TRUE);
 }
 
 /* ==========================================================================
@@ -943,6 +1312,7 @@ lrg_third_person_template_dispose (GObject *object)
     LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
 
     g_clear_object (&priv->destruction_world);
+    _lrg_template_level_clear (&priv->level);
 
     G_OBJECT_CLASS (lrg_third_person_template_parent_class)->dispose (object);
 }
@@ -958,6 +1328,53 @@ lrg_third_person_template_finalize (GObject *object)
     G_OBJECT_CLASS (lrg_third_person_template_parent_class)->finalize (object);
 }
 
+/* They begin where the level has them, with the camera behind. */
+static void
+enter_level (LrgThirdPersonTemplate *self)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (self);
+    const gfloat *m = lrg_entity3d_peek_world_matrix (priv->level.player);
+    gfloat yaw;
+    gfloat pitch;
+
+    lrg_third_person_template_set_position (self, m[12], m[13], m[14]);
+    yaw = atan2f (m[0], m[2]);
+    lrg_third_person_template_set_rotation (self, yaw * (gfloat)(180.0 / G_PI));
+    lrg_game_3d_template_set_yaw (LRG_GAME_3D_TEMPLATE (self), yaw * (gfloat)(180.0 / G_PI));
+    pitch = lrg_game_3d_template_get_pitch (LRG_GAME_3D_TEMPLATE (self)) * (gfloat)(G_PI / 180.0);
+    priv->velocity_y = 0.0f;
+    priv->camera_current_x = priv->player_x - priv->camera_distance * cosf (pitch) * sinf (yaw);
+    priv->camera_current_y = priv->player_y + priv->camera_height + priv->camera_distance * sinf (pitch);
+    priv->camera_current_z = priv->player_z - priv->camera_distance * cosf (pitch) * cosf (yaw);
+}
+
+/* To the right means to the right, and up means up: the yaw grows to the left of who
+ * looks, and the pitch lifts the camera. */
+static void
+lrg_third_person_template_on_mouse_look (LrgGame3DTemplate *self,
+                                         gfloat             delta_x,
+                                         gfloat             delta_y)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (LRG_THIRD_PERSON_TEMPLATE (self));
+
+    if (_lrg_template_level_is_on (&priv->level))
+    {
+        delta_x = -delta_x;
+        delta_y = -delta_y;
+    }
+    LRG_GAME_3D_TEMPLATE_CLASS (lrg_third_person_template_parent_class)->on_mouse_look (self, delta_x, delta_y);
+}
+
+static void
+lrg_third_person_template_setup_default_input (LrgGameTemplate *template,
+                                               LrgInputMap     *map)
+{
+    LrgThirdPersonTemplatePrivate *priv = lrg_third_person_template_get_instance_private (LRG_THIRD_PERSON_TEMPLATE (template));
+
+    LRG_GAME_TEMPLATE_CLASS (lrg_third_person_template_parent_class)->setup_default_input (template, map);
+    _lrg_template_level_add_actions (&priv->level, map);
+}
+
 static void
 lrg_third_person_template_update_camera (LrgGame3DTemplate *self,
                                          gdouble            delta)
@@ -965,12 +1382,36 @@ lrg_third_person_template_update_camera (LrgGame3DTemplate *self,
     LrgThirdPersonTemplate *tp_self;
     LrgThirdPersonTemplateClass *klass;
 
+    LrgThirdPersonTemplatePrivate *priv;
+    gboolean in_level;
+
     tp_self = LRG_THIRD_PERSON_TEMPLATE (self);
     klass = LRG_THIRD_PERSON_TEMPLATE_GET_CLASS (tp_self);
+    priv = lrg_third_person_template_get_instance_private (tp_self);
+
+    in_level = _lrg_template_level_find (&priv->level);
+    if (in_level)
+    {
+        if (priv->level.moved_in)
+            enter_level (tp_self);
+        _lrg_template_level_read_input (&priv->level, lrg_game_template_get_input_map (LRG_GAME_TEMPLATE (self)), &priv->input);
+        if (priv->is_dead)
+        {
+            const gfloat at[3] = { priv->player_x, priv->player_y, priv->player_z };
+            const gfloat ahead[3] = { 0.0f, 0.0f, 1.0f };
+
+            /* nothing is held or pressed any more */
+            memset (&priv->input, 0, sizeof priv->input);
+            _lrg_template_level_handle (&priv->level, &priv->input, at, ahead, at, LRG_AIM_STANCE_HIP, (gfloat)delta);
+        }
+    }
 
     /* Update movement first */
     if (klass->update_movement != NULL)
         klass->update_movement (tp_self, delta);
+
+    if (in_level)
+        _lrg_template_level_finish (&priv->level, (gfloat)delta);
 
     /* Then update camera orbit */
     if (klass->update_camera_orbit != NULL)
@@ -1134,6 +1575,30 @@ lrg_third_person_template_get_property (GObject    *object,
             g_value_set_boolean (value, priv->step_destruction);
             break;
 
+        case PROP_LEVEL_STEPS:
+            g_value_set_boolean (value, priv->level.steps);
+            break;
+
+        case PROP_LEVEL_GUNS:
+            g_value_set_boolean (value, priv->level.guns);
+            break;
+
+        case PROP_LEVEL_GRENADES:
+            g_value_set_boolean (value, priv->level.grenades);
+            break;
+
+        case PROP_LEVEL_BODY:
+            g_value_set_boolean (value, priv->level.body);
+            break;
+
+        case PROP_STEP_LEVEL:
+            g_value_set_boolean (value, priv->level.steps_level);
+            break;
+
+        case PROP_VIEW_KICK:
+            g_value_set_float (value, priv->level.view_kick);
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -1246,6 +1711,34 @@ lrg_third_person_template_set_property (GObject      *object,
             priv->step_destruction = g_value_get_boolean (value);
             break;
 
+        case PROP_LEVEL_STEPS:
+            priv->level.steps = g_value_get_boolean (value);
+            _lrg_template_level_add_actions (&priv->level, lrg_game_template_get_input_map (LRG_GAME_TEMPLATE (self)));
+            break;
+
+        case PROP_LEVEL_GUNS:
+            priv->level.guns = g_value_get_boolean (value);
+            _lrg_template_level_add_actions (&priv->level, lrg_game_template_get_input_map (LRG_GAME_TEMPLATE (self)));
+            break;
+
+        case PROP_LEVEL_GRENADES:
+            priv->level.grenades = g_value_get_boolean (value);
+            _lrg_template_level_add_actions (&priv->level, lrg_game_template_get_input_map (LRG_GAME_TEMPLATE (self)));
+            break;
+
+        case PROP_LEVEL_BODY:
+            priv->level.body = g_value_get_boolean (value);
+            _lrg_template_level_add_actions (&priv->level, lrg_game_template_get_input_map (LRG_GAME_TEMPLATE (self)));
+            break;
+
+        case PROP_STEP_LEVEL:
+            priv->level.steps_level = g_value_get_boolean (value);
+            break;
+
+        case PROP_VIEW_KICK:
+            priv->level.view_kick = g_value_get_float (value);
+            break;
+
         default:
             G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -1272,6 +1765,8 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
     object_class->set_property = lrg_third_person_template_set_property;
 
     /* Override parent virtuals */
+    LRG_GAME_TEMPLATE_CLASS (klass)->setup_default_input = lrg_third_person_template_setup_default_input;
+    template_class->on_mouse_look = lrg_third_person_template_on_mouse_look;
     template_class->update_camera = lrg_third_person_template_update_camera;
     template_class->draw_world = lrg_third_person_template_draw_world;
     template_class->draw_ui = lrg_third_person_template_draw_ui;
@@ -1292,6 +1787,10 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
     klass->draw_target_indicator = lrg_third_person_template_real_draw_target_indicator;
     klass->draw_crosshair = lrg_third_person_template_real_draw_crosshair;
     klass->draw_hud = lrg_third_person_template_real_draw_hud;
+    klass->on_slip = lrg_third_person_template_real_on_slip;
+    klass->on_fall = lrg_third_person_template_real_on_fall;
+    klass->on_jam = lrg_third_person_template_real_on_jam;
+    klass->on_grenade_thrown = lrg_third_person_template_real_on_grenade_thrown;
 
     /* Properties */
 
@@ -1439,6 +1938,90 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
                               TRUE,
                               G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
+    /**
+     * LrgThirdPersonTemplate:level-steps:
+     *
+     * Whether the player walks on the feet of a level (lrg_third_person_template_set_level()):
+     * the ground, walls and stairs of its physics hold them, and a `walker3d`
+     * beside their body says how fast they get, slips, falls, leaves prints
+     * and sounds. Off: at the wanted speed, on a floor at 0.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_LEVEL_STEPS] =
+        g_param_spec_boolean ("level-steps", NULL, NULL,
+                              FALSE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:level-guns:
+     *
+     * Whether the weapon is a `firearm3d` of the level: trigger, magazine and
+     * jams are those of its action, and a `shooter3d` beside the player's body
+     * aims it. Off: the template counts shots of its own.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_LEVEL_GUNS] =
+        g_param_spec_boolean ("level-guns", NULL, NULL,
+                              FALSE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:level-grenades:
+     *
+     * Whether the player throws what they carry: each entity with a
+     * `grenade3d` below their own in the level.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_LEVEL_GRENADES] =
+        g_param_spec_boolean ("level-grenades", NULL, NULL,
+                              FALSE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:step-level:
+     *
+     * Whether the template runs the level, once a frame and in step with the
+     * player's feet. Turn it off when the game calls lrg_world3d_step() itself.
+     * Nothing happens while none of the switches of the level is on.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_STEP_LEVEL] =
+        g_param_spec_boolean ("step-level", NULL, NULL,
+                              TRUE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:view-kick:
+     *
+     * How much of the kick of a gun turns the view with it, 0 for none. The
+     * gun itself moves by all of it. Half is a guess at what feels right.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_VIEW_KICK] =
+        g_param_spec_float ("view-kick", NULL, NULL,
+                            0.0f, 2.0f, 0.5f,
+                            G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+    /**
+     * LrgThirdPersonTemplate:level-body:
+     *
+     * Whether the `person3d` of the player is the character: nothing else is drawn for
+     * them, and with #LrgThirdPersonTemplate:level-guns their arms lift the gun while
+     * they aim or shoot and carry it low else. Off: the template draws its cylinder,
+     * and the gun is always up.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_LEVEL_BODY] =
+        g_param_spec_boolean ("level-body", NULL, NULL,
+                              FALSE,
+                              G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
     g_object_class_install_properties (object_class, N_PROPS, properties);
 
     /* Signals */
@@ -1503,6 +2086,68 @@ lrg_third_person_template_class_init (LrgThirdPersonTemplateClass *klass)
                       0, NULL, NULL, NULL,
                       G_TYPE_NONE, 1,
                       LRG_TYPE_DAMAGE_EVENT | G_SIGNAL_TYPE_STATIC_SCOPE);
+
+    /**
+     * LrgThirdPersonTemplate::slipped:
+     * @self: the template
+     * @side: 0 the left foot, 1 the right
+     *
+     * A foot of the player slipped so far that it is felt
+     * (#LrgThirdPersonTemplate:level-steps).
+     *
+     * Since: 0.56
+     */
+    signals[SIGNAL_SLIPPED] =
+        g_signal_new ("slipped",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 1, G_TYPE_UINT);
+
+    /**
+     * LrgThirdPersonTemplate::fell:
+     * @self: the template
+     *
+     * A foot of the player slipped too far. They get up by themselves.
+     *
+     * Since: 0.56
+     */
+    signals[SIGNAL_FELL] =
+        g_signal_new ("fell",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 0);
+
+    /**
+     * LrgThirdPersonTemplate::jammed:
+     * @self: the template
+     * @jam: what is wrong with it
+     *
+     * The gun of the player has jammed (#LrgThirdPersonTemplate:level-guns).
+     *
+     * Since: 0.56
+     */
+    signals[SIGNAL_JAMMED] =
+        g_signal_new ("jammed",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 1, LRG_TYPE_ACTION_JAM);
+
+    /**
+     * LrgThirdPersonTemplate::grenade-thrown:
+     * @self: the template
+     * @grenade: what flies now
+     *
+     * Since: 0.56
+     */
+    signals[SIGNAL_GRENADE_THROWN] =
+        g_signal_new ("grenade-thrown",
+                      G_TYPE_FROM_CLASS (klass),
+                      G_SIGNAL_RUN_LAST,
+                      0, NULL, NULL, NULL,
+                      G_TYPE_NONE, 1, LRG_TYPE_ENTITY3D);
 }
 
 static void
@@ -1583,6 +2228,8 @@ lrg_third_person_template_init (LrgThirdPersonTemplate *self)
     priv->weapon_damage = lrg_weapon_damage_new ();
     priv->step_destruction = TRUE;
     priv->shot_count = 0;
+
+    _lrg_template_level_init (&priv->level, self, &level_hooks, TRUE);
 }
 
 /* ==========================================================================
@@ -2426,4 +3073,78 @@ lrg_third_person_template_shoot_environment (LrgThirdPersonTemplate *self)
         g_signal_emit (self, signals[SIGNAL_ENVIRONMENT_HIT], 0, g_ptr_array_index (events, i));
 
     return events->len;
+}
+
+/* ==========================================================================
+ * In a level
+ * ========================================================================== */
+
+void
+lrg_third_person_template_set_level (LrgThirdPersonTemplate *self,
+                                     LrgWorld3D             *world,
+                                     const gchar            *player,
+                                     const gchar            *gun)
+{
+    LrgThirdPersonTemplatePrivate *priv;
+
+    g_return_if_fail (LRG_IS_THIRD_PERSON_TEMPLATE (self));
+    g_return_if_fail (world == NULL || LRG_IS_WORLD3D (world));
+    g_return_if_fail (world == NULL || player != NULL);
+
+    priv = lrg_third_person_template_get_instance_private (self);
+    _lrg_template_level_bind (&priv->level, world, player, gun);
+    _lrg_template_level_add_actions (&priv->level, lrg_game_template_get_input_map (LRG_GAME_TEMPLATE (self)));
+}
+
+LrgWorld3D *
+lrg_third_person_template_get_level (LrgThirdPersonTemplate *self)
+{
+    LrgThirdPersonTemplatePrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_THIRD_PERSON_TEMPLATE (self), NULL);
+
+    priv = lrg_third_person_template_get_instance_private (self);
+    return priv->level.world;
+}
+
+LrgEntity3D *
+lrg_third_person_template_get_player (LrgThirdPersonTemplate *self)
+{
+    LrgThirdPersonTemplatePrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_THIRD_PERSON_TEMPLATE (self), NULL);
+
+    priv = lrg_third_person_template_get_instance_private (self);
+    return priv->level.player;
+}
+
+guint
+lrg_third_person_template_get_n_grenades (LrgThirdPersonTemplate *self)
+{
+    LrgThirdPersonTemplatePrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_THIRD_PERSON_TEMPLATE (self), 0);
+
+    priv = lrg_third_person_template_get_instance_private (self);
+    return priv->level.grenades ? priv->level.n_grenades + (priv->level.in_hand != NULL ? 1 : 0) : 0;
+}
+
+gboolean
+lrg_third_person_template_throw_grenade (LrgThirdPersonTemplate *self,
+                                         gfloat                  speed)
+{
+    LrgThirdPersonTemplatePrivate *priv;
+    gfloat eye[3];
+    gfloat at[3];
+    gfloat ahead[3];
+
+    g_return_val_if_fail (LRG_IS_THIRD_PERSON_TEMPLATE (self), FALSE);
+    g_return_val_if_fail (speed >= 0.0f, FALSE);
+
+    priv = lrg_third_person_template_get_instance_private (self);
+    if (priv->is_dead || !_lrg_template_level_find (&priv->level))
+        return FALSE;
+    get_eye (self, eye);
+    find_aim (self, eye, at, ahead);
+    return _lrg_template_level_throw (&priv->level, eye, ahead, speed);
 }

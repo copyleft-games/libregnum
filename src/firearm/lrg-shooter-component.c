@@ -21,7 +21,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-firearm-systems.h"
-#include "lrg-shooter-component.h"
+#include "lrg-shooter-component-private.h"
 
 #define RAISES (0.35f)     /* s from low to the eye */
 #define BLADED (0.62f)     /* radians that who has a long gun turns away from the target */
@@ -670,6 +670,12 @@ lrg_shooter_component_get_aim (LrgShooterComponent *self,
 	g_return_if_fail (LRG_IS_SHOOTER_COMPONENT (self));
 	g_return_if_fail (out != NULL);
 	*out = self->aim;
+}
+
+gfloat
+_lrg_shooter_component_get_high (LrgShooterComponent *self)
+{
+	return self->high;
 }
 
 static void
