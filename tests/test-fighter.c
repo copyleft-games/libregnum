@@ -102,7 +102,7 @@ test_trail (void)
 	g_assert_cmpuint (lrg_trail_get_count (trail), ==, 80);
 	g_assert_true (lrg_trail_find (trail, at, 6.0, 20.0, not_five, NULL, &one));
 	g_assert_cmpuint (one.who, ==, 4);
-	while (lrg_trail_follow (trail, &one, 6.0, 20.0, &next))
+	while (lrg_trail_follow (trail, &one, 6.0, 20.0, NULL, NULL, &next))
 	{
 		g_assert_cmpuint (next.sole, ==, 77);
 		g_assert_cmpfloat (next.at[0], >, one.at[0]);
@@ -415,6 +415,31 @@ test_teams (void)
 	}
 }
 
+/* A wall between them and their post: they go round it, not through it. */
+static void
+test_round (void)
+{
+	g_autoptr(LrgWorld3D) world = load ("", SOLDIER ("A", "0", "0", "red")
+	                                    "  - name: Wall\n    transform: {location: [5, 1, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 1, 2]}]}\n");
+	const gdouble         post[3] = { 10.0, 0.0, 0.3 };
+	gfloat                at[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble               widest = 0.0;
+	guint                 i;
+
+	run (world, 0.1);
+	lrg_fighter_component_set_post (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), post);
+	for (i = 0; i < 1200; i++)
+	{
+		lrg_world3d_step (world, DT);
+		lrg_entity3d_get_world_position (lrg_world3d_find_by_name (world, "A"), at);
+		g_assert_false (fabsf (at[0] - 5.0f) < 0.15f && fabsf (at[2]) < 2.0f);
+		widest = MAX (widest, (gdouble) fabsf (at[2]));
+	}
+	g_test_message ("%.1f m aside, ends at %.1f %.1f", widest, (gdouble) at[0], (gdouble) at[2]);
+	g_assert_cmpfloat (widest, >, 2.0);
+	g_assert_cmpfloat (hypotf (at[0] - 10.0f, at[2] - 0.3f), <, 1.6f);
+}
+
 /* An armed grenade beside them: they run. */
 static void
 test_grenade (void)
@@ -442,6 +467,9 @@ test_tracking (void)
 	gfloat                at[3];
 	guint                 i;
 
+	/* so that he has a number */
+	run (world, 0.1);
+
 	for (i = 0; i < 40; i++)
 	{
 		LrgTrailPrint one = make_print (0x80000001u, 9, 1.0 + 0.5 * i, 0.0);
@@ -449,6 +477,13 @@ test_tracking (void)
 		one.at[2] = 0.15 * i;
 		one.fades = 1e5;
 		g_assert_cmpuint (lrg_trail_add (trail, &one), >, 0);
+		/* his own, of the same boots and later, do not lead him anywhere */
+		if (i < 6)
+		{
+			one.who = lrg_creature_component_get_id (part (world, "A", LRG_TYPE_CREATURE_COMPONENT));
+			one.at[0] = 0.0;
+			(void) lrg_trail_add (trail, &one);
+		}
 	}
 	run (world, 12.0);
 	lrg_fighter_component_get_mind (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &mind);
@@ -521,7 +556,8 @@ test_fight (void)
 	g_autoptr(LrgWorld3D)     world = load ("materials: {trajectory: on, tracking: on}\n", nodes);
 	LrgFirearmComponent      *mine = part (world, "GunA", LRG_TYPE_FIREARM_COMPONENT);
 	LrgActionReading          now;
-	guint                     i, left = 31, loads = 0;
+	guint                     i, left = 31, loads = 0, dry = 0;
+	gfloat                    at[3];
 	gdouble                   fear = 0.0;
 
 	for (i = 0; i < 1500; i++)
@@ -535,7 +571,13 @@ test_fight (void)
 		if (now.left > left)
 			loads++;
 		left = now.left;
+		/* between two shots of a gun that loads itself nobody reloads */
+		if (does (world, "A") == LRG_FIGHTER_DOES_RELOAD && now.left > 0 && now.hand == LRG_ACTION_HAND_NONE)
+			dry++;
 	}
+	g_assert_cmpuint (dry, <, 60);
+	lrg_entity3d_get_world_position (lrg_world3d_find_by_name (world, "A"), at);
+	g_assert_cmpfloat (hypotf (at[0], at[2]), <, 14.0f);
 	g_test_message ("fear of up to %.2f, %u left, loaded %u times", fear, left, loads);
 	g_assert_cmpfloat (fear, >, 0.1);
 	g_assert_true (loads > 0 || left < 29);
@@ -551,6 +593,7 @@ main (int   argc,
 	g_test_add_func ("/fighter/mind", test_mind);
 	g_test_add_func ("/fighter/cover", test_cover);
 	g_test_add_func ("/fighter/teams", test_teams);
+	g_test_add_func ("/fighter/round", test_round);
 	g_test_add_func ("/fighter/grenade", test_grenade);
 	g_test_add_func ("/fighter/tracking", test_tracking);
 	g_test_add_func ("/fighter/state", test_state);

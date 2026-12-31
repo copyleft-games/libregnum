@@ -732,7 +732,8 @@ gboolean lrg_life_hurt (LrgLife       *self,
  * @goal: (nullable) (array fixed-size=3): where it is to go; %NULL lets it go
  * @pace: how fast, m/s; 0 for a walk
  *
- * It goes there unless it has to flee, and stays there until it is let go.
+ * It goes there unless it has to flee, and stays there until it is let go.  A species whose
+ * number `shy` is 0 does not flee from anything while it is sent (since 0.56).
  *
  * Returns: %FALSE when there is none, or for no place
  *

@@ -171,6 +171,9 @@ gboolean lrg_trail_find (LrgTrail      *self,
  * @print: the one that one stands at
  * @reach: m to where one sees the next
  * @now: s of the level
+ * @wanted: (nullable) (scope call) (closure user_data): which ones count; %NULL for all: then who
+ *   wears the same shoes misleads them, themselves too
+ * @user_data: for @wanted
  * @out: (out caller-allocates): the last of the same sole that can be seen from there
  *
  * Returns: %FALSE where the trail ends
@@ -182,6 +185,8 @@ gboolean lrg_trail_follow (LrgTrail            *self,
                            const LrgTrailPrint *print,
                            gdouble              reach,
                            gdouble              now,
+                           LrgTrailFunc         wanted,
+                           gpointer             user_data,
                            LrgTrailPrint       *out);
 
 /**

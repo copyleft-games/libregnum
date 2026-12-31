@@ -114,6 +114,8 @@ lrg_trail_follow (LrgTrail            *self,
                   const LrgTrailPrint *print,
                   gdouble              reach,
                   gdouble              now,
+                  LrgTrailFunc         wanted,
+                  gpointer             user_data,
                   LrgTrailPrint       *out)
 {
 	const LrgTrailPrint *best = NULL;
@@ -124,8 +126,7 @@ lrg_trail_follow (LrgTrail            *self,
 	{
 		const LrgTrailPrint *one = &self->prints[i];
 
-		/* who follows goes by the shape: that somebody else wears the same shoes misleads them */
-		if (one->number <= print->number || one->sole != print->sole || (best != NULL && one->number < best->number) || !is_seen (one, print->at, reach, now))
+		if (one->number <= print->number || one->sole != print->sole || (best != NULL && one->number < best->number) || !is_seen (one, print->at, reach, now) || (wanted != NULL && !wanted (one, user_data)))
 			continue;
 		best = one;
 	}

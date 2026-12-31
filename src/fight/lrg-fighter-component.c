@@ -29,6 +29,7 @@
 #include "../substance/lrg-flight.h"
 #include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-parts.h"
+#include "../world3d/components/lrg-nav-agent-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-fighter-component.h"
@@ -56,6 +57,8 @@ struct _LrgFighterComponent
 	LrgFighterMind   mind;
 	LrgFighterView   view;
 	gboolean         begun;
+	gboolean         rounds;       /* they go round something */
+	gboolean         left_round;   /* the side on which they went round something */
 	gboolean         has_post;     /* somebody said where */
 	gdouble          health;
 	gdouble          misses;       /* since the last step */
@@ -67,6 +70,7 @@ struct _LrgFighterComponent
 	gboolean         covered;
 	LrgTrailPrint    print;        /* the last one they went by; number 0 for none */
 	gdouble          pulled;       /* s since the trigger was let go */
+	gdouble          bare;         /* s that nothing is in the chamber */
 	gboolean         pulls;
 	gchar           *save_id;
 
@@ -197,10 +201,15 @@ look_for_cover (LrgFighterComponent *self,
 	LrgDynamicsWorld   *physics = lrg_world3d_get_physics (world);
 	const gfloat        eye[3] = { (gfloat) foe[0], (gfloat) foe[1] + 0.3f, (gfloat) foe[2] };
 	const gfloat        here[3] = { (gfloat) self->view.at[0], (gfloat) self->view.at[1] + LOW, (gfloat) self->view.at[2] };
+	const gfloat        there[3] = { (gfloat) self->cover[0], (gfloat) self->cover[1] + LOW, (gfloat) self->cover[2] };
+	const gboolean      had = self->has_cover && hypot (self->cover[0] - self->view.at[0], self->cover[2] - self->view.at[2]) < 12.0;
 	guint               r, i;
 
-	self->has_cover = FALSE;
 	self->covered = lrg_fighter_component_stops (self, eye, here);
+	/* who has chosen a place gets there, as long as it is still good */
+	if (had && !self->covered && lrg_fighter_component_stops (self, eye, there))
+		return;
+	self->has_cover = FALSE;
 	if (physics == NULL || self->covered)
 		return;
 	for (r = 0; r < G_N_ELEMENTS (rings) && !self->has_cover; r++)
@@ -447,7 +456,7 @@ look_for_prints (LrgFighterComponent *self,
 	{
 		if (hypot (self->print.at[0] - self->view.at[0], self->print.at[2] - self->view.at[2]) > 1.5)
 			return;
-		if (lrg_trail_follow (lrg_trail_of (world), &self->print, PRINT_SEEN, now, &next))
+		if (lrg_trail_follow (lrg_trail_of (world), &self->print, PRINT_SEEN, now, is_wanted, self, &next))
 		{
 			self->print = next;
 			return;
@@ -465,7 +474,8 @@ look_for_prints (LrgFighterComponent *self,
 static void
 look_at_gun (LrgFighterComponent *self,
              LrgFirearmComponent *gun,
-             LrgShooterComponent *shooter)
+             LrgShooterComponent *shooter,
+             gdouble              step)
 {
 	LrgAction       *action = gun != NULL ? lrg_firearm_component_get_action (gun) : NULL;
 	LrgActionReading now;
@@ -492,13 +502,13 @@ look_at_gun (LrgFighterComponent *self,
 	lrg_action_read (action, &now);
 	self->view.busy = now.hand != LRG_ACTION_HAND_NONE;
 	self->view.jammed = now.jam != LRG_ACTION_JAM_NONE;
-	self->view.rounds = spec.kind == LRG_ACTION_KIND_REVOLVER ? now.left : now.loaded ? now.left + 1u : 0u;
-	/* working the bolt is part of the shot */
-	if ((spec.kind == LRG_ACTION_KIND_BOLT || spec.kind == LRG_ACTION_KIND_PUMP) && !now.loaded && now.left > 0 && !self->view.jammed)
+	self->view.rounds = now.left + (now.loaded && spec.kind != LRG_ACTION_KIND_REVOLVER ? 1u : 0u);
+	/* an action that works by itself is empty for a moment after each shot; one that stays so, or
+	 * that hands have to work, needs a hand.  With an open bolt nothing is ever in there. */
+	self->bare = now.loaded || spec.kind == LRG_ACTION_KIND_REVOLVER || spec.open_bolt || self->view.jammed || self->view.busy ? 0.0 : self->bare + step;
+	if (now.left > 0 && self->bare > (spec.kind == LRG_ACTION_KIND_BOLT || spec.kind == LRG_ACTION_KIND_PUMP ? 0.02 : 0.3))
 	{
-		self->view.rounds = now.left;
-		if (!self->view.busy)
-			(void) lrg_action_do (action, LRG_ACTION_HAND_RACK);
+		(void) lrg_action_do (action, now.held_open ? LRG_ACTION_HAND_RELEASE : LRG_ACTION_HAND_RACK);
 		self->view.busy = TRUE;
 	}
 }
@@ -576,6 +586,62 @@ turn_to (LrgLife       *life,
 	_lrg_life_set_heading (life, id, new_);
 }
 
+/* Round what stands in the way, for who has no nav-agent to find one: the direction that is free
+ * and turns off least, on the side that was taken before. */
+static void
+steer (LrgFighterComponent *self,
+       LrgWorld3D          *world,
+       guint                body,
+       gdouble             *goal)
+{
+	static const gdouble turns[] = { 0.0, 0.45, 0.9, 1.35, 1.8, 2.3 };
+	LrgDynamicsWorld    *physics = lrg_world3d_get_physics (world);
+	const gdouble       *at = self->view.at;
+	const gdouble        x = goal[0] - at[0], z = goal[2] - at[2], far = sqrt (x * x + z * z), look = MIN (far, 2.0);
+	guint                n, i, k;
+
+	if (physics == NULL || !(far > 0.3))
+		return;
+	/* who goes round something stays on that side until the way is free: straight on first, then all
+	 * turns to that side, and only then the others.  Who begins takes the smaller turn. */
+	for (n = 0; n < 2u * G_N_ELEMENTS (turns); n++)
+	{
+		i = self->rounds ? n % G_N_ELEMENTS (turns) : n / 2u;
+		k = self->rounds ? n / G_N_ELEMENTS (turns) : n % 2u;
+		{
+			const gdouble side = (k == 0) == self->left_round ? 1.0 : -1.0;
+			const gdouble c = lrg_det_cos (turns[i]), s = side * lrg_det_sin (turns[i]);
+			const gdouble way[2] = { (x * c - z * s) / far, (x * s + z * c) / far };
+			gboolean      free_ = TRUE;
+			gint          edge;
+
+			/* both shoulders, below the hips: a low wall is in the way, too */
+			for (edge = -1; edge <= 1 && free_; edge += 2)
+			{
+				const gfloat from[3] = { (gfloat) (at[0] - 0.3 * edge * way[1]), (gfloat) at[1] + 0.6f, (gfloat) (at[2] + 0.3 * edge * way[0]) };
+				const gfloat to[3] = { (gfloat) (way[0] * look), 0.0f, (gfloat) (way[1] * look) };
+				LrgRayHit    hit;
+				LrgEntity3D *what;
+
+				if (!lrg_dynamics_world_raycast (physics, from, to, 1.0f, G_MAXUINT32, body, &hit))
+					continue;
+				what = lrg_world3d_find_body_entity (world, hit.body);
+				free_ = what != NULL && lrg_entity3d_get_component (what, LRG_TYPE_CREATURE_COMPONENT) != NULL;
+			}
+			if (!free_)
+				continue;
+			self->rounds = i > 0;
+			if (i > 0)
+			{
+				self->left_round = side > 0.0;
+				goal[0] = at[0] + way[0] * look;
+				goal[2] = at[2] + way[1] * look;
+			}
+			return;
+		}
+	}
+}
+
 static void
 lrg_fighter_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -639,7 +705,7 @@ lrg_fighter_component_fixed_update (LrgComponent *component,
 	self->misses = 0.0;
 	self->view.hurt = MAX (self->health - now.health, 0.0);
 	self->health = now.health;
-	look_at_gun (self, gun, (LrgShooterComponent *) shooter);
+	look_at_gun (self, gun, (LrgShooterComponent *) shooter, (gdouble) step);
 	if (self->wait > 0)
 		self->wait--;
 	else
@@ -659,6 +725,8 @@ lrg_fighter_component_fixed_update (LrgComponent *component,
 
 	lrg_fighter_think (&self->mind, &self->nature, &self->view, (gdouble) step, &order);
 
+	if (order.goes && lrg_entity3d_get_component (entity, LRG_TYPE_NAV_AGENT_COMPONENT) == NULL)
+		steer (self, world, body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT, order.goal);
 	(void) lrg_life_send (life, id, order.goes ? order.goal : self->view.at, order.goes ? order.pace : 0.0);
 	if (order.looks && !order.goes)
 		turn_to (life, id, now.heading, now.position, order.look, (gdouble) step);
@@ -735,7 +803,7 @@ lrg_fighter_component_set_post (LrgFighterComponent *self,
  * Saving
  * ========================================================================== */
 
-#define NUMBERS 28u
+#define NUMBERS 29u
 
 static void
 list_numbers (LrgFighterComponent  *self,
@@ -751,6 +819,7 @@ list_numbers (LrgFighterComponent  *self,
 	out[i++] = &self->health;
 	out[i++] = &self->misses;
 	out[i++] = &self->pulled;
+	out[i++] = &self->bare;
 	for (k = 0; k < 3; k++)
 	{
 		out[i++] = &self->mind.last[k];
@@ -783,8 +852,8 @@ save_state (LrgSimStateful *stateful,
 	list_numbers (self, numbers);
 	lrg_state_buffer_write_uint32 (buffer, VERSION);
 	lrg_state_buffer_write_uint8 (buffer, (guint8) self->mind.does);
-	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->begun ? 1u : 0u) | (self->mind.knows ? 2u : 0u) | (self->mind.down ? 4u : 0u) | (self->told ? 8u : 0u) | (self->has_cover ? 16u : 0u) | (self->covered ? 32u : 0u)
-	                                                | (self->pulls ? 64u : 0u)));
+	lrg_state_buffer_write_uint32 (buffer, ((self->begun ? 1u : 0u) | (self->mind.knows ? 2u : 0u) | (self->mind.down ? 4u : 0u) | (self->told ? 8u : 0u) | (self->has_cover ? 16u : 0u) | (self->covered ? 32u : 0u)
+	                                                | (self->pulls ? 64u : 0u) | (self->left_round ? 128u : 0u) | (self->rounds ? 256u : 0u)));
 	lrg_state_buffer_write_uint32 (buffer, self->mind.burst);
 	lrg_state_buffer_write_uint32 (buffer, self->mind.left);
 	lrg_state_buffer_write_uint32 (buffer, self->wait);
@@ -804,12 +873,13 @@ load_state (LrgSimStateful  *stateful,
 {
 	LrgFighterComponent *self = LRG_FIGHTER_COMPONENT (stateful);
 	const guint32        version = lrg_state_buffer_read_uint32 (buffer);
-	const guint8         does = lrg_state_buffer_read_uint8 (buffer), flags = lrg_state_buffer_read_uint8 (buffer);
+	const guint8         does = lrg_state_buffer_read_uint8 (buffer);
+	const guint32        flags = lrg_state_buffer_read_uint32 (buffer);
 	guint32              counts[6];
 	guint64              luck;
 	gdouble              values[NUMBERS + 1u];
 	gdouble             *numbers[NUMBERS];
-	gboolean             good = version == VERSION && does <= LRG_FIGHTER_DOES_FLEE && flags < 128u;
+	gboolean             good = version == VERSION && does <= LRG_FIGHTER_DOES_FLEE && flags < 512u;
 	guint                i;
 
 	for (i = 0; i < G_N_ELEMENTS (counts); i++)
@@ -838,6 +908,8 @@ load_state (LrgSimStateful  *stateful,
 	self->has_cover = (flags & 16u) != 0;
 	self->covered = (flags & 32u) != 0;
 	self->pulls = (flags & 64u) != 0;
+	self->left_round = (flags & 128u) != 0;
+	self->rounds = (flags & 256u) != 0;
 	self->mind.burst = counts[0];
 	self->mind.left = counts[1];
 	self->wait = counts[2];

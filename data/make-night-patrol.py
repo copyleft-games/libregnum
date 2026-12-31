@@ -37,7 +37,7 @@ nodes:
   - name: Wind
     transform: {location: [0, -0.1, -4]}
     components:
-      - {type: air-flow3d, props: {size-x: 60, size-y: 16, size-z: 50, cell: 0.5, wind-speed: 0.8, wind-heading: 0, turbulence: 0.7, seed: 4}}
+      - {type: air-flow3d, props: {size-x: 60, size-y: 16, size-z: 50, cell: 0.5, wind-speed: 1.3, wind-heading: 0, turbulence: 0.7, seed: 4}}
   - name: Air
     transform: {location: [0, 6, -4]}
     components:
@@ -56,9 +56,9 @@ nodes:
       - {type: landscape3d, props: {landscape-path: night/camp.landscape.yaml, solid: true}}
   # snow that keeps what steps on it
   - name: Snow
-    transform: {location: [0, 0, -5]}
+    transform: {location: [9, 0, -6]}
     components:
-      - {type: ground3d, props: {size-x: 52, size-z: 34, cell: 0.1, soil: snow, depth: 0.14, terrain: Land, drawn: all, spray: 0}}
+      - {type: ground3d, props: {size-x: 66, size-z: 36, cell: 0.1, soil: snow, depth: 0.14, terrain: Land, drawn: all, spray: 0}}
 """
 
 
@@ -99,12 +99,13 @@ def person(name: str, who: str, x: float, z: float, team: str, gun: str, prefab:
 
 def write() -> str:
     out: str = HEAD + fire()
-    out += wall("Wall0", 4.6, -3.4, 0.25, 2.6, 1.15) + wall("Wall1", -3.2, -5.2, -0.10, 2.4, 1.05) + wall("Wall2", 11.5, -9.0, 1.35, 3.0, 1.25)
+    out += wall("Wall0", 4.6, -3.4, 0.25, 2.6, 1.15) + wall("Wall1", -3.2, -5.2, -0.10, 2.4, 1.05) + wall("Wall2", 11.5, -9.0, 1.5708, 3.0, 2.1)
     out += crate("Crate0", -2.2, 0.35, 2.3, 0.3) + crate("Crate1", -3.1, 0.35, 2.5, -0.2) + crate("Crate2", -2.6, 1.05, 2.4, 0.1)
     out += person("Guard", "alex", 1.1, 1.2, "camp", "GuardGun", "rifle-556", ", foes: soldier, courage: 0.45")
     out += person("Patrol", "sam", -13.0, 3.0, "camp", "PatrolGun", "rifle-556", ", foes: soldier, courage: 0.6")
     out += person("Stranger", "alex", -17.0, -9.0, "", "StrangerGun", "pistol-9mm", "")
-    out += ("  - name: SmokeGrenade\n    transform: {location: [11.0, 1.4, -9.6]}\n    prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}\n")
+    for i in range(2):
+        out += (f"  - name: SmokeGrenade{i}\n    transform: {{location: [{14 + i}, 1.4, -9.6]}}\n    prefab: {{source: explosives/smoke-grenade.rprefab, storage: reference}}\n")
     return out
 
 

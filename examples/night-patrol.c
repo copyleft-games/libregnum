@@ -16,6 +16,7 @@
 
 #include "lrg-example-drive.h"
 
+#define WAKES   (17.5)        /* s: until then the guard dozes, and the patrol is far off */
 #define MISSES  (0.55f)       /* m that the stranger shoots beside them: he wants to get away */
 
 typedef struct
@@ -29,13 +30,13 @@ typedef struct
 	LrgFighterComponent *mind[2];
 	LrgFirearmComponent *gun[3];
 	LrgShooterComponent *shooter;        /* of the stranger */
-	LrgGrenadeComponent *tin;
+	LrgGrenadeComponent *tins[2];
 	LrgFighterDoes       does[2];
 	guint                did[2];         /* a bit for each thing they did */
 	guint                shots[3];
 	gdouble              tracked;        /* s: since then the patrol follows the trail, 0 before */
 	gdouble              begins;         /* s at which the first shot fell, 0 before */
-	gboolean             thrown;
+	guint                thrown;
 	guint                leg;            /* of the way of the stranger */
 	gfloat               at[3];
 	gfloat               yaw;
@@ -46,8 +47,8 @@ typedef struct
 
 /* past the camp to a wall; and from there into the wood */
 static const Place way[] = {
-	{ -17.0f, -9.0f }, { -9.0f, -9.8f }, { -1.0f, -10.4f }, { 7.0f, -10.8f }, { 12.4f, -10.2f }, { 12.5f, -9.1f },
-	{ 14.5f, -10.6f }, { 18.0f, -14.0f }, { 23.0f, -18.0f }, { 30.0f, -24.0f }
+	{ -17.0f, -9.0f }, { -9.0f, -9.8f }, { -1.0f, -10.4f }, { 7.0f, -11.4f }, { 12.4f, -11.4f }, { 12.6f, -8.8f },
+	{ 17.0f, -9.6f }, { 22.0f, -11.5f }, { 28.0f, -15.0f }, { 36.0f, -20.0f }
 };
 #define HIDES (5u)            /* the leg that ends behind the wall */
 
@@ -75,10 +76,16 @@ open_night (ExampleDrive *drive)
 			night->mind[i] = LRG_FIGHTER_COMPONENT (lrg_entity3d_get_component (night->who[i], LRG_TYPE_FIGHTER_COMPONENT));
 	}
 	night->shooter = LRG_SHOOTER_COMPONENT (lrg_entity3d_get_component (night->who[2], LRG_TYPE_SHOOTER_COMPONENT));
-	night->tin = LRG_GRENADE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (drive->world, "SmokeGrenade"), LRG_TYPE_GRENADE_COMPONENT));
-	g_object_set (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (night->tin)), LRG_TYPE_RIGID_BODY_COMPONENT), "gravity-factor", 0.0f, NULL);
-	lrg_entity3d_set_visible (lrg_component_get_entity (LRG_COMPONENT (night->tin)), FALSE);
-	g_object_set (night->tin, "fuse", 1.6, NULL);
+	for (i = 0; i < 2u; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("SmokeGrenade%u", i);
+		LrgEntity3D      *entity = lrg_world3d_find_by_name (drive->world, name);
+
+		night->tins[i] = LRG_GRENADE_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_GRENADE_COMPONENT));
+		g_object_set (lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT), "gravity-factor", 0.0f, NULL);
+		lrg_entity3d_set_visible (entity, FALSE);
+		g_object_set (night->tins[i], "fuse", 1.2, NULL);
+	}
 	lrg_entity3d_get_world_position (night->who[2], night->at);
 	lrg_flame_component_set_offline (drive->world, TRUE);
 }
@@ -140,10 +147,12 @@ step_night (ExampleDrive *drive)
 	{
 		LrgFighterView view;
 
+		lrg_component_set_enabled (LRG_COMPONENT (night->mind[i]), clock >= WAKES);
+
 		g_object_get (night->mind[i], "does", &night->does[i], NULL);
 		night->did[i] |= 1u << night->does[i];
 		lrg_fighter_component_get_view (night->mind[i], &view);
-		if (i == 1 && lrg_grenade_component_has_gone_off (night->tin) && !view.sees)
+		if (i == 1 && lrg_grenade_component_has_gone_off (night->tins[0]) && !view.sees)
 			night->lost++;
 	}
 	if (night->tracked <= 0.0 && night->does[1] == LRG_FIGHTER_DOES_TRACK)
@@ -151,7 +160,7 @@ step_night (ExampleDrive *drive)
 	/* once he has found something his round is forgotten */
 	if (night->tracked <= 0.0)
 	{
-		const Place  *to = &round[clock < 11.0 ? 0 : clock < 14.0 ? 1 : 2];
+		const Place  *to = &round[clock < WAKES + 0.5 ? 0 : clock < WAKES + 3.0 ? 1 : 2];
 		const gdouble post[3] = { (gdouble) to->x, 0.0, (gdouble) to->z };
 
 		lrg_fighter_component_set_post (night->mind[1], post);
@@ -165,41 +174,52 @@ step_night (ExampleDrive *drive)
 		(void) walk (night, HIDES, 2.1f);
 	else if (night->leg == HIDES)
 	{
-		const gfloat near = hypotf (patrol[0] - night->at[0], patrol[2] - night->at[2]);
+		/* out at the end of the wall for some shots, and back behind it: from when to when */
+		static const struct
+		{
+			gdouble from, to;
+		} peeks[] = { { 0.0, 1.9 }, { 4.6, 6.3 } };
+		const gfloat  near = hypotf (patrol[0] - night->at[0], patrol[2] - night->at[2]);
+		gdouble       since;
+		gfloat        out = -8.8f;
+		gboolean      shoots = FALSE;
 
-		face (night, patrol);
-		if (night->begins <= 0.0 && night->tracked > 0.0 && near < 9.0f)
+		if (night->begins <= 0.0 && night->tracked > 0.0 && near < 10.5f)
 			night->begins = clock;
-		g_object_set (night->shooter, "raised", night->tracked > 0.0 && near < 13.0f, NULL);
+		since = night->begins > 0.0 ? clock - night->begins : 0.0;
+		for (i = 0; night->begins > 0.0 && i < G_N_ELEMENTS (peeks); i++)
+			if (since >= peeks[i].from && since < peeks[i].to)
+			{
+				out = -6.9f;
+				shoots = since > peeks[i].from + 0.8 && fmod (since - peeks[i].from, 0.3) < 0.15;
+			}
+		night->at[2] += CLAMP (out - night->at[2], -3.2f * DRIVE_STEP, 3.2f * DRIVE_STEP);
+		lrg_entity3d_set_position (night->who[2], night->at);
+		face (night, patrol);
+		g_object_set (night->shooter, "raised", night->begins > 0.0 && since < 8.0, NULL);
 		lrg_shooter_component_aim_at (night->shooter, aim);
+		lrg_firearm_component_set_trigger (night->gun[2], shoots);
 		if (night->begins > 0.0)
 		{
-			const gdouble since = clock - night->begins;
-
-			/* five, a pause, four more */
-			lrg_firearm_component_set_trigger (night->gun[2], (since < 3.0 || (since > 5.4 && since < 7.6)) && fmod (since, 0.55) < 0.2);
-			if (since > 3.6 && !night->thrown)
+			/* one to each end of the wall */
+			if (night->thrown < 2u && since > (night->thrown == 0 ? 2.6 : 7.2))
 			{
-				LrgEntity3D *tin = lrg_component_get_entity (LRG_COMPONENT (night->tin));
-				const gfloat from[3] = { night->at[0] - 0.4f, night->at[1] + 1.75f, night->at[2] - 0.2f };
-				const gfloat goes[3] = { -4.4f, 2.6f, 2.0f };
+				static const gfloat goes[2][3] = { { 0.5f, 2.4f, 2.3f }, { 0.5f, 2.4f, -2.4f } };
+				LrgEntity3D        *tin = lrg_component_get_entity (LRG_COMPONENT (night->tins[night->thrown]));
+				const gfloat        from[3] = { night->at[0] + 0.5f, night->at[1] + 1.6f, night->at[2] };
 
 				lrg_entity3d_set_position (tin, from);
 				g_object_set (lrg_entity3d_get_component (tin, LRG_TYPE_RIGID_BODY_COMPONENT), "gravity-factor", 1.0f, NULL);
 				lrg_entity3d_set_visible (tin, TRUE);
-				(void) lrg_grenade_component_throw (night->tin, goes);
-				night->thrown = TRUE;
+				(void) lrg_grenade_component_throw (night->tins[night->thrown], goes[night->thrown]);
+				night->thrown++;
 			}
-			if (since > 11.0)
-			{
-				lrg_firearm_component_set_trigger (night->gun[2], FALSE);
-				g_object_set (night->shooter, "raised", FALSE, NULL);
+			if (since > 8.8)
 				night->leg++;
-			}
 		}
 	}
 	else if (night->leg > HIDES)
-		(void) walk (night, G_N_ELEMENTS (way) - 1u, 2.4f);
+		(void) walk (night, G_N_ELEMENTS (way) - 1u, 3.0f);
 }
 
 static void
@@ -225,7 +245,7 @@ look_night (ExampleDrive *drive,
 	guint         scene, k;
 
 	lrg_entity3d_get_world_position (night->who[1], patrol);
-	scene = clock < 6.5 ? 0u : clock < 13.5 ? 1u : since < 0.0 ? (night->tracked > 0.0 && clock > night->tracked + 1.0 ? 3u : 2u) : since < 3.4 ? 4u : since < 12.5 ? 5u : since < 19.0 ? 6u : 7u;
+	scene = clock < 6.0 ? 0u : clock < 16.0 ? 1u : since < 0.0 ? (night->tracked > 0.0 && clock > night->tracked + 1.0 ? 3u : 2u) : since < 3.4 ? 4u : since < 12.5 ? 5u : since < 19.0 ? 6u : 7u;
 	*fov = 42.0f;
 	switch (scene)
 	{
@@ -305,8 +325,8 @@ write_night (ExampleDrive *drive)
 
 	if (drive->frame < 3)
 		return;
-	one = g_strdup_printf ("The patrol %s", night->does[1] == LRG_FIGHTER_DOES_WAIT ? (drive->clock < 11.0 ? "is on watch" : "makes his round") : tell (night->does[1]));
-	two = g_strdup_printf ("The guard at the fire %s", night->does[0] == LRG_FIGHTER_DOES_WAIT ? "is on watch" : tell (night->does[0]));
+	one = g_strdup_printf ("The patrol %s", night->does[1] == LRG_FIGHTER_DOES_WAIT ? (drive->clock < WAKES ? "is far off" : "makes his round") : tell (night->does[1]));
+	two = g_strdup_printf ("The guard at the fire %s", night->does[0] == LRG_FIGHTER_DOES_WAIT ? (drive->clock < WAKES ? "dozes" : "is on watch") : tell (night->does[0]));
 	example_drive_panel (drive, 50.0f, 896.0f, 800.0f, 130.0f);
 	example_drive_write (drive, FALSE, 80.0f, 910.0f, amber, one);
 	example_drive_write (drive, FALSE, 80.0f, 962.0f, white, two);

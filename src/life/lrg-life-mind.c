@@ -674,6 +674,9 @@ choose_flight (LrgLife  *self,
 	gboolean       seen = FALSE;
 	guint          i;
 
+	/* who cares nothing for its safety and was sent somewhere goes there: fighter3d decides for it */
+	if (c->sent && !(LIFE_NUMBERS (self, c)[SPECIES_SHY] > 0.0))
+		return FALSE;
 	if (!(fear >= (c->action == LRG_LIFE_ACTION_FLEE || c->action == LRG_LIFE_ACTION_HIDE ? CALM : ALARMED)))
 		return FALSE;
 	for (i = 0; i < c->n_percepts; i++)
