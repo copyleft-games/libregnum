@@ -23,7 +23,7 @@ nodes:
   - name: Air
     transform: {location: [0, 6, 0]}
     components:
-      - {type: air-sound3d, props: {size-x: 40, size-y: 14, size-z: 40, cell: 1, full-scale: 126, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 40, size-y: 14, size-z: 40, cell: 1, full-scale: 131, ears: speakers}}
   - name: Floor
     transform: {location: [0, -0.5, 0]}
     components:
