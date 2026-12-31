@@ -21,6 +21,10 @@ G_GNUC_INTERNAL SmokeDraw * _lrg_smoke_draw_new     (void);
 /* On the thread of the window, if there is one. */
 G_GNUC_INTERNAL void        _lrg_smoke_draw_free    (SmokeDraw       *self);
 G_GNUC_INTERNAL gboolean    _lrg_smoke_draw_prewarm (SmokeDraw       *self);
+/* How much lamps count for it, 1 as made. Below that it is also as dark as the night is: large
+ * clouds far over a fire, which a glow near the road would not show. */
+G_GNUC_INTERNAL void        _lrg_smoke_draw_set_lamps (SmokeDraw     *self,
+                                                     gfloat           lamps);
 
 /* Forgets the puffs of the last picture; then each puff of this one is added, and all of
  * them are given to the renderer as things of @component, which has to own @self. Beyond

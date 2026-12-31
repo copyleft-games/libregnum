@@ -29,6 +29,7 @@
 #include "lrg-flame-private.h"
 #include "lrg-flame-sound.h"
 #include "lrg-open-air.h"
+#include "../explosive/lrg-casing.h"
 #include "../explosive/lrg-snuff.h"
 
 #define FLAME_LOG_DOMAIN "Libregnum-Flame"
@@ -162,6 +163,8 @@ _lrg_flame_systems_know (void)
 {
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_FLAMES, "what burns in a fire3d is burning gas that sways, puffs, leans in the wind and smokes; off: small pictures of flames");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_FLAMES, "4 to 40 ms of the graphics card a step for each fire, by its cells");
+	lrg_substance_part_register (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "the casing of a charge or grenade breaks into pieces that fly and hit as bullets do; off: blast only");
+	lrg_substance_part_set_cost (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "some 2 ms once, for 260 pieces");
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "fires and charges use up the oxygen of the open air, and the wind brings more; off: outside of rooms there is always enough");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "1 us a step for 64 clouds");
 }

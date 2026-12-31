@@ -57,6 +57,17 @@ G_GNUC_INTERNAL void     _lrg_air_gun_component_save_flying (LrgAirGunComponent 
 G_GNUC_INTERNAL gboolean _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
                                                              LrgStateBuffer     *buffer);
 
+/* A piece of @load that flies from @from at once, for who has no gun: @reach m of air take it to
+ * 1 / e of its speed.  FALSE: the level, or this, went away over it. */
+G_GNUC_INTERNAL gboolean _lrg_air_gun_component_fragment   (LrgAirGunComponent *self,
+                                                            const LrgLoad      *load,
+                                                            gdouble             reach,
+                                                            const gfloat       *from,
+                                                            const gfloat       *way,
+                                                            guint               shooter,
+                                                            gdouble             time,
+                                                            gboolean            heard);
+
 /* A case that is thrown out: a body with its own look and its own way. */
 typedef struct
 {

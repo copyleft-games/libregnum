@@ -2879,6 +2879,32 @@ _lrg_air_gun_component_shoot (LrgAirGunComponent *self,
 	return still_there (self, world, entity);
 }
 
+gboolean
+_lrg_air_gun_component_fragment (LrgAirGunComponent *self,
+                                 const LrgLoad      *load,
+                                 gdouble             reach,
+                                 const gfloat       *from,
+                                 const gfloat       *way,
+                                 guint               shooter,
+                                 gdouble             time,
+                                 gboolean            heard)
+{
+	LrgEntity3D                  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D                   *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	g_autoptr(LrgAirGunComponent) keep = g_object_ref (self);
+	g_autoptr(LrgEntity3D)        keep_entity = NULL;
+	g_autoptr(LrgWorld3D)         keep_world = NULL;
+
+	if (world == NULL)
+		return FALSE;
+	keep_entity = g_object_ref (entity);
+	keep_world = g_object_ref (world);
+	load_profile (self);
+	lrg_shot_profile_set (self->profile, "bullet-reach", reach);
+	(void) fly_balanced (self, world, entity, lrg_air_sound_bus_get (world), rules_anyway (self, world), load, from, way, time, shooter, heard);
+	return still_there (self, world, entity);
+}
+
 guint
 _lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
                                    guint               index,

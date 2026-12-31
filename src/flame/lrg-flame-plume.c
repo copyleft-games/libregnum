@@ -80,9 +80,9 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
 	/* g Q / (pi cp rho T) */
 	puff.flux = (gfloat) (9.81 * MAX (fume->watts, 0.0) / (G_PI * 1005.0 * 1.2 * 293.15));
 	puff.smoke = (gfloat) fume->smoke;
-	/* soot is black, mist is white, between them is the grey of wood */
-	puff.dark = shade < 0.5f ? 1.0f - (shade - 0.03f) / 0.47f : -(shade - 0.5f) / 0.36f;
-	puff.dark = CLAMP (puff.dark, -1.0f, 1.0f);
+	/* what is drawn is as light as smoke of tires, 0.86, less 0.95 of @dark; mist is whiter */
+	puff.dark = shade < 0.75f ? (1.0f - shade / 0.86f) / 0.95f : -0.5f * (shade - 0.75f) / 0.25f;
+	puff.dark = CLAMP (puff.dark, -0.5f, 1.0f);
 	puff.seed = 64.0f * luck (self);
 	puff.sway[0] = 2.0f * luck (self) - 1.0f;
 	puff.sway[1] = 2.0f * luck (self) - 1.0f;
@@ -197,6 +197,7 @@ _lrg_flame_plume_init (LrgFlamePlume *self)
 {
 	self->puffs = g_array_new (FALSE, FALSE, sizeof (Puff));
 	self->draw = _lrg_smoke_draw_new ();
+	_lrg_smoke_draw_set_lamps (self->draw, 0.12f);
 	self->rng = 0x706c756d65ull;
 }
 
