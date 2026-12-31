@@ -172,6 +172,13 @@
    fun:iris_disk_cache_store*
 }
 {
+   mesa-iris-disk-cache-padding-written
+   Memcheck:User
+   fun:blob_write_bytes
+   ...
+   fun:iris_disk_cache_store*
+}
+{
    mesa-iris-disk-cache-padding-value8
    Memcheck:Value8
    ...
