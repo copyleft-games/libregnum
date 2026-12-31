@@ -286,7 +286,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"armor-test", "A soft vest, a plate of steel and one of ceramic, against what gets worse.",
-		"armor-test.rlevel", 70.0, sizeof (Armor), open_armor, step_armor, look_armor, write_armor, check_armor
+		"armor-test.rlevel", 56.0, sizeof (Armor), open_armor, step_armor, look_armor, write_armor, check_armor
 	};
 
 	return example_drive_main (argc, argv, &show);

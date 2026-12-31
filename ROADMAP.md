@@ -1,10 +1,18 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## Recently Shipped
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
+
+### v0.53.0: what a bullet does
+
+Third track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).
+
+- **Bullets with parts**: hard cores, hollow noses, incendiaries and explosives, by the switch `projectiles`; ceramic that breaks cores and is broken by them; three sets of armour; water that breaks rifle bullets, sand that flies.
+- **Gelatine**: `gelatin3d`. Examples `gel-test`, `hard-targets`, `armor-test`, `water-and-sand`.
+- **Remaining**: fragments of explosive bullets (0.55); jacketed pistol bullets stop 10 to 20 cm short in gelatine; a .308 jacket always breaks when it turns.
 
 ### v0.52.0: firearms
 

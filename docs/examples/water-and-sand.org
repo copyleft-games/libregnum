@@ -1,0 +1,62 @@
+#+title: Water and Sand
+#+description: examples/water-and-sand.c: what water and sand do to bullets, and bullets to them
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T10:30:00-05:00
+#+updated: 2026-12-31T10:30:00-05:00
+#+version: 0.53
+
+* Water and Sand
+:PROPERTIES:
+:CUSTOM_ID: water-and-sand
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Water and Sand
+#+end_quote
+
+Four guns shoot down into a tank of three metres. Then a pistol is fired under water, and three guns shoot into sand.
+
+[[file:images/water-and-sand.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: water-and-sand-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/water-and-sand
+build/release/examples/water-and-sand --film water-and-sand.mp4
+build/release/examples/water-and-sand --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]]. The level is =data/water-and-sand.rlevel=.
+
+** What comes of it
+:PROPERTIES:
+:CUSTOM_ID: water-and-sand-results
+:END:
+| | Leaves with | Slower than 100 m/s after |
+|-+-------------+---------------------------|
+| .45 ACP | 256 m/s | 0.50 m |
+| 5.56 mm | 964 m/s | 0.70 m |
+| .308 | 840 m/s | 0.79 m |
+| .50 BMG | 849 m/s | 1.79 m |
+| .45 ACP, under water | 202 m/s | 0.36 m |
+
+- Four times the speed brings 5.56 mm hardly further: it turns and breaks.
+- Under water the barrel is full, and the bullet has to push that out before it.
+- Sand: holes of 8, 14 and 25 mm for .45, .308 and .50, and what flew out lies round them.
+
+** A tank in a level
+:PROPERTIES:
+:CUSTOM_ID: water-and-sand-tank
+:END:
+The water is a =liquid3d= whose cells of 12.5 cm fit the walls, filled by a =liquid-source3d= with =fill=. What is seen as water is a clear cube, and that has an =air-surface3d= with =solid: false=: else it would be a block that leaves no room for water.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: water-and-sand-see-also
+:END:
+- [[file:../modules/firearm/projectiles.org::#firearm-projectiles-water][Water]] and [[file:../modules/firearm/projectiles.org::#firearm-projectiles-sand][sand]]
+- [[file:tnt-craters.org][Craters]]

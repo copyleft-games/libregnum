@@ -85,6 +85,7 @@ A name is looked for in the folders of =LRG_CARTRIDGE_PATH=, then =data/cartridg
 | =45-acp-fmj= | 230 grains, full metal jacket, 255 m/s |
 | =45-acp-jhp= | 230 grains, hollow point, 265 m/s |
 | =5-56x45-tracer= | burns red from 0.06 s on for 1.8 s |
+| 13 more since 0.53 | [[file:projectiles.org::#firearm-projectiles-kinds][armour piercing, incendiary, soft points and others]] |
 
 A gun is loaded with one by =cartridge= of its [[file:firearm.org::#firearm-file-component][=firearm3d=]], or by =lrg_firearm_with_cartridge()=. It has to fit the chamber.
 
@@ -120,8 +121,9 @@ parts:
 | =part= | =core=, =jacket=, =penetrator=, =tip=, =hollow= or =payload= |
 | =material=, =mass= | a [[file:../substance/index.org][material]] and kg; a =hollow= has neither |
 | =width=, =length= | m, not more than those of the whole; a =hollow= has both, and is drawn |
+| =acts= | only of a =payload=: =none=, =burns= (an incendiary) or =bursts= (an explosive); since 0.53 |
 
-*In 0.52 only mass, shape and drag count.* Parts are read, checked and handed out, but a hollow point does not open yet and a penetrator goes through no more than its weight does: walls and bodies see one lump, as before.
+Mass, shape and drag always count. The parts do with the switch =projectiles=: [[file:projectiles.org][what a bullet is made of]].
 
 | Function | |
 |----------+-|

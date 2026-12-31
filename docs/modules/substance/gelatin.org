@@ -1,0 +1,104 @@
+#+title: Ballistic gelatine
+#+description: gelatin3d: a clear block that swells, keeps the track of each bullet, and shows what is left of it
+#+authors: Zach Podbielniak
+#+categories: libregnum substance
+#+created: 2026-12-31T10:30:00-05:00
+#+updated: 2026-12-31T10:30:00-05:00
+#+version: 0.53
+
+* Ballistic gelatine
+:PROPERTIES:
+:CUSTOM_ID: gelatin
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Ballistic gelatine
+#+end_quote
+
+A block of 10 % gelatine at 4 °C, as laboratories shoot at. It goes by the laws of [[file:wounds.org][soft tissue]], so a block and a body agree.
+
+#+begin_src yaml
+nodes:
+  - name: Block
+    transform: {location: [0, 1.2, -3]}
+    components:
+      - {type: gelatin3d, props: {size-x: 0.15, size-y: 0.15, size-z: 0.40}}
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.075, half-extent-y: 0.075, half-extent-z: 0.20}}
+#+end_src
+
+Its long side lies along Z. Bullets of an =air-gun3d= or a =firearm3d= go in; without a body nothing hits it.
+
+| Property | Default | |
+|----------+---------+-|
+| =size-x=, =size-y=, =size-z= | 0.15, 0.15, 0.40 | m; another size is another block, with nothing in it |
+| =swells= | on | whether its skin is seen to swell |
+| =tracks= | | how many are in it, pieces that broke off counted (only read) |
+
+The signal =shot (track)= says that something went in. Tracks are kept by both ways to save.
+
+** What is seen
+:PROPERTIES:
+:CUSTOM_ID: gelatin-seen
+:END:
+- *For some milliseconds* a hollow opens behind the bullet and falls in again. Slow the game down some 500 times to see it. The skin bulges over it.
+- *Afterwards* the torn track stays, with the bullet at its end: whole, turned base first, opened like a mushroom, or in pieces.
+
+** Checked with
+:PROPERTIES:
+:CUSTOM_ID: gelatin-checked
+:END:
+| Bullet | Here | Others |
+|--------+------+--------|
+| 4.5 mm ball of steel at 180 m/s | the test that such a block has to pass | 8.5 +- 1 cm (quoted) |
+| 9 mm hollow point | 35 cm | 30 to 38 (quoted) |
+| .45 hollow point | 34 cm | 29 to 36 (quoted) |
+| 9 mm, .45, jacketed | 51, 49 cm | 60 to 70 are common for both: *too short* |
+| 5.56 mm, .308 | turn after 10 to 15 cm; the first is in pieces then | Fackler 1988 (quoted) |
+
+"Quoted": not looked up in the first source here. A .308 with a full jacket breaks here; many of them stay whole in life.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: gelatin-api
+:END:
+| Function | |
+|----------+-|
+| =lrg_gelatin_component_new()=, =lrg_gelatin_component_get_gelatin()= | the component, and what is in it |
+| =lrg_gelatin_component_strike()= | shoots at it with a bullet of your own, in the world |
+| =lrg_gelatin_component_clear()= | a new block |
+| =lrg_gelatin_new()=, =lrg_gelatin_get_size()= | a block without a level |
+| =lrg_gelatin_shoot()= | one bullet; it is changed to what comes out behind |
+| =lrg_gelatin_get_n_tracks()=, =lrg_gelatin_get_track()= | =LrgGelatinTrack=: depth, speed, what the bullet weighs and measures at its end, the widest hollow |
+| =lrg_gelatin_get_sample()= | =LrgGelatinSample=: the same place by place |
+| =lrg_gelatin_get_bullet()= | where it is at a time |
+| =lrg_gelatin_get_hollow()= | how wide the hollow is at a place and a time |
+| =lrg_gelatin_is_moving()= | whether one is still open |
+| =lrg_gelatin_displace()= | where a place of the block is while it swells |
+| =lrg_gelatin_clear()= | takes all tracks out |
+
+#+begin_src c
+static gdouble
+how_deep (void)
+{
+	g_autoptr(LrgGelatin)    block = lrg_gelatin_new (0.15, 0.15, 0.6);
+	g_autoptr(LrgProjectile) bullet = lrg_projectile_find ("45-jhp-230", NULL);
+	const gdouble            from[3] = { 0.0, 0.0, 0.3 }, way[3] = { 0.0, 0.0, -1.0 };
+	LrgGelatinTrack          track;
+	LrgLoad                  load;
+	gdouble                  yaw = 0.02;
+
+	lrg_projectile_make_load (bullet, 265.0, &load);
+	(void) lrg_gelatin_shoot (block, NULL, from, way, 0.0, &load, &yaw);
+	return lrg_gelatin_get_track (block, 0, &track) ? track.depth : 0.0;
+}
+#+end_src
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: gelatin-limits
+:END:
+- A hollow is round. That of a bullet that lies across is flat in life.
+- Tracks do not know of each other: a second bullet beside the first one goes as deep.
+- The block does not move, crack or fall off its table.
+
+Example: [[file:../../examples/gel-test.org][Seven Bullets in Gelatine]].

@@ -1,0 +1,62 @@
+#+title: Seven Bullets in Gelatine
+#+description: examples/gel-test.c: what .45, 9 mm, 5.56 and .308 do in a block of gelatine, 800 times slower
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T10:30:00-05:00
+#+updated: 2026-12-31T10:30:00-05:00
+#+version: 0.53
+
+* Seven Bullets in Gelatine
+:PROPERTIES:
+:CUSTOM_ID: gel-test
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Seven Bullets in Gelatine
+#+end_quote
+
+Four guns on posts shoot at a block of gelatine of 60 cm with a rule before it, the pistol of the pattern of 1911 first. After each shot the bullet is taken out and looked at, or the track is, when it broke.
+
+[[file:images/gel-test.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: gel-test-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/gel-test
+build/release/examples/gel-test --film gel-test.mp4
+build/release/examples/gel-test --self-test
+#+end_src
+
+The options are those of [[file:corner-drift.org::#corner-drift-build][Tight Turns and a Drift]]. The level is =data/gel-test.rlevel=.
+
+** What comes of it
+:PROPERTIES:
+:CUSTOM_ID: gel-test-results
+:END:
+| | Deep | Wide | The hollow |
+|-+------+------+------------|
+| .45 ACP, full metal jacket | 49 cm | 11.5 mm | 6 cm |
+| .45 ACP, hollow point | 34 cm | 17.7 mm | 7 cm |
+| 9 mm, full metal jacket | 51 cm | 9.0 mm | 7 cm |
+| 9 mm, hollow point | 35 cm | 14.2 mm | 8 cm |
+| 5.56 mm, full metal jacket | 35 cm | broke | 14 cm |
+| .308, full metal jacket | 39 cm | broke | 17 cm |
+| .308, open tip | 28 cm | broke | 16 cm |
+
+A hollow point gives way sooner and stops sooner. Rifle bullets do most when they turn sideways, a hand's breadth in; the open tip does not wait for that. How right this is says [[file:../modules/substance/gelatin.org::#gelatin-checked][the page of the block]].
+
+** How it is slow
+:PROPERTIES:
+:CUSTOM_ID: gel-test-slow
+:END:
+=drive->slow= takes shorter steps of the world, down to 1/48000 s, so everything in between is worked out and not drawn between two pictures. The program only listens to =shot= of the =gelatin3d= and asks =lrg_gelatin_get_track()=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: gel-test-see-also
+:END:
+- [[file:../modules/firearm/projectiles.org][What a bullet is made of]]
+- [[file:armor-test.org][Vests and Plates]]

@@ -1,0 +1,146 @@
+#+title: What a bullet is made of
+#+description: Hard cores, hollow noses, incendiaries and explosives, and what steel, stone, armour, water and sand do to them
+#+authors: Zach Podbielniak
+#+categories: libregnum firearm
+#+created: 2026-12-31T10:30:00-05:00
+#+updated: 2026-12-31T10:30:00-05:00
+#+version: 0.53
+
+* What a bullet is made of
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Firearms]]* > What a bullet is made of
+#+end_quote
+
+Without the switch =projectiles= a bullet is a lump of lead in a jacket, as before 0.53. With it, it is what its [[file:cartridge.org::#firearm-cartridge-projectile][file]] says: a core that is harder than the plate goes on alone, a hollow nose opens in what is wet, something in it burns.
+
+#+begin_src yaml
+materials: {trajectory: true, projectiles: true}
+nodes:
+  - name: Rifle
+    components:
+      - {type: firearm3d, props: {firearm: rifle-308, cartridge: 7-62x51-ap}}
+    children:
+      - name: Muzzle
+        components:
+          - {type: air-gun3d}
+  - name: Plate
+    transform: {location: [0, 0, -10]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0064}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0032]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: hardened-armour-steel}}
+#+end_src
+
+It works with an =air-gun3d= that has a =firearm3d= above it, and with nothing else. The panel needs the part =breaking= for a hole that is seen.
+
+** Kinds
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles-kinds
+:END:
+| Part | What it does |
+|------+--------------|
+| =core= of lead | flattens on what is harder; its =yield-strength= is what it bears |
+| =penetrator= | goes on alone when the layer presses harder than the shell bears, =shell-holds= times. On what is as hard as itself it breaks, on what is much harder it crumbles |
+| =hollow= | the nose opens from some 215 m/s on in gelatine, tissue and water; wider, slower, less deep |
+| =payload= with =acts: burns= | on something hard: a flash, sparks, heat for the =fire3d= of the level |
+| =payload= with =acts: bursts= | the same with the wave of an =air-charge3d= |
+
+| Cartridges | |
+|------------+-|
+| =9x19-fmj=, =9x19-jhp=, =45-acp-fmj=, =45-acp-jhp=, =357-magnum-jsp= | pistols |
+| =5-56x45-fmj=, =5-56x45-steel-tip=, =5-56x45-tracer= | rifles |
+| =7-62x51-fmj=, =-steel-tip=, =-ap=, =-api=, =-otm= | the same rifle, five bullets |
+| =50-bmg-ball=, =-api=, =-heiap= | |
+
+Masses and speeds are as published. What a core measures inside is not printed anywhere, and is a guess in most of the files; each says so.
+
+** Against what
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles-against
+:END:
+| Target | What happens | Checked with |
+|--------+--------------+--------------|
+| plate of 500 HB | 7.62 mm ball stops from 5.7 mm on, armour piercing from 11 | plates of level III are sold with 6 to 6.5 mm |
+| 12 mm of armour steel | armour piercing gets through from 740 m/s on | 650 to 840 m/s on steels like it (quoted) |
+| 15 mm of mild steel | ball stays in it, everything with steel in it goes through | nothing |
+| 8 cm of concrete | ball, steel tip and armour piercing leave a crater, the heavier core of the incendiary goes through; a second shot on the same place goes through always | nothing for these cores; the law is the NDRC's |
+| ceramic | breaks the core, and is broken itself for 5 cm round: =ceramic-spacing= of [[file:../substance/failure.org][failure-panel3d]], =armour-spacing= of clothes | level IV asks for one shot of 10.8 g at 878 m/s |
+| gelatine | [[file:../substance/gelatin.org][a page of its own]] | 9 mm and .45 hollow points 30 to 38 cm (quoted) |
+| somebody | [[file:../substance/wounds.org::#wounds-armour][armour and wounds]] | |
+
+"Quoted" is a number that many print and that was not looked up in its first source here.
+
+A panel of layers has a front: =made-of= names them from +X, +Y or +Z on. Ceramic behind its cloth is worth much less, in life too.
+
+** Water
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles-water
+:END:
+A =liquid3d= or an ocean slows bullets by its density, breaks those of rifles, and shows a splash and a trail of bubbles that rise.
+
+| 30 degrees down into water | Speed | Slower than 100 m/s after |
+|----------------------------+-------+---------------------------|
+| .45 ACP | 256 m/s | 0.50 m |
+| 5.56 mm | 964 m/s | 0.70 m |
+| .308 | 840 m/s | 0.79 m |
+| .50 | 849 m/s | 1.79 m |
+
+- A muzzle under water has a barrel full of it. The gun has to push that out first: .45 ACP leaves with 203 m/s instead of 256.
+- What stands in a tank and is only seen, like a cube that is drawn as water, needs an =air-surface3d= with =solid: false=; else the liquid has no room.
+
+** Sand and soil
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles-sand
+:END:
+On =ground3d= a bullet throws up a crater by the [[file:../ground/index.org][law of its charges]], with a third of its energy (a guess), and what flies comes down again: 8 mm deep for .45, 14 for .308, 25 for .50 at 40 degrees. A crater needs columns that are smaller than it: =cell= 0.01 to 0.02. Below 10 degrees it glances off as before.
+
+** Signals and functions
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles-api
+:END:
+| Signal of =air-gun3d= | |
+|-----------------------+-|
+| =goes-off (point, heat, blast, time)= | an incendiary or an explosive one hit something hard; J |
+| =splashes (point, energy, time)= | one went into a liquid |
+
+| Function | |
+|----------+-|
+| =lrg_projectile_make_load()= | the =LrgLoad= of a projectile at a speed, for =lrg_failure_panel_strike()= and =lrg_gelatin_shoot()= |
+| =lrg_load_follow()= | what goes on behind a mark: slower, lighter, or only the core |
+| =lrg_load_is_bare()= | whether it is only a core |
+| =lrg_load_go_through_liquid()= | a way through water |
+| =lrg_load_get_backface()= | how deep armour that holds it is pushed into clay |
+| =lrg_projectile_acts_get_type()=, =lrg_projectile_piece_get_type()= | =LrgProjectileActs= and =LrgProjectilePiece= |
+
+What a plate does to a bullet, without a level:
+
+#+begin_src c
+static gboolean
+goes_through (void)
+{
+	g_autoptr(LrgProjectile)   bullet = lrg_projectile_find ("7-62-ap-166", NULL);
+	g_autoptr(LrgFailurePanel) plate = lrg_failure_panel_new (0.3, 0.3, FALSE);
+	g_autoptr(GArray)          marks = NULL;
+	LrgLoad                    load;
+
+	lrg_projectile_make_load (bullet, 878.0, &load);
+	lrg_failure_panel_add_layer (plate, (LrgSubstanceAskFunc) lrg_substance_ask, lrg_substance_library_get (lrg_substance_library_get_default (), "hardened-armour-steel", NULL), 0.0064, 0.0);
+	marks = lrg_failure_panel_strike (plate, &load);
+	return g_array_index (marks, LrgFailureMark, 0).through;
+}
+#+end_src
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: firearm-projectiles-limits
+:END:
+- Cores are struck head on or at a slant, but do not break in the middle.
+- What bursts is one wave and a flash. Its fragments come with the grenades of a later version.
+- A flash is seen in the level; it blinds nobody.
+- What breaks off a rifle bullet in water is not followed further.
+- A saved =firearm3d= of 0.52 is not read: the gun is new, and a warning says so.
+
+Seen in [[file:../../examples/hard-targets.org][Hard Targets]], [[file:../../examples/armor-test.org][Vests and Plates]], [[file:../../examples/gel-test.org][Seven Bullets in Gelatine]] and [[file:../../examples/water-and-sand.org][Water and Sand]].
