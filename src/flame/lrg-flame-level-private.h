@@ -49,6 +49,12 @@ G_GNUC_INTERNAL void         _lrg_flame_level_give    (FlameLevel       *self,
 G_GNUC_INTERNAL void         _lrg_flame_level_turn    (FlameLevel       *self,
                                                        guint            *round,
                                                        gfloat            dt);
+/* A charge of @tnt kg goes off at @at: gas that burns, as much of it as @shows says, and the wind
+ * that it makes in the fires round it. */
+G_GNUC_INTERNAL void         _lrg_flame_level_burst   (FlameLevel       *self,
+                                                       const gfloat     *at,
+                                                       gdouble           tnt,
+                                                       gdouble           shows);
 /* Everything that was given burns for @dt s. */
 G_GNUC_INTERNAL void         _lrg_flame_level_step    (FlameLevel       *self,
                                                        gfloat            dt);

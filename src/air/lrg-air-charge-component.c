@@ -10,6 +10,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "../explosive/lrg-snuff-private.h"
+#include "../flame/lrg-flame-level-private.h"
 #include "lrg-air-charge-component.h"
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-flow-private.h"
@@ -59,6 +61,7 @@ struct _LrgAirChargeComponent
 	GArray         *panes;           /* Doomed */
 	LrgEntity3D    *flash;
 	gdouble         flash_until;
+	guint           flame_round;
 };
 
 /* A pane that the wave breaks when it gets there. */
@@ -310,7 +313,9 @@ show_flash (LrgAirChargeComponent *self,
 	lrg_air_surface_component_set_solid (surface, FALSE);
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (surface));
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (light));
-	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
+	/* burning gas is drawn as that where the system is on */
+	if (!_lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)))))
+		lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
 	lrg_entity3d_set_position (self->flash, at);
 	lrg_world3d_add_entity (world, self->flash);
 	self->flash_until = self->when + 0.05 * MAX (cbrt (tnt), 0.7);
@@ -429,6 +434,8 @@ explode (LrgAirChargeComponent *self,
 	if (!_lrg_air_net_is_guest (world))
 		doom_panes (self, world, at, tnt);
 	stir (self, world, at, tnt);
+	/* the host says which fires go out */
+	(void) _lrg_snuff_level (world, entity, self->field, at, tnt, on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR, shows, !_lrg_air_net_is_guest (world));
 	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, worth, self->when);
 }
 
@@ -452,6 +459,9 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	keep_entity = g_object_ref (entity);
 	keep_world = g_object_ref (world);
 	time = lrg_world3d_get_fixed_time (world);
+	/* its ball of fire goes on, also where nothing else burns */
+	if (self->gone && time < self->when + 12.0 && _lrg_flame_level_of (world, FALSE) != NULL)
+		_lrg_flame_level_turn (_lrg_flame_level_of (world, FALSE), &self->flame_round, step);
 	if (!self->started)
 	{
 		gfloat at[3];

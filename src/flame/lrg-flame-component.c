@@ -27,7 +27,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
-#include "lrg-flame-component.h"
+#include "lrg-flame-component-private.h"
 #include "lrg-open-air.h"
 #include "lrg-room-fire-private.h"
 #include "lrg-flame-level-private.h"
@@ -602,6 +602,28 @@ lrg_flame_component_put_out (LrgFlameComponent *self)
 	g_return_if_fail (LRG_IS_FLAME_COMPONENT (self));
 	set_lit (self, FALSE);
 	self->gives = 0.0;
+}
+
+gboolean
+_lrg_flame_component_describe (LrgFlameComponent *self,
+                               gdouble           *watts,
+                               gdouble           *wide)
+{
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)) || !(self->gives > 0.0))
+		return FALSE;
+	*watts = self->gives;
+	*wide = MAX (2.0 * (gdouble) self->radius, (gdouble) self->length);
+	return TRUE;
+}
+
+void
+_lrg_flame_component_blow_out (LrgFlameComponent *self)
+{
+	const gboolean burnt = self->lit || self->state.phase == LRG_BURN_PHASE_BURNING;
+
+	lrg_flame_component_put_out (self);
+	if (burnt)
+		g_signal_emit (self, signals[SIGNAL_WENT_OUT], 0, FALSE);
 }
 
 LrgBurnPhase
