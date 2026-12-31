@@ -618,6 +618,95 @@ test_roots_wolf (void)
     g_assert_cmpuint (n_ik, ==, 4);
 }
 
+/* The node that draws the skin: none in a rig without a transform of its
+ * own on the mesh, the armature's scale and turn in a Quaternius export. */
+static void
+test_roots_skin_mesh_transform (void)
+{
+    g_autofree gchar       *path = temp_path ("skin-mesh.glb");
+    g_autofree gchar       *wolf = find_wolf ();
+    g_autoptr(GError)       error = NULL;
+    g_autoptr(LrgGltfInfo)  info = NULL;
+    gfloat                  t[3];
+    gfloat                  r[4];
+    gfloat                  s[3];
+
+    /* "Body" hangs under the armature and has nothing of its own */
+    test_glb_write_multi_root_rig (path, TRUE);
+    info = lrg_gltf_info_new_from_file (path, &error);
+    g_assert_no_error (error);
+    g_assert_true (lrg_gltf_info_get_skin_mesh_transform (info, t, r, s));
+    g_assert_cmpfloat_with_epsilon (t[0], 1.0, EPS);
+    g_assert_cmpfloat_with_epsilon (t[1], 2.0, EPS);
+    g_assert_cmpfloat_with_epsilon (t[2], 3.0, EPS);
+    g_assert_cmpfloat_with_epsilon (fabs (r[0]), 0.70710678, EPS);
+    g_assert_cmpfloat_with_epsilon (s[1], 100.0, 1e-2);
+    g_unlink (path);
+
+    if (wolf != NULL)
+    {
+        g_autoptr(LrgGltfInfo) wolf_info = lrg_gltf_info_new_from_file (wolf, &error);
+
+        g_assert_no_error (error);
+        g_assert_true (lrg_gltf_info_get_skin_mesh_transform (wolf_info, NULL, NULL, s));
+        g_assert_cmpfloat_with_epsilon (s[0], 100.0, 1e-2);
+    }
+}
+
+/* With a window: the bind pose of a loaded wolf is where its clips are, so
+ * a posed wolf keeps the size of the loaded one. */
+static void
+test_roots_bind_pose_matches_clips (void)
+{
+    g_autofree gchar            *found = find_wolf ();
+    /* the asset manager refuses names that climb out of its folders */
+    g_autofree gchar            *path = found != NULL ? g_canonicalize_filename (found, NULL) : NULL;
+    g_autoptr(GError)            error = NULL;
+    g_autoptr(LrgAssetManager)   manager = NULL;
+    GrlModel                    *model;
+    Model                       *raw;
+    GPtrArray                   *clips;
+    gint                         idle;
+    gint                         b;
+
+    if (path == NULL)
+    {
+        g_test_skip ("wolf.glb not found (set " WOLF_ENV ")");
+        return;
+    }
+    if (g_getenv ("DISPLAY") == NULL && g_getenv ("WAYLAND_DISPLAY") == NULL)
+    {
+        g_test_skip ("no display");
+        return;
+    }
+    SetConfigFlags (FLAG_WINDOW_HIDDEN);
+    InitWindow (64, 64, "bind pose");
+    if (!IsWindowReady ())
+    {
+        g_test_skip ("no graphics context");
+        return;
+    }
+
+    manager = lrg_asset_manager_new ();
+    model = lrg_asset_manager_load_model (manager, path, &error);
+    g_assert_no_error (error);
+    clips = lrg_asset_manager_load_model_animations (manager, path, &error);
+    g_assert_no_error (error);
+    raw = grl_model_get_handle (model);
+    idle = find_clip (clips, WOLF_CLIP);
+    g_assert_cmpint (idle, >=, 0);
+    for (b = 0; b < (gint)raw->skeleton.boneCount; b++)
+    {
+        const Transform *bind = &raw->skeleton.bindPose[b];
+        const Transform *pose = pose_of (clips, (guint)idle, 0, b);
+
+        g_assert_cmpfloat_with_epsilon (bind->scale.x / pose->scale.x, 1.0, 0.05);
+        g_assert_cmpfloat (fabs (bind->translation.y - pose->translation.y), <, 1.0);
+    }
+    g_clear_object (&manager);
+    CloseWindow ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -635,6 +724,8 @@ main (int   argc,
     g_test_add_func ("/gltf-animation-roots/bone-count-mismatch", test_roots_bone_count_mismatch);
     g_test_add_func ("/gltf-animation-roots/asset-manager", test_roots_asset_manager);
     g_test_add_func ("/gltf-animation-roots/wolf", test_roots_wolf);
+    g_test_add_func ("/gltf-animation-roots/skin-mesh-transform", test_roots_skin_mesh_transform);
+    g_test_add_func ("/gltf-animation-roots/bind-pose", test_roots_bind_pose_matches_clips);
 
     return g_test_run ();
 }

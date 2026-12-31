@@ -16,6 +16,12 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** Unreleased
+:PROPERTIES:
+:CUSTOM_ID: changelog-unreleased
+:END:
+- *Fixed*: skinned glTF models whose mesh node is scaled or turned (most Blender and FBX exports) were posed at the wrong size since raylib 6.2. =lrg_asset_manager_load_model()= repairs their bind pose with the new =lrg_gltf_info_fix_bind_pose()= ([[file:modules/graphics/gltf-info.org::#multi-root-animation-fix][page]]).
+
 ** 0.54.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-54-0

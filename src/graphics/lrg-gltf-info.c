@@ -88,6 +88,8 @@ struct _LrgGltfInfo
     GArray    *joints;       /* gint node index per joint of skins[0] */
     guint      node_count;
     guint      skin_count;
+    gint       skin_mesh_node;       /* first node drawing skins[0], or -1 */
+    gboolean   has_inverse_binds;    /* skins[0] has inverseBindMatrices */
     gboolean   uses_draco;
     gboolean   is_binary;
 };
@@ -135,6 +137,7 @@ lrg_gltf_info_init (LrgGltfInfo *self)
     self->meshes = g_ptr_array_new_with_free_func (gltf_mesh_free);
     self->animations = g_ptr_array_new_with_free_func (g_free);
     self->joints = g_array_new (FALSE, FALSE, sizeof (gint));
+    self->skin_mesh_node = -1;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -790,6 +793,9 @@ parse_nodes (LrgGltfInfo *self,
             return FALSE;
         for (j = 0; children != NULL && j < json_array_get_length (children); j++)
             self->nodes[json_array_get_int_element (children, j)].parent = (gint)i;
+        if (self->skin_mesh_node < 0 && json_object_has_member (node, "mesh") &&
+            json_object_has_member (node, "skin") && json_object_get_int_member (node, "skin") == 0)
+            self->skin_mesh_node = (gint)i;
     }
 
     if (self->skin_count > 0)
@@ -799,6 +805,7 @@ parse_nodes (LrgGltfInfo *self,
 
         if (skin == NULL || !get_array (skin, "joints", &joints, error))
             return FALSE;
+        self->has_inverse_binds = json_object_has_member (skin, "inverseBindMatrices");
         for (j = 0; joints != NULL && j < json_array_get_length (joints); j++)
         {
             gint node_index = (gint)json_array_get_int_element (joints, j);
@@ -1661,4 +1668,97 @@ lrg_gltf_info_fix_animation_roots (LrgGltfInfo *self,
             patched++;
     }
     return patched;
+}
+
+/* skin_mesh_transform:
+ * The decomposed world transform of the node that draws the first skin. */
+static gboolean
+skin_mesh_transform (LrgGltfInfo *self,
+                     Transform   *out)
+{
+    gfloat m[16];
+    Matrix world;
+
+    if (self->skin_mesh_node < 0)
+        return FALSE;
+    node_world_matrix (self, self->skin_mesh_node, m);
+    world = (Matrix){
+        m[0], m[4], m[8],  m[12],
+        m[1], m[5], m[9],  m[13],
+        m[2], m[6], m[10], m[14],
+        m[3], m[7], m[11], m[15]
+    };
+    matrix_decompose (world, out);
+    return TRUE;
+}
+
+gboolean
+lrg_gltf_info_get_skin_mesh_transform (LrgGltfInfo *self,
+                                       gfloat      *out_translation,
+                                       gfloat      *out_rotation,
+                                       gfloat      *out_scale)
+{
+    Transform w;
+
+    g_return_val_if_fail (LRG_IS_GLTF_INFO (self), FALSE);
+
+    if (!skin_mesh_transform (self, &w))
+        return FALSE;
+    if (out_translation != NULL)
+    {
+        out_translation[0] = w.translation.x;
+        out_translation[1] = w.translation.y;
+        out_translation[2] = w.translation.z;
+    }
+    if (out_rotation != NULL)
+    {
+        out_rotation[0] = w.rotation.x;
+        out_rotation[1] = w.rotation.y;
+        out_rotation[2] = w.rotation.z;
+        out_rotation[3] = w.rotation.w;
+    }
+    if (out_scale != NULL)
+    {
+        out_scale[0] = w.scale.x;
+        out_scale[1] = w.scale.y;
+        out_scale[2] = w.scale.z;
+    }
+    return TRUE;
+}
+
+gboolean
+lrg_gltf_info_fix_bind_pose (LrgGltfInfo *self,
+                             GrlModel    *model)
+{
+    Model    *raw;
+    Transform w;
+    gint      b;
+
+    g_return_val_if_fail (LRG_IS_GLTF_INFO (self), FALSE);
+    g_return_val_if_fail (GRL_IS_MODEL (model), FALSE);
+
+    /* Before 6.2 raylib took the bind pose from the joints' world
+     * transforms; without inverse bind matrices it still does. */
+    if (!LRG_GLTF_RAYLIB_POSES_ALL_ROOTS || !self->has_inverse_binds ||
+        !skin_mesh_transform (self, &w))
+        return FALSE;
+    if (v3_dot (w.translation, w.translation) < 1e-12f && fabsf (w.rotation.w) > 0.9999999f &&
+        fabsf (w.scale.x - 1.0f) < 1e-6f && fabsf (w.scale.y - 1.0f) < 1e-6f &&
+        fabsf (w.scale.z - 1.0f) < 1e-6f)
+        return FALSE;
+    raw = grl_model_get_handle (model);
+    if (raw == NULL || raw->skeleton.bindPose == NULL ||
+        (guint)raw->skeleton.boneCount != self->joints->len)
+        return FALSE;
+
+    for (b = 0; b < (gint)raw->skeleton.boneCount; b++)
+    {
+        Transform *bind = &raw->skeleton.bindPose[b];
+        Vector3    t = v3_rotate (v3_mul (bind->translation, w.scale), w.rotation);
+
+        bind->rotation = quat_multiply (w.rotation, bind->rotation);
+        bind->translation = (Vector3){ t.x + w.translation.x, t.y + w.translation.y, t.z + w.translation.z };
+        bind->scale = v3_mul (bind->scale, w.scale);
+    }
+    return TRUE;
 }

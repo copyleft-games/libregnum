@@ -464,4 +464,61 @@ guint
 lrg_gltf_info_fix_animation_roots (LrgGltfInfo *self,
                                    GPtrArray   *clips);
 
+/**
+ * lrg_gltf_info_get_skin_mesh_transform:
+ * @self: an #LrgGltfInfo
+ * @out_translation: (out caller-allocates) (array fixed-size=3) (optional):
+ *   translation x, y, z
+ * @out_rotation: (out caller-allocates) (array fixed-size=4) (optional):
+ *   rotation quaternion x, y, z, w
+ * @out_scale: (out caller-allocates) (array fixed-size=3) (optional):
+ *   scale x, y, z
+ *
+ * The decomposed world transform of the first node that draws a mesh with
+ * the first skin. glTF ignores it (the joints alone place a skinned mesh),
+ * but raylib bakes it into the vertices, which its bind poses have to know
+ * about, see lrg_gltf_info_fix_bind_pose().
+ *
+ * Returns: %TRUE when such a node exists (outputs untouched otherwise)
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_gltf_info_get_skin_mesh_transform (LrgGltfInfo *self,
+                                       gfloat      *out_translation,
+                                       gfloat      *out_rotation,
+                                       gfloat      *out_scale);
+
+/**
+ * lrg_gltf_info_fix_bind_pose:
+ * @self: the #LrgGltfInfo of the file @model was loaded from
+ * @model: a freshly loaded model
+ *
+ * Repairs the bind pose raylib 6.2 gives a skinned glTF model whose mesh
+ * node is transformed.
+ *
+ * raylib multiplies the world transform W of the mesh node into the
+ * vertices, and since 6.2 reads the bind pose from the inverse bind
+ * matrices, which belong to the untransformed vertices. A mesh and an
+ * armature that both carry the scale 100 of a Blender or FBX export were
+ * then scaled twice as soon as an animation posed them. This left-composes
+ * W onto every bone's bind pose, so bind pose and vertices agree again.
+ * Exact for a uniform scale.
+ *
+ * Nothing happens when W is the identity, when the skin has no inverse
+ * bind matrices (raylib then uses the joints' world transforms, which are
+ * right) or with an older raylib. All meshes of the skin are taken to
+ * share the transform of the first. Call it once per loaded model:
+ * lrg_asset_manager_load_model() does so for .glb and .gltf files.
+ *
+ * Returns: %TRUE when the bind pose changed
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_gltf_info_fix_bind_pose (LrgGltfInfo *self,
+                             GrlModel    *model);
+
 G_END_DECLS

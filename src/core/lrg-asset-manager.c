@@ -2314,6 +2314,17 @@ lrg_asset_manager_load_model (LrgAssetManager  *self,
         return NULL;
     }
 
+    /* raylib 6.2 bakes the mesh node's transform into skinned vertices but
+     * not into their bind pose. */
+    if (g_str_has_suffix (key, ".glb") || g_str_has_suffix (key, ".gltf") ||
+        g_str_has_suffix (key, ".GLB") || g_str_has_suffix (key, ".GLTF"))
+    {
+        g_autoptr(LrgGltfInfo) info = lrg_gltf_info_new_from_file (key, NULL);
+
+        if (info != NULL && lrg_gltf_info_get_joint_count (info) > 0)
+            lrg_gltf_info_fix_bind_pose (info, model);
+    }
+
     /* Importer settings: scale, up axis, normals. */
     {
         g_autoptr(LrgAssetMeta) meta = meta_for_path (self, key);
