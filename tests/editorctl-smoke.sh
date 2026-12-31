@@ -997,6 +997,15 @@ check 'blast give a grenade' "$(ctl blast give frag --node Line)" 'thing: frag'
 check 'blast run throw' "$(ctl blast run Line 'throw=[10,6,0]' seconds=1 --wait -o json)" 'is thrown'
 check 'blast problems' "$(ctl blast problems)" 'kind: flames'
 
+# People with guns.
+check 'fight give' "$(ctl fight give veteran --node Line team=red)" 'preset: veteran'
+check 'fight list' "$(ctl fight list -o json)" '"presets"'
+check 'fight info' "$(ctl fight info Line -o json)" '"does"'
+check 'fight run --wait' "$(ctl fight run seconds=1 --wait -o json)" '"sides"'
+check 'fight run with smoke' "$(ctl fight run seconds=1 'smoke=[3,0,0]' --wait -o json)" '"fighters"'
+check 'fight problems' "$(ctl fight problems)" 'kind: gun'
+check 'life show fighters' "$(ctl life show fighters overlay=fight)" 'page: fighters'
+
 # People on foot.
 check 'foot wear' "$(ctl foot wear boot --node Line)" 'footwear: boot'
 check 'foot list' "$(ctl foot list -o json)" '"snowshoe"'

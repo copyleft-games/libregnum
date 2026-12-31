@@ -52,6 +52,7 @@ While the level plays, all of it is of that moment. Else it is of a copy of the 
 | =none= | |
 | =wants= | a box around each creature in the colour of what it does something about, its name and action, and a line to where it goes |
 | =senses= | of the selected one: how far to the sides it sees, and a line to all it has noticed, with the sense. The line ends where it /thinks/ that is |
+| =fight= | who fights, their footprints and smoke; of the selected one range, cover and whom they see: [[file:fighters.org][Fighters]] |
 | =scent= | puffs in the air as circles, marks on the ground as crosses, from blue, faint, to red, the strongest here |
 | =land= | places, who may use them, herds, homes and regions |
 

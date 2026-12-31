@@ -140,6 +140,7 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Fire, flames, smoke, embers, burning houses, heat shimmer | `references/fire.md` | `fire info`, `fire run`, `fire problems` |
 | Grenades, smoke screens, TNT against fires, oil wells, extinguishers | `references/explosives.md` | `blast info`, `blast run`, `blast problems` |
 | Guns, ammunition, recoil, jams, bullet drop, brass | `references/firearms.md` | `firearm info`, `firearm fire`, `firearm problems` |
+| People with guns who hide, shoot, search and follow prints | `references/life.md` | `fight give`, `fight info`, `fight run`, `fight problems` |
 | Walking on terrain, footwear, footprints, footstep sound, slipping | `references/on-foot.md` | `foot wear`, `foot info`, `foot problems` |
 | Cars, engines, gearboxes, tires, roads that grip more or less | `references/vehicles.md` | `vehicle create`, `vehicle problems`, `vehicle drive`, `vehicle state` |
 | Soft ground, ruts, mud, craters, heaps, ditches | `references/ground.md` | `ground create`, `ground stroke`, `ground probe`, `ground try` |
