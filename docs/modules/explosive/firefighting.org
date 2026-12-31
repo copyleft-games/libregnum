@@ -175,7 +175,7 @@ The 0.21 was fitted to that table. The least is that of the table, too; Rasbash 
 
 | | Published | Here |
 |-+-----------+------|
-| 30 cm of petrol under spray (Rasbash 1986) | not with less than 130 g/m2 s; 2 to 12 s; a flame lights it again at once | the same least; under 12 s with 180; lights again |
+| 30 cm of petrol under spray (Rasbash 1986) | not with less than 130 g/m2 s; 2 to 12 s; a flame lights it again at once | the same least; 3.6 s with 180 (the 3 s in which a spray mixes were chosen for this); lights again |
 | Diesel with 267 g/m2 s (Rasbash 1986) | a large upsurge in the first 1 to 2 s, out some seconds later | flares in the first 2 s, out within 10 s |
 | Kerosene, the least that cools it (Rasbash 1986) | 100 to 300 g/m2 s, by the size of drops | 100 |
 | Foam, ICAO level B and C | out within 60 s with 2.5 l/min m2 on 4.5 m2 and with 1.56 on 7.32 m2 | within 60 s |

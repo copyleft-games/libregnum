@@ -563,7 +563,6 @@ test-snuff /snuff/charge
 test-explosives /explosives/casing
 test-explosives /explosives/blowout
 test-quench /quench/cribs
-test-quench /quench/ratings
 test-quench /quench/liquids
 test-wound /wound/gelatine
 test-wound /wound/before

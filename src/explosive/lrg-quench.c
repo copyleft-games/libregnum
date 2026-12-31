@@ -55,6 +55,9 @@
 #define CO2_LEAST 3.5e-8
 /* s until it is mixed into the flames, and gone from them again: guesses */
 #define MIXES 0.7
+/* s for a spray, whose drops have to boil first: chosen so that petrol goes out in the 2 to 12 s of
+ * Rasbash 1986, not measured by itself */
+#define SPRAY_MIXES 3.0
 #define GOES  2.5
 
 /* --- covers --- */
@@ -346,12 +349,16 @@ work (LrgQuenchState      *self,
 	if (fire->fuel != LRG_QUENCH_FUEL_METAL)
 	{
 		const gdouble most = 1.5;
+		gdouble       wet = 0.0, mixes;
 
 		ratio = rate[LRG_QUENCH_AGENT_POWDER] / (POWDER_LEAST * watts) + rate[LRG_QUENCH_AGENT_CO2] / (CO2_LEAST * watts);
 		if (fire->fuel != LRG_QUENCH_FUEL_FAT)
-			ratio += (spray + (fire->fuel == LRG_QUENCH_FUEL_GAS ? 0.2 * jet : 0.0)) / (SPRAY_LEAST * watts);
+			wet = (spray + (fire->fuel == LRG_QUENCH_FUEL_GAS ? 0.2 * jet : 0.0)) / (SPRAY_LEAST * watts);
+		/* each as far as it has a part in it */
+		mixes = ratio + wet > 0.0 ? (MIXES * ratio + SPRAY_MIXES * wet) / (ratio + wet) : MIXES;
+		ratio += wet;
 		if (ratio > self->gas)
-			self->gas = MIN (self->gas + (ratio - self->gas) * (1.0 - lrg_det_exp (-dt / MIXES)), most);
+			self->gas = MIN (self->gas + (ratio - self->gas) * (1.0 - lrg_det_exp (-dt / mixes)), most);
 		else
 			self->gas = ratio + (self->gas - ratio) * lrg_det_exp (-dt / GOES);
 	}

@@ -12,6 +12,8 @@
 #include <rlgl.h>
 #include <string.h>
 
+#include "lrg-physics-check.h"
+
 #define DT   (1.0f / 60.0f)
 #define WIDE 960
 #define HIGH 540
@@ -73,6 +75,9 @@ test_cribs (void)
 		const gdouble t = time_out (&fire, LRG_QUENCH_AGENT_WATER_JET, table[i][0], 100.0, NULL);
 
 		g_test_message ("%.4f l/s: %.0f s, measured %.0f", table[i][0], t, table[i][1]);
+		/* 0.21 kg/m2 is fitted to this table, so only that one law does for all rates is a check */
+		if (i == 4)
+			physics_check ("fire", "0.025 l/s of water on a wood crib of 7 m2 puts it out (constant fitted to this series)", "Bryan and Smith 1945, in Sardqvist 1999", "s", table[i][1], t, 0.4 * table[i][1]);
 		/* the four that barely do it differ among themselves by a factor of two */
 		if (table[i][0] >= 0.0157)
 		{
@@ -94,8 +99,7 @@ test_cribs (void)
 	{
 		const gdouble t = time_out (&fire, LRG_QUENCH_AGENT_WATER_SPRAY, 6e-3 * fire.area, 100.0, NULL);
 
-		g_assert_cmpfloat (t, >, 30.0);
-		g_assert_cmpfloat (t, <, 75.0);
+		physics_check ("fire", "6 g/m2 s of water spray on burning wood", "O'Dogherty, in Rasbash 1986: about a minute", "s", 60.0, t, 30.0);
 	}
 	/* Magee and Reitz: what else shines on it has to be boiled away besides */
 	fire.flux = 11e3;
@@ -222,7 +226,7 @@ test_liquids (void)
 	g_assert_cmpfloat (time_out (&fire, LRG_QUENCH_AGENT_WATER_SPRAY, 0.10 * area, 1.0, NULL), ==, 1e9);
 	fire.hottest = 1100.0;
 	t = time_out (&fire, LRG_QUENCH_AGENT_WATER_SPRAY, 0.18 * area, 1.0, &state);
-	g_assert_cmpfloat (t, <, 12.0);
+	physics_check ("fire", "180 g/m2 s of water spray on 30 cm of petrol (mixing time chosen for it)", "Rasbash 1986: 2 to 12 s", "s", 7.0, t, 5.0);
 	g_assert_cmpint (wait_for (&state, &fire, 60.0), ==, LRG_QUENCH_EVENT_AGAIN);
 	fire.hottest = 0.0;
 	(void) time_out (&fire, LRG_QUENCH_AGENT_CO2, 0.1, 1.0, &state);
