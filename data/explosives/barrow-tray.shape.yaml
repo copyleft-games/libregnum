@@ -1,0 +1,30 @@
+# barrow-tray.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The tray of a wheelbarrow.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - type: subtract
+      smooth: 0.004
+      children:
+        - type: taper
+          axis: y
+          from: -0.16
+          to: 0.16
+          scale_from: 0.72
+          scale_to: 1.08
+          children:
+            - {type: box, size: [0.86, 0.30, 0.62], round: 0.07}
+        - type: taper
+          axis: y
+          from: -0.16
+          to: 0.16
+          scale_from: 0.72
+          scale_to: 1.08
+          children:
+            - {type: box, size: [0.82, 0.34, 0.58], round: 0.06, location: [0, 0.045, 0]}

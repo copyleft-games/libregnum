@@ -1,0 +1,15 @@
+# smoke-grenade.rprefab - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A tin that gives white smoke for a minute. Give it a speed with lrg_grenade_component_throw().
+type: prefab
+name: smoke-grenade
+nodes:
+  - name: SmokeGrenade
+    visual: {kind: mesh_asset, asset: explosives/smoke-grenade.mesh.yaml, material: explosives/smoke-can.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.54, friction: 0.6, restitution: 0.25, linear-damping: 0.05, angular-damping: 1.8}}
+      - {type: collider3d, props: {kind: capsule, radius: 0.031, half-height: 0.026}}
+      - {type: grenade3d, props: {kind: smoke}}

@@ -1,0 +1,15 @@
+# fire-bottle.rprefab - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bottle that breaks, and burns where it does. Give it a speed with lrg_grenade_component_throw().
+type: prefab
+name: fire-bottle
+nodes:
+  - name: FireBottle
+    visual: {kind: mesh_asset, asset: explosives/fire-bottle.mesh.yaml, material: explosives/bottle-brown.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.75, friction: 0.6, restitution: 0.25, linear-damping: 0.05, angular-damping: 1.8}}
+      - {type: collider3d, props: {kind: capsule, radius: 0.037, half-height: 0.055}}
+      - {type: grenade3d, props: {kind: incendiary, impact: true, fuse: 6}}

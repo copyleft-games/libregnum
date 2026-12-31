@@ -1,0 +1,20 @@
+# bent-pipe.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A length of drill pipe that was thrown about.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - type: bend
+      axis: y
+      toward: x
+      angle: 0.28
+      from: -1.4
+      to: 1.4
+      children:
+        - {type: cylinder, radius: 0.064, height: 4.2}
+    - {type: cylinder, radius: 0.088, height: 0.22, round: 0.01, location: [-0.27, 2.02, 0], rotation: [0, 0, 0.39]}

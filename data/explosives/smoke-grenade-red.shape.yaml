@@ -1,0 +1,18 @@
+# smoke-grenade-red.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A tin that gives red smoke for a minute.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - {type: cylinder, radius: 0.0305, height: 0.112, round: 0.004}
+    - {type: torus, radius: 0.0300, radius2: 0.0014, location: [0, 0.050, 0]}
+    - {type: torus, radius: 0.0300, radius2: 0.0014, location: [0, -0.050, 0]}
+    - {type: cylinder, radius: 0.0105, height: 0.022, round: 0.002, location: [0, 0.066, 0]}
+    - {type: box, size: [0.012, 0.0022, 0.030], round: 0.0008, location: [0, 0.078, 0.012]}
+    - {type: box, size: [0.012, 0.07, 0.0022], round: 0.0008, location: [0, 0.044, 0.0345], rotation: [0.06, 0, 0]}
+    - {type: torus, radius: 0.012, radius2: 0.0012, location: [0.020, 0.07, 0], rotation: [1.5708, 0, 0]}

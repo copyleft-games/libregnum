@@ -1,0 +1,15 @@
+# hand-wheel.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Of a valve.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - {type: torus, radius: 0.17, radius2: 0.014}
+    - {type: capsule, from: [-0.17, 0, 0], to: [0.17, 0, 0], radius: 0.010}
+    - {type: capsule, from: [0, 0, -0.17], to: [0, 0, 0.17], radius: 0.010}
+    - {type: cylinder, radius: 0.030, height: 0.06, round: 0.006}

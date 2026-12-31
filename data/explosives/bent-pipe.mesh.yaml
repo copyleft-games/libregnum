@@ -1,0 +1,10 @@
+# bent-pipe.mesh.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See bent-pipe.shape.yaml.
+shape: bent-pipe.shape.yaml
+cell-size: 0.016
+simplify: 0.000640
+simplify-shading: 12
