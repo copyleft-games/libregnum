@@ -34,7 +34,8 @@ typedef struct
 	gfloat        shine;        /* of the light that it throws on the level */
 	gfloat        loud;         /* of its sound */
 	gfloat        embers;       /* how many, 1 for as many as such a fire has */
-	const LrgFlameFuel *fuel;   /* nullable: that of its kind */
+	gboolean      own;          /* it has a fuel, not that of its kind */
+	LrgFlameFuel  fuel;
 } FlameGiver;
 
 /* That of @world, made when there is none and @make */

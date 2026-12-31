@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../substance/lrg-substance-library.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-flame-component.h"
 #include "lrg-flame-level-private.h"
@@ -29,7 +30,13 @@ struct _LrgFlameComponent
 	gfloat       loudness;
 	gfloat       embers;
 	gboolean     lit;
+	gchar       *material;
+	gdouble      moisture;
+	gchar       *salt;
+	gboolean     stale;          /* fuel is to be made anew from these */
+	gboolean     given;          /* fuel is what lrg_flame_component_set_fuel() said */
 	gboolean     own;            /* its fuel is not that of its kind */
+	LrgFlameKind own_kind;
 	LrgFlameFuel fuel;
 	guint        round;
 };
@@ -50,10 +57,84 @@ enum
 	PROP_SHINE,
 	PROP_LOUDNESS,
 	PROP_EMBERS,
+	PROP_MATERIAL,
+	PROP_MOISTURE,
+	PROP_SALT,
 	N_PROPS
 };
 
 static GParamSpec *properties[N_PROPS];
+
+/* The light of a salt in a flame, linear: by its name after the lines that it has in every
+ * textbook of flame tests, how strong is a guess; or any colour as #rrggbb. */
+static gboolean
+read_salt (const gchar *text,
+           gfloat      *out)
+{
+	static const struct { const gchar *name; gfloat color[3]; } salts[] = {
+		{ "sodium", { 1.0f, 0.55f, 0.02f } }, { "calcium", { 1.0f, 0.25f, 0.04f } }, { "strontium", { 1.0f, 0.03f, 0.04f } },
+		{ "lithium", { 1.0f, 0.02f, 0.12f } }, { "potassium", { 0.50f, 0.18f, 0.85f } }, { "barium", { 0.45f, 1.0f, 0.12f } },
+		{ "copper", { 0.05f, 0.85f, 0.45f } }, { "boron", { 0.18f, 1.0f, 0.10f } }
+	};
+	guint i, k;
+
+	if (text == NULL || *text == '\0')
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (salts); i++)
+		if (g_ascii_strcasecmp (text, salts[i].name) == 0)
+		{
+			memcpy (out, salts[i].color, sizeof salts[i].color);
+			return TRUE;
+		}
+	if (text[0] == '#' && strlen (text) == 7u && strspn (text + 1, "0123456789abcdefABCDEF") == 6u)
+	{
+		const guint64 all = g_ascii_strtoull (text + 1, NULL, 16);
+
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat c = (gfloat) ((all >> (16u - 8u * k)) & 0xffu) / 255.0f;
+
+			out[k] = c * c;
+		}
+		return TRUE;
+	}
+	g_log ("Libregnum-Flame", G_LOG_LEVEL_WARNING, "flame3d: no salt is called \"%s\"", text);
+	return FALSE;
+}
+
+/* What burns, from the name of a material, its water and the salts in it. */
+static void
+make_fuel (LrgFlameComponent *self)
+{
+	g_autoptr(GError) error = NULL;
+	LrgSubstance     *substance = NULL;
+	gfloat            color[3];
+
+	self->stale = FALSE;
+	if (self->given)
+		return;
+	self->own = FALSE;
+	self->own_kind = self->kind;
+	lrg_flame_fuel_init (&self->fuel, self->kind);
+	if (self->material != NULL && *self->material != '\0')
+	{
+		substance = lrg_substance_library_get (lrg_substance_library_get_default (), self->material, &error);
+		if (substance == NULL)
+			g_log ("Libregnum-Flame", G_LOG_LEVEL_WARNING, "flame3d: %s", error->message);
+		else if (lrg_flame_fuel_init_from_substance (&self->fuel, substance, self->moisture, &self->own_kind))
+			self->own = TRUE;
+		else
+			g_log ("Libregnum-Flame", G_LOG_LEVEL_WARNING, "flame3d: %s does not burn", self->material);
+	}
+	if (read_salt (self->salt, color))
+	{
+		guint k;
+
+		for (k = 0; k < 3; k++)
+			self->fuel.color[k] = color[k];
+		self->own = TRUE;
+	}
+}
 
 static void
 lrg_flame_component_fixed_update (LrgComponent *component,
@@ -75,7 +156,9 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	lrg_entity3d_get_world_matrix (entity, m);
 	memset (&giver, 0, sizeof giver);
 	giver.key = self;
-	giver.kind = self->kind;
+	if (self->stale)
+		make_fuel (self);
+	giver.kind = self->own ? self->own_kind : self->kind;
 	giver.radius = self->radius;
 	giver.most = self->watts;
 	giver.watts = self->lit ? self->watts * (gdouble) self->burning : 0.0;
@@ -84,7 +167,9 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	giver.shine = self->shine;
 	giver.loud = self->loudness;
 	giver.embers = self->embers;
-	giver.fuel = self->own ? &self->fuel : NULL;
+	giver.own = self->own;
+	if (self->own)
+		giver.fuel = self->fuel;
 	for (k = 0; k < 3; k++)
 	{
 		giver.at[k] = m[12u + k];
@@ -110,8 +195,10 @@ lrg_flame_component_set_fuel (LrgFlameComponent  *self,
                               const LrgFlameFuel *fuel)
 {
 	g_return_if_fail (LRG_IS_FLAME_COMPONENT (self));
-	self->own = fuel != NULL && fuel->heat > 1e5;
-	if (self->own)
+	self->given = self->own = fuel != NULL && fuel->heat > 1e5;
+	self->own_kind = self->kind;
+	self->stale = !self->given;
+	if (self->given)
 		self->fuel = *fuel;
 }
 
@@ -144,6 +231,9 @@ lrg_flame_component_get_property (GObject    *object,
 	case PROP_SHINE:      g_value_set_float (value, self->shine); break;
 	case PROP_LOUDNESS:   g_value_set_float (value, self->loudness); break;
 	case PROP_EMBERS:     g_value_set_float (value, self->embers); break;
+	case PROP_MATERIAL:   g_value_set_string (value, self->material); break;
+	case PROP_MOISTURE:   g_value_set_double (value, self->moisture); break;
+	case PROP_SALT:       g_value_set_string (value, self->salt); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
@@ -159,7 +249,7 @@ lrg_flame_component_set_property (GObject      *object,
 
 	switch (id)
 	{
-	case PROP_KIND:       self->kind = (LrgFlameKind) g_value_get_enum (value); break;
+	case PROP_KIND:       self->kind = (LrgFlameKind) g_value_get_enum (value); self->stale = TRUE; break;
 	case PROP_WATTS:      self->watts = g_value_get_double (value); break;
 	case PROP_BURNING:    self->burning = g_value_get_float (value); break;
 	case PROP_RADIUS:     self->radius = g_value_get_float (value); break;
@@ -170,9 +260,22 @@ lrg_flame_component_set_property (GObject      *object,
 	case PROP_SHINE:      self->shine = g_value_get_float (value); break;
 	case PROP_LOUDNESS:   self->loudness = g_value_get_float (value); break;
 	case PROP_EMBERS:     self->embers = g_value_get_float (value); break;
+	case PROP_MATERIAL:   g_free (self->material); self->material = g_value_dup_string (value); self->stale = TRUE; break;
+	case PROP_MOISTURE:   self->moisture = g_value_get_double (value); self->stale = TRUE; break;
+	case PROP_SALT:       g_free (self->salt); self->salt = g_value_dup_string (value); self->stale = TRUE; break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
+}
+
+static void
+lrg_flame_component_finalize (GObject *object)
+{
+	LrgFlameComponent *self = LRG_FLAME_COMPONENT (object);
+
+	g_free (self->material);
+	g_free (self->salt);
+	G_OBJECT_CLASS (lrg_flame_component_parent_class)->finalize (object);
 }
 
 static void
@@ -183,6 +286,7 @@ lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 
 	object_class->get_property = lrg_flame_component_get_property;
 	object_class->set_property = lrg_flame_component_set_property;
+	object_class->finalize = lrg_flame_component_finalize;
 	LRG_COMPONENT_CLASS (klass)->fixed_update = lrg_flame_component_fixed_update;
 
 	/**
@@ -275,6 +379,33 @@ lrg_flame_component_class_init (LrgFlameComponentClass *klass)
 	 * Since: 0.54
 	 */
 	properties[PROP_EMBERS] = g_param_spec_float ("embers", NULL, "How many embers", 0.0f, 20.0f, 1.0f, rw);
+	/**
+	 * LrgFlameComponent:material:
+	 *
+	 * The material that burns, by its name in the library (`pine`, `rubber`, `tallow`): heat, soot
+	 * and smoke follow from it, and #LrgFlameComponent:kind does not count.  Empty for a kind.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "Name of the material that burns", NULL, rw);
+	/**
+	 * LrgFlameComponent:moisture:
+	 *
+	 * kg of water in each kg of that material when it is dry: 0.12 for seasoned wood, whose
+	 * numbers have it in them already, 0.5 and more for green wood on top of that.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_MOISTURE] = g_param_spec_double ("moisture", NULL, "kg of water by kg, over what it has as a rule", 0.0, 3.0, 0.0, rw);
+	/**
+	 * LrgFlameComponent:salt:
+	 *
+	 * What colours the flame: `sodium`, `calcium`, `strontium`, `lithium`, `potassium`, `barium`,
+	 * `copper`, `boron`, or a colour as `#rrggbb`.  Empty for none.
+	 *
+	 * Since: 0.54
+	 */
+	properties[PROP_SALT] = g_param_spec_string ("salt", NULL, "Salt that colours it, or #rrggbb", NULL, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

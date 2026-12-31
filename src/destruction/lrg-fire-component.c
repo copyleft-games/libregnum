@@ -14,9 +14,11 @@
 #include <math.h>
 
 #include "lrg-fire-component.h"
+#include "lrg-fire-system-private.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-follow.h"
 #include "../flame/lrg-flame-level-private.h"
+#include "../substance/lrg-substance-library.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 
@@ -32,6 +34,7 @@ typedef struct
 	guint          air_wait;
 	guint          flame_round;
 	gboolean       flames;        /* they are burning gas */
+	GHashTable    *fuels;         /* name of a material: FireFuel */
 } Shared;
 
 struct _LrgFireComponent
@@ -79,6 +82,7 @@ shared_free (gpointer data)
 
 	g_clear_object (&shared->fire);
 	g_ptr_array_unref (shared->members);
+	g_clear_pointer (&shared->fuels, g_hash_table_unref);
 	g_weak_ref_clear (&shared->air);
 	g_weak_ref_clear (&shared->air_seen);
 	g_free (shared);
@@ -184,26 +188,55 @@ typedef struct
 	FlameLevel *level;
 	gdouble     cell;
 	LrgFlameKind kind;
+	GHashTable *fuels;
 } FlameCells;
+
+/* What the gas of a material is */
+typedef struct
+{
+	gboolean     known;
+	LrgFlameKind kind;
+	LrgFlameFuel fuel;
+} FireFuel;
+
+/* Materials of the game's own that the library does not know burn as the flame-kind says. */
+static const FireFuel *
+fuel_of (GHashTable  *fuels,
+         const gchar *material)
+{
+	FireFuel     *out = g_hash_table_lookup (fuels, material);
+	LrgSubstance *substance;
+
+	if (out != NULL)
+		return out;
+	out = g_new0 (FireFuel, 1);
+	substance = lrg_substance_library_get (lrg_substance_library_get_default (), material, NULL);
+	out->known = substance != NULL && lrg_flame_fuel_init_from_substance (&out->fuel, substance, 0.0, &out->kind);
+	g_hash_table_insert (fuels, g_strdup (material), out);
+	return out;
+}
 
 /* a cell that burns gives gas */
 static void
 give_cell (const gdouble *position,
-           gdouble        temperature,
+           const gchar   *material,
            gdouble        fuel_fraction,
-           gboolean       burning,
            gpointer       user_data)
 {
-	FlameCells *cells = user_data;
-	FlameGiver  giver;
+	FlameCells     *cells = user_data;
+	const FireFuel *fuel = material != NULL ? fuel_of (cells->fuels, material) : NULL;
+	FlameGiver      giver;
 	guint       k;
 
-	(void) temperature;
-	if (!burning)
-		return;
 	memset (&giver, 0, sizeof giver);
 	giver.key = cells;
 	giver.kind = cells->kind;
+	if (fuel != NULL && fuel->known)
+	{
+		giver.kind = fuel->kind;
+		giver.own = TRUE;
+		giver.fuel = fuel->fuel;
+	}
 	for (k = 0; k < 3; k++)
 		giver.at[k] = (gfloat) position[k];
 	giver.radius = (gfloat) (0.5 * cells->cell);
@@ -238,13 +271,16 @@ lrg_fire_component_fixed_update (LrgComponent *component,
 			lrg_fire_system_step (fire, step);
 		if (_lrg_flames_are_on (G_OBJECT (entity)))
 		{
-			FlameCells cells = { _lrg_flame_level_of (world, TRUE), 0.0, self->flame_kind };
+			FlameCells cells = { _lrg_flame_level_of (world, TRUE), 0.0, self->flame_kind, NULL };
 
+			if (shared->fuels == NULL)
+				shared->fuels = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+			cells.fuels = shared->fuels;
 			_lrg_flame_level_turn (cells.level, &shared->flame_round, step);
 			g_object_get (fire, "cell-size", &cells.cell, NULL);
 			shared->flames = _lrg_flame_level_works (cells.level);
 			if (shared->flames)
-				lrg_fire_system_foreach_cell (fire, give_cell, &cells);
+				_lrg_fire_system_foreach_burning (fire, give_cell, &cells);
 		}
 		else
 			shared->flames = FALSE;
@@ -463,7 +499,8 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	/**
 	 * LrgFireComponent:flame-kind:
 	 *
-	 * What its flames look like and how they smoke, with the switch `flames`; that of the
+	 * What its flames look like and how they smoke, with the switch `flames`, where a material
+	 * of the game's own burns that the library does not know; that of the
 	 * component that steps the fire of the level counts for all of it.
 	 *
 	 * Since: 0.54

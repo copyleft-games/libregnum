@@ -1849,6 +1849,25 @@ lrg_fire_system_foreach_cell (LrgFireSystem   *self,
 	}
 }
 
+void
+_lrg_fire_system_foreach_burning (LrgFireSystem      *self,
+                                  LrgFireBurningFunc  func,
+                                  gpointer            user_data)
+{
+	guint i;
+
+	for (i = 0; i < self->cells->len; i++)
+	{
+		const Cell *c = cell_at (self, i);
+		gdouble     pos[3];
+
+		if (!c->burning)
+			continue;
+		key_center (self, c->key, pos);
+		func (pos, c->material != NO_INDEX ? g_ptr_array_index (self->materials, c->material) : NULL, c->fuel_max > 0.0 ? c->fuel / c->fuel_max : 0.0, user_data);
+	}
+}
+
 gdouble
 lrg_fire_system_sample_temperature (LrgFireSystem *self,
                                     const gdouble *position)

@@ -38,6 +38,7 @@ typedef struct
 {
 	LrgFlame          *flame;
 	LrgFlameKind       kind;
+	LrgFlameFuel       fuel;
 	gfloat             low[3];
 	gfloat             high[3];
 	gfloat             cell;
@@ -149,6 +150,27 @@ _lrg_flame_level_give (FlameLevel       *self,
 	if (!(giver->most > 0.0) || !(giver->radius > 0.0f) || !isfinite (giver->at[0] + giver->at[1] + giver->at[2]) || !isfinite (giver->watts))
 		return;
 	g_array_append_vals (self->givers, giver, 1);
+	if (!giver->own)
+	{
+		FlameGiver *mine = &g_array_index (self->givers, FlameGiver, self->givers->len - 1u);
+
+		lrg_flame_fuel_init (&mine->fuel, giver->kind);
+	}
+}
+
+/* Things of the same stuff burn in one box, whoever told of it. */
+static gboolean
+is_same_fuel (const LrgFlameFuel *a,
+              const LrgFlameFuel *b)
+{
+	guint k;
+
+	if (a->heat != b->heat || a->smoke != b->smoke || a->glow != b->glow)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		if (a->color[k] != b->color[k] || a->smoke_color[k] != b->smoke_color[k])
+			return FALSE;
+	return TRUE;
 }
 
 /* ==========================================================================
@@ -209,7 +231,7 @@ make_box (FlameLevel   *self,
 			const gfloat      reach = 1.0f + 2.0f * other->radius;
 			gboolean          near = TRUE;
 
-			if (mine[i] || taken[i] || other->kind != one->kind || other->fuel != one->fuel)
+			if (mine[i] || taken[i] || other->kind != one->kind || !is_same_fuel (&other->fuel, &one->fuel))
 				continue;
 			for (k = 0; k < 3; k++)
 				near = near && other->at[k] > low[k] - reach && other->at[k] < high[k] + reach && MAX (high[k], other->at[k]) - MIN (low[k], other->at[k]) < 8.0f;
@@ -289,15 +311,8 @@ make_box (FlameLevel   *self,
 	box->rng = (guint64) (self->round * 7919u + self->boxes->len + 1u);
 	box->keys = g_ptr_array_new ();
 	lrg_flame_set_offline (box->flame, self->offline);
-	if (one->fuel != NULL)
-		lrg_flame_set_fuel (box->flame, one->fuel);
-	else
-	{
-		LrgFlameFuel fuel;
-
-		lrg_flame_fuel_init (&fuel, one->kind);
-		lrg_flame_set_fuel (box->flame, &fuel);
-	}
+	box->fuel = one->fuel;
+	lrg_flame_set_fuel (box->flame, &one->fuel);
 	lrg_flame_set_look (box->flame, one->bright, 0.7f, 96);
 	lrg_flame_set_wind (box->flame, wind);
 	g_ptr_array_add (self->boxes, box);
@@ -636,18 +651,13 @@ _lrg_flame_level_step (FlameLevel *self,
 	for (i = 0; i < self->givers->len; i++)
 	{
 		const FlameGiver *giver = &g_array_index (self->givers, FlameGiver, i);
-		LrgFlameFuel      fuel;
 		FlameBox         *in = NULL;
 
-		if (giver->fuel != NULL)
-			fuel = *giver->fuel;
-		else
-			lrg_flame_fuel_init (&fuel, giver->kind);
 		for (b = 0; b < self->boxes->len && in == NULL; b++)
 		{
 			FlameBox *box = g_ptr_array_index (self->boxes, b);
 
-			if (box->kind == giver->kind && box->now + giver->watts <= 2.5 * box->watts && is_within (box, giver->at, 2.0f * box->cell + 0.5f * giver->radius))
+			if (box->kind == giver->kind && is_same_fuel (&box->fuel, &giver->fuel) && box->now + giver->watts <= 2.5 * box->watts && is_within (box, giver->at, 2.0f * box->cell + 0.5f * giver->radius))
 				in = box;
 		}
 		if (in == NULL && giver->watts > 0.0 && self->boxes->len < MOST_BOXES)
@@ -663,7 +673,7 @@ _lrg_flame_level_step (FlameLevel *self,
 			continue;
 		taken[i] = 1;
 		if (giver->watts > 0.0)
-			give_to (in, giver, &fuel);
+			give_to (in, giver, &giver->fuel);
 	}
 	g_array_set_size (self->givers, 0);
 	for (b = self->boxes->len; b > 0; b--)

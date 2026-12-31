@@ -22,6 +22,7 @@
 #include "../lrg-version.h"
 #include "../graphics/lrg-gpu-compute.h"
 #include "../graphics/lrg-light-set.h"
+#include "../substance/lrg-substance.h"
 
 G_BEGIN_DECLS
 
@@ -91,6 +92,27 @@ struct _LrgFlameFuel
 LRG_AVAILABLE_IN_ALL
 void lrg_flame_fuel_init (LrgFlameFuel *self,
                           LrgFlameKind  kind);
+
+/**
+ * lrg_flame_fuel_init_from_substance:
+ * @self: (out caller-allocates): a fuel
+ * @substance: what burns
+ * @moisture: kg of water in each kg of it when it is dry
+ * @out_kind: (out) (optional): the kind that is nearest to it, for its sound and embers
+ *
+ * The gas that a material gives when it is hot, by its `burning-heat`, `soot-share`,
+ * `smoke-color` and class.  How its flames glow follows from the soot.  Water takes from the heat
+ * and makes the smoke white and thick; wood with more than a third of its weight smoulders.
+ *
+ * Returns: whether it burns at all; if not, @self is that of wood
+ *
+ * Since: 0.54
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_flame_fuel_init_from_substance (LrgFlameFuel *self,
+                                             LrgSubstance *substance,
+                                             gdouble       moisture,
+                                             LrgFlameKind *out_kind);
 
 typedef struct _LrgFlameState LrgFlameState;
 

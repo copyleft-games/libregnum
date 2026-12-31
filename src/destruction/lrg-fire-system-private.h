@@ -25,4 +25,13 @@ G_GNUC_INTERNAL void _lrg_fire_system_draw_pools (LrgFireSystem     *self,
                                                   guint              n,
                                                   const GrlVector3  *camera_position);
 
+/* Each cell that burns, with the name of the material that its fuel is of. */
+typedef void (*LrgFireBurningFunc) (const gdouble *position,
+                                    const gchar   *material,
+                                    gdouble        fuel_fraction,
+                                    gpointer       user_data);
+G_GNUC_INTERNAL void _lrg_fire_system_foreach_burning (LrgFireSystem      *self,
+                                                       LrgFireBurningFunc  func,
+                                                       gpointer            user_data);
+
 G_END_DECLS

@@ -101,6 +101,71 @@ lrg_flame_fuel_init (LrgFlameFuel *self,
 	*self = known[CLAMP ((gint) kind, 0, (gint) G_N_ELEMENTS (known) - 1)];
 }
 
+/* Whether @substance is of the class @name, or that below it. */
+static gboolean
+is_a (LrgSubstance *substance,
+      const gchar  *name)
+{
+	const gchar * const *line = lrg_substance_get_lineage (substance);
+
+	return line != NULL && g_strv_contains (line, name);
+}
+
+gboolean
+lrg_flame_fuel_init_from_substance (LrgFlameFuel *self,
+                                    LrgSubstance *substance,
+                                    gdouble       moisture,
+                                    LrgFlameKind *out_kind)
+{
+	LrgFlameKind kind = LRG_FLAME_KIND_WOOD;
+	gdouble      heat, soot, white;
+	gfloat       color[4];
+	guint        k;
+
+	g_return_val_if_fail (self != NULL, FALSE);
+	g_return_val_if_fail (LRG_IS_SUBSTANCE (substance), FALSE);
+	heat = lrg_substance_ask (substance, "burning-heat", NAN, NAN, NAN);
+	moisture = isfinite (moisture) ? CLAMP (moisture, 0.0, 3.0) : 0.0;
+	if (is_a (substance, "rubber"))
+		kind = LRG_FLAME_KIND_RUBBER;
+	else if (is_a (substance, "plastic") || is_a (substance, "composite"))
+		kind = LRG_FLAME_KIND_PLASTIC;
+	else if (heat > 3e7)
+		kind = LRG_FLAME_KIND_OIL;      /* fat, wax, bitumen */
+	else if (moisture > 0.2)
+		kind = LRG_FLAME_KIND_DAMP_WOOD;
+	if (out_kind != NULL)
+		*out_kind = kind;
+	lrg_flame_fuel_init (self, kind);
+	if (!(heat > 1e5))
+		return FALSE;
+
+	/* the same rule as LrgHeating has for what does not say its soot */
+	soot = lrg_substance_ask (substance, "soot-share", NAN, NAN, NAN);
+	if (!isfinite (soot))
+		soot = 0.015 + 0.045 * CLAMP ((heat - 17e6) / 27e6, 0.0, 1.0);
+	soot = CLAMP (soot, 0.0, 0.3);
+	/* What glows in a flame is its soot before that burns.  A curve through the kinds above
+	 * that burn as one stuff, alcohol to rubber: a guess, as they are. */
+	self->glow = 1.65 * (1.0 - exp (-soot / 0.016));
+	/* water boils off with 2.6 MJ/kg and goes along with the gas; part of it turns to mist
+	 * where the smoke cools (that part is a guess) */
+	self->heat = MAX (heat - 2.6e6 * moisture, 0.25 * heat);
+	self->smoke = soot + 0.12 * MIN (moisture, 1.0);
+	white = (self->smoke - soot) / MAX (self->smoke, 1e-6);
+	if (lrg_substance_get_color (substance, lrg_substance_property_find ("smoke-color"), color))
+		for (k = 0; k < 3; k++)
+			self->smoke_color[k] = color[k] * color[k];     /* near enough to linear */
+	/* the more soot there is, the blacker the smoke is, whatever its class says */
+	for (k = 0; k < 3; k++)
+	{
+		const gdouble dark = self->smoke_color[k] + (0.035 - self->smoke_color[k]) * CLAMP ((soot - 0.03) / 0.09, 0.0, 1.0);
+
+		self->smoke_color[k] = (gfloat) (dark + white * (0.86 - dark));
+	}
+	return TRUE;
+}
+
 /* ==========================================================================
  * Programs
  * ========================================================================== */
