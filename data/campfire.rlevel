@@ -16,11 +16,11 @@ nodes:
   - name: Sun
     transform: {rotation: [0.9, 0.6, 0]}
     visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.05, color: [0.65, 0.75, 1.0]}}
-  - name: Air
+  - name: Wind
     transform: {location: [0, -0.1, 0]}
     components:
       - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.25, wind-speed: 1.0, turbulence: 1.0, seed: 4}}
-  - name: Ears
+  - name: Air
     transform: {location: [0, 6, 0]}
     components:
       - {type: air-sound3d, props: {size-x: 40, size-y: 14, size-z: 40, cell: 1, full-scale: 96, ears: speakers}}
