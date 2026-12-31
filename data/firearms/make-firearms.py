@@ -312,6 +312,11 @@ def write_common(w: Writer) -> None:
 	w.material("bare-steel", "Barrels, bushings and springs.", base_color=[0.64, 0.63, 0.61, 1], metallic=1, roughness=0.3, porosity=0, rain_drops=1)
 	w.material("magazine-steel", "Sheet steel of magazines.", base_color=[0.36, 0.36, 0.37, 1], metallic=1, roughness=0.36, porosity=0, rain_drops=1)
 	w.material("cut-face", "Where a teaching model is cut open.", base_color=[0.36, 0.14, 0.09, 1], metallic=0, roughness=0.55, porosity=0)
+	# The pictures of these two are baked from the .texture.yaml files below, after a change of them again:
+	#   lrgeditorctl texture bake firearms/common/walnut.texture.yaml OUT name=walnut size=512 --wait
+	for wood in ("walnut", "walnut-checkered"):
+		w.material(wood, f"Its pictures are baked from {wood}.texture.yaml.", metallic=1, roughness=1, porosity=0.2,
+		           textures={"albedo": f"{wood}-albedo.png", "normal": f"{wood}-normal.png", "orm": f"{wood}-orm.png"})
 	w.add("common/walnut.texture.yaml", "Oiled walnut; one picture covers 60 mm, the grain runs along v.", """version: 1
 name: oiled walnut
 seed: 3
@@ -838,8 +843,8 @@ class Pistol1911(object):
 				if open_ and side > 0:
 					continue
 				title: str = word.capitalize()
-				frame.add(Node(f"Grip{title}", grip, both_[f"grip-{word}"], "walnut.texture.yaml", -self.lean),
-				          Node(f"Checkering{title}", grip, both_[f"grip-{word}-checkered"], "walnut-checkered.texture.yaml", -self.lean))
+				frame.add(Node(f"Grip{title}", grip, both_[f"grip-{word}"], "walnut.rmat", -self.lean),
+				          Node(f"Checkering{title}", grip, both_[f"grip-{word}-checkered"], "walnut-checkered.rmat", -self.lean))
 			for i, (side, (h, v)) in enumerate([(s, p) for s in ((-1,) if open_ else (-1, 1)) for p in self.screws]):
 				z, y = self.world(h, v)
 				frame.add(Node(f"Screw{i + 1}", (side * (self.frame + 5.9), y, z), both_["grip-screw"], "dark-steel.rmat", half_turn=side < 0))

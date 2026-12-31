@@ -1,0 +1,12 @@
+# walnut.rmat - written by data/firearms/make-firearms.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its pictures are baked from walnut.texture.yaml.
+version: 1
+name: walnut
+metallic: 1
+roughness: 1
+porosity: 0.2
+textures: {albedo: walnut-albedo.png, normal: walnut-normal.png, orm: walnut-orm.png}

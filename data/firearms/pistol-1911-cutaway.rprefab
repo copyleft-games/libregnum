@@ -79,11 +79,11 @@ nodes:
           - name: GripLeft
             guid: 9e0b0002-0000-4000-8000-000000000008
             transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
-            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-left.mesh.yaml, material: firearms/common/walnut.texture.yaml}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-left.mesh.yaml, material: firearms/common/walnut.rmat}
           - name: CheckeringLeft
             guid: 9e0b0002-0000-4000-8000-000000000009
             transform: {location: [0, -0.004, -0.0355], rotation: [-0.314159, 0, 0]}
-            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-left-checkered.mesh.yaml, material: firearms/common/walnut-checkered.texture.yaml}
+            visual: {kind: mesh_asset, asset: firearms/pistol-1911/grip-left-checkered.mesh.yaml, material: firearms/common/walnut-checkered.rmat}
           - name: Screw1
             guid: 9e0b0002-0000-4000-8000-00000000000a
             transform: {location: [-0.0157, 0.004536, -0.035119], rotation: [0, 3.141593, 0]}
