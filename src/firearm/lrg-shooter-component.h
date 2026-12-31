@@ -29,6 +29,16 @@ G_BEGIN_DECLS
  */
 #define LRG_FIREARM_SYSTEM_HANDLING "handling"
 
+/**
+ * LRG_FIREARM_SYSTEM_PROJECTILES:
+ *
+ * The switch for bullets that are made of parts, by the #LrgProjectile of their cartridge.
+ * Off: they are a lump of lead in a jacket, whatever that says.  Off until it is asked for.
+ *
+ * Since: 0.53
+ */
+#define LRG_FIREARM_SYSTEM_PROJECTILES "projectiles"
+
 #define LRG_TYPE_SHOOTER_COMPONENT (lrg_shooter_component_get_type ())
 
 /**

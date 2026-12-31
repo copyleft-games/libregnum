@@ -1043,10 +1043,7 @@ go_on (const LrgFailureMark *mark,
 {
 	if (!mark->through || !(mark->mass_out > 0.0) || !(mark->speed_out > 0.0) || mark->turn > 0.5 * G_PI)
 		return FALSE;
-	load->mass = mark->mass_out;
-	load->speed = mark->speed_out;
-	load->diameter = MAX (mark->diameter_out, 1e-6);
-	load->length = mark->length_out;
+	lrg_load_follow (load, mark);
 	/* what is a flat disc now has a flat front */
 	if (mark->diameter_out > 1.3 * first->diameter)
 		load->nose = LRG_LOAD_NOSE_FLAT;

@@ -1,0 +1,15 @@
+# 7-62-ap-166.projectile.yaml - 7.62 mm, 10.7 g, armour piercing
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; how they are shared and the measures inside are rounded from drawings of such bullets or guessed.
+name: 7.62 mm, 166 gr AP
+curve: g7
+coefficient: 0.210
+diameter: 0.00782
+length: 0.0353
+parts:
+  - {part: penetrator, material: hard-steel, mass: 0.00525, width: 0.00617, length: 0.0274}
+  - {part: core, material: lead, mass: 0.00145}
+  - {part: jacket, material: copper, mass: 0.0040}

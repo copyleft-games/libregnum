@@ -77,7 +77,9 @@ static const struct
 	{ "drop-share", 0.6, 0.01, 1.0, "of what hangs that falls (Harkins and Brown 1919)" },
 	{ "fade-fast", 2.9e-4, 0.0, 1.0, "1/s, of the part of the red that goes fast (Bremmer et al. 2011, at 22 degrees)" },
 	{ "fade-slow", 2.2e-6, 0.0, 1.0, "1/s, of the rest" },
-	{ "fade-share", 0.30, 0.0, 1.0, "how much goes fast" }
+	{ "fade-share", 0.30, 0.0, 1.0, "how much goes fast" },
+	{ "opens-at", 2.5e7, 0.0, 1e12, "Pa of what a hollow point runs into, rho v^2 / 2, from which on it opens: 215 m/s in tissue (a guess: makers promise it from some 230 on)" },
+	{ "opens-in", 0.35, 0.0, 100.0, "how much wider it gets on each metre, by one, at twice that pressure (a guess: open after some 3 cm)" }
 };
 
 G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_WOUND_K);

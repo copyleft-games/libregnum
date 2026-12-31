@@ -1,0 +1,8 @@
+# 357-magnum-jsp.cartridge.yaml - .357 Magnum, 158 gr soft point
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: .357 Magnum 158 gr JSP
+like: 357-magnum
+projectile: 357-jsp-158

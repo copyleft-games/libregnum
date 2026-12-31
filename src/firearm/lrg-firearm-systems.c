@@ -25,7 +25,8 @@ static const System systems[] = {
 	{ LRG_FIREARM_SYSTEM_TRAJECTORY, "bullets of a firearm3d take their time, fall and drift; off: straight and at once", "some 3 us a step for each bullet in the air", TRUE },
 	{ LRG_FIREARM_SYSTEM_BARREL_HEAT, "barrels of a firearm3d get hot: groups open, cartridges go off by themselves; off: always cold", "some 2 us a step for each", FALSE },
 	{ LRG_FIREARM_SYSTEM_FOULING, "a firearm3d gets dirty and wears, and jams by it; off: always clean", "nothing to speak of", FALSE },
-	{ LRG_FIREARM_SYSTEM_HANDLING, "guns kick and sway in the hands of a shooter3d; off: they stay where they are aimed", "nothing to speak of", TRUE }
+	{ LRG_FIREARM_SYSTEM_HANDLING, "guns kick and sway in the hands of a shooter3d; off: they stay where they are aimed", "nothing to speak of", TRUE },
+	{ LRG_FIREARM_SYSTEM_PROJECTILES, "bullets of a firearm3d are made of what their file says: noses open, hard cores go on alone or break; off: a lump of lead", "nothing to speak of", TRUE }
 };
 
 GType

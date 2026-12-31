@@ -313,10 +313,7 @@ meet_panel (LrgFailureComponent *panel,
 	}
 	if (mark.stuck || !(mark.speed_out > SLOWEST) || !(mark.mass_out > 0.0) || (mark.through && !goes_on))
 		return MEET_STAYS;
-	load->mass = mark.mass_out;
-	load->speed = mark.speed_out;
-	load->diameter = mark.diameter_out;
-	load->length = mark.length_out;
+	lrg_load_follow (load, &mark);
 	if (mark.through)
 	{
 		/* a shape of its own knows where it came out */
@@ -401,10 +398,7 @@ meet_blocks (LrgAirGunComponent *self,
 	*meet = MEET_STAYS;
 	if (!mark.through || !(mark.speed_out > SLOWEST) || !lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_THROUGH))
 		return TRUE;
-	load->mass = mark.mass_out;
-	load->speed = mark.speed_out;
-	load->diameter = mark.diameter_out;
-	load->length = mark.length_out;
+	lrg_load_follow (load, &mark);
 	for (k = 0; k < 3; k++)
 		from[k] = (gfloat) out[k] + d[k] * 2e-3f;
 	*meet = MEET_GOES_ON;
@@ -545,6 +539,19 @@ whine (LrgAirSoundBus      *bus,
 	emit_samples (bus, LRG_AIR_PULSE_RICOCHET, samples, n, at, time);
 }
 
+/* what is left of it after it was @after */
+static void
+take_parts (LrgFlight     *flight,
+            const LrgLoad *after)
+{
+	flight->load.nose = after->nose;
+	flight->load.strength = after->strength;
+	flight->load.hollow = after->hollow;
+	flight->load.core_mass = after->core_mass;
+	flight->load.core_diameter = after->core_diameter;
+	flight->load.core_length = after->core_length;
+}
+
 /* It has gone through something from @point to where it is now. */
 static void
 leave (Shot                *shot,
@@ -573,7 +580,7 @@ leave (Shot                *shot,
 	meeting.speed_in = speed_in;
 	meeting.speed_out = after->speed;
 	_lrg_flight_set_shape (&shot->flight, after->mass, after->diameter, after->length);
-	shot->flight.load.nose = after->nose;
+	take_parts (&shot->flight, after);
 	lrg_flight_disturb (&shot->flight, &meeting, rules);
 }
 
@@ -713,7 +720,7 @@ let_fly (LrgAirGunComponent  *self,
 					/* deep: what it lost says that, by the ram pressure of flesh on its nose */
 					const gdouble deep = MIN (through, 2.0 * before.mass / (1060.0 * 0.35 * 0.25 * G_PI * before.diameter * before.diameter) * log (MAX (before.speed / MAX (load.speed, 1.0), 1.0 + 1e-6)));
 
-					shot.flight.load.nose = load.nose;
+					take_parts (&shot.flight, &load);
 					_lrg_flight_set_shape (&shot.flight, load.mass, load.diameter, load.length);
 					shot.flight.load.speed = load.speed;
 					_lrg_flight_leave_tissue (&shot.flight, load.yaw, MAX (deep, 0.01), 1060.0, rules);
@@ -948,6 +955,8 @@ let_fly (LrgAirGunComponent  *self,
 				{
 					/* it fell or sprang back from it */
 					_lrg_flight_set_shape (&shot.flight, load.mass, load.diameter, load.length);
+					if (load.core_mass > 0.0 || shot.flight.load.core_mass > 0.0)
+						take_parts (&shot.flight, &load);
 					for (k = 0; k < 3; k++)
 						shot.flight.way[k] = d[k];
 					shot.flight.load.speed = load.speed;
@@ -1134,6 +1143,11 @@ fly (LrgAirGunComponent *self,
 	/* what is slender is drawn out to a point */
 	if (load.length > 2.5 * load.diameter)
 		load.nose = LRG_LOAD_NOSE_POINTED;
+	if (self->round != NULL && self->round->load != NULL)
+	{
+		load = *self->round->load;
+		load.speed = v;
+	}
 	/* a blank */
 	if (v < 1.0)
 		return 0.0;
@@ -2550,7 +2564,7 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 }
 
 /* all numbers of a bullet in the air, in one order */
-#define FLYING_NUMBERS (43u)
+#define FLYING_NUMBERS (49u)
 
 static void
 list_flying (Flying   *one,
@@ -2563,7 +2577,8 @@ list_flying (Flying   *one,
 		&one->shot.flight.momentum[0], &one->shot.flight.momentum[1], &one->shot.flight.momentum[2], &one->shot.time, &one->shot.left, &one->shot.reach,
 		&one->body.mass, &one->body.diameter, &one->body.length, &one->body.coefficient, &one->body.tracer, &one->body.burns, &one->body.dark,
 		&one->now.position[0], &one->now.position[1], &one->now.position[2], &one->now.velocity[0], &one->now.velocity[1], &one->now.velocity[2],
-		&one->now.spin, &one->now.time, &one->now.mass, &one->left, &load->pressure, &load->duration, &load->flux, &load->force
+		&one->now.spin, &one->now.time, &one->now.mass, &one->left, &load->pressure, &load->duration, &load->flux, &load->force,
+		&load->hollow, &load->core_mass, &load->core_diameter, &load->core_length, &load->core_strength, &load->core_hardness
 	};
 
 	G_STATIC_ASSERT (G_N_ELEMENTS (list) == FLYING_NUMBERS);

@@ -432,7 +432,7 @@ test_presets (void)
 		g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_SIMPLE, names[i]), ==, LRG_SUBSTANCE_SWITCH_OFF);
 		g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_FULL, names[i]), ==, LRG_SUBSTANCE_SWITCH_ON);
 	}
-	g_assert_cmpuint (i, ==, 4);
+	g_assert_cmpuint (i, ==, 5);
 	g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_STANDARD, LRG_FIREARM_SYSTEM_TRAJECTORY), ==, LRG_SUBSTANCE_SWITCH_ON);
 	g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_STANDARD, LRG_FIREARM_SYSTEM_FOULING), ==, LRG_SUBSTANCE_SWITCH_OFF);
 	g_assert_cmpint (lrg_firearm_preset_has (LRG_FIREARM_PRESET_FULL, "wheels"), ==, LRG_SUBSTANCE_SWITCH_UNSAID);

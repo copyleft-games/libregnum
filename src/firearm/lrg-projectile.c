@@ -12,10 +12,13 @@
 
 #include "../core/lrg-data-folders-private.h"
 #include "../graphics/lrg-terrain-asset-private.h"
+#include "../core/lrg-detmath-private.h"
+#include "../substance/lrg-substance-library.h"
 #include "lrg-cartridge.h"
 #include "lrg-projectile.h"
 
 #define ENDING ".projectile.yaml"
+#define LEAD   (1e8)       /* Pa at which a jacketed core of lead flows, as elsewhere in the engine */
 #define AGREES (0.03)      /* by which the parts may weigh more or less than the whole */
 
 struct _LrgProjectile
@@ -309,6 +312,74 @@ lrg_projectile_get_part (LrgProjectile     *self,
 		return FALSE;
 	*out = g_array_index (self->parts, LrgProjectilePart, index);
 	return TRUE;
+}
+
+/* a number of @material, or @otherwise when nobody knows it */
+static gdouble
+ask_material (const gchar *material,
+              const gchar *property,
+              gdouble      otherwise)
+{
+	LrgSubstance *made = lrg_substance_library_get (lrg_substance_library_get_default (), material, NULL);
+	const gdouble value = made != NULL ? lrg_substance_ask (made, property, NAN, NAN, NAN) : NAN;
+
+	return value > 0.0 ? value : otherwise;
+}
+
+void
+lrg_projectile_make_load (LrgProjectile *self,
+                          gdouble        speed,
+                          LrgLoad       *out)
+{
+	const LrgTrajectoryBody *body;
+	gdouble                  heaviest = 0.0;
+	guint                    i;
+
+	g_return_if_fail (LRG_IS_PROJECTILE (self));
+	g_return_if_fail (out != NULL);
+
+	body = &self->body;
+	lrg_load_init_projectile (out, body->curve == LRG_DRAG_CURVE_G7 ? LRG_LOAD_NOSE_POINTED : LRG_LOAD_NOSE_ROUND, body->mass, body->diameter, speed, LEAD);
+	out->length = body->length;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const LrgProjectilePart *one = &g_array_index (self->parts, LrgProjectilePart, i);
+
+		switch (one->piece)
+		{
+		case LRG_PROJECTILE_PIECE_CORE:
+			/* what most of it is gives way or does not */
+			if (one->mass > heaviest)
+			{
+				const gdouble yields = ask_material (one->material, "yield-strength", LEAD);
+
+				heaviest = one->mass;
+				out->strength = MAX (yields, LEAD);
+			}
+			break;
+		case LRG_PROJECTILE_PIECE_PENETRATOR:
+		{
+			const gdouble density = ask_material (one->material, "density", 7800.0);
+			const gdouble hard = ask_material (one->material, "hardness", 5e9);
+
+			out->core_mass = one->mass;
+			out->core_hardness = hard;
+			out->core_strength = ask_material (one->material, "compressive-strength", ask_material (one->material, "yield-strength", hard / 3.0));
+			/* a bar as long as three times its width, when nobody says more */
+			out->core_diameter = one->width > 0.0 ? one->width : lrg_det_cbrt (one->mass / (density * 0.25 * G_PI * 3.0));
+			out->core_length = one->length > 0.0 ? one->length : one->mass / (density * 0.25 * G_PI * out->core_diameter * out->core_diameter);
+			break;
+		}
+		case LRG_PROJECTILE_PIECE_HOLLOW:
+			out->hollow = one->width;
+			break;
+		case LRG_PROJECTILE_PIECE_JACKET:
+		case LRG_PROJECTILE_PIECE_TIP:
+		case LRG_PROJECTILE_PIECE_PAYLOAD:
+		default:
+			break;
+		}
+	}
 }
 
 static void

@@ -15,6 +15,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../substance/lrg-failure.h"
 #include "lrg-trajectory.h"
 
 G_BEGIN_DECLS
@@ -170,5 +171,22 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_projectile_get_part (LrgProjectile     *self,
                                   guint              index,
                                   LrgProjectilePart *out);
+
+/**
+ * lrg_projectile_make_load:
+ * @self: an #LrgProjectile
+ * @speed: m/s
+ * @out: (out caller-allocates): what a thing or somebody is hit with
+ *
+ * A lead core in a jacket begins to flow at 100 MPa, and one of something else at the yield
+ * strength of that.  A penetrator becomes the core of the load, with strength and hardness
+ * of its #LrgSubstance.  The nose is pointed when the drag goes by G7.
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_projectile_make_load (LrgProjectile *self,
+                               gdouble        speed,
+                               LrgLoad       *out);
 
 G_END_DECLS

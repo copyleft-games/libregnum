@@ -311,6 +311,7 @@ TEST_SOURCES := \
 	test-walker.c \
 	test-footstep.c \
 	test-cartridge.c \
+	test-terminal.c \
 	test-projectile.c \
 	test-trajectory.c \
 	test-action.c \

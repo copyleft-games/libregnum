@@ -93,6 +93,14 @@ typedef struct _LrgLoad LrgLoad;
  *   across.  What is struck then meets more of it: more drag, less depth, a longer hole
  * @axis: (array fixed-size=3): where its nose points, in the frame of whoever is
  *   struck; all 0 when nobody knows, and holes stay round
+ * @hollow: m across a hole in its nose, by which it opens in what is soft; 0 for none.
+ *   Since 0.53, like all that follow
+ * @core_mass: kg of something hard in it that goes on alone when the rest stays behind; 0
+ *   for none.  As much as @mass: there is nothing else
+ * @core_diameter: m
+ * @core_length: m
+ * @core_strength: Pa it bears when it is pressed
+ * @core_hardness: Pa: on what is harder it breaks
  *
  * What comes at a thing.
  *
@@ -115,6 +123,12 @@ struct _LrgLoad
 	guint64     seed;
 	gdouble     yaw;
 	gdouble     axis[3];
+	gdouble     hollow;
+	gdouble     core_mass;
+	gdouble     core_diameter;
+	gdouble     core_length;
+	gdouble     core_strength;
+	gdouble     core_hardness;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -187,6 +201,17 @@ void lrg_load_init (LrgLoad     *self,
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_load_get_energy (const LrgLoad *self);
+
+/**
+ * lrg_load_is_bare:
+ * @self: an #LrgLoad
+ *
+ * Returns: whether it is a core that nothing is round any more
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_load_is_bare (const LrgLoad *self);
 
 /**
  * LrgFailureWay:
@@ -375,6 +400,9 @@ typedef struct _LrgFailureMark LrgFailureMark;
  * @energy_pieces: J of motion in what flew off
  * @energy_out: J of motion in the projectile afterwards
  * @push: N s the layer was pushed with along the flight
+ * @bare: what is left of the projectile is its core, or that was all there was of it.
+ *   Since 0.53
+ * @broken: how much of the core broke, 0 to 1.  Since 0.53
  *
  * What a load did to a layer.  The energies after @energy_in add up to it.
  *
@@ -422,11 +450,27 @@ struct _LrgFailureMark
 	gdouble       energy_pieces;
 	gdouble       energy_out;
 	gdouble       push;
+	gboolean      bare;
+	gdouble       broken;
 };
 
 LRG_AVAILABLE_IN_ALL
 GType lrg_failure_mark_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_FAILURE_MARK (lrg_failure_mark_get_type ())
+
+/**
+ * lrg_load_follow:
+ * @self: a projectile that has met something
+ * @mark: what came of it
+ *
+ * Makes it what goes on after that: slower, lighter, flatter, or only its core.  Its @angle,
+ * @yaw and @nose stay; who knows more about them says so.
+ *
+ * Since: 0.53
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_load_follow (LrgLoad              *self,
+                      const LrgFailureMark *mark);
 
 /**
  * lrg_failure_mark_copy:

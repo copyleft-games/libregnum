@@ -27,7 +27,7 @@
 
 #define MOMENT (5.0e-4)     /* s: how finely it is known when it fires and throws */
 #define AMBIENT (293.15)
-#define STATE_VERSION (1u)
+#define STATE_VERSION (2u)
 
 /* An entity that a part of the file moves. */
 typedef struct
@@ -78,6 +78,7 @@ struct _LrgFirearmComponent
 	gboolean             on_trajectory;
 	gboolean             on_heat;
 	gboolean             on_fouling;
+	gboolean             on_projectiles;
 	gboolean             traces;        /* its bullets are tracers */
 	LrgFirearmPreset     systems;
 	gchar               *cartridge;     /* another than the gun says, or NULL */
@@ -543,6 +544,8 @@ fire (LrgFirearmComponent *self,
 		LrgFirearmHandling handling;
 		LrgTrajectoryAir   air;
 		AirGunRound        out;
+		LrgLoad            made;
+		LrgProjectile     *projectile = lrg_cartridge_get_projectile (lrg_firearm_get_cartridge (self->firearm));
 
 		memset (&out, 0, sizeof out);
 		lrg_firearm_get_bullet (self->firearm, &out.body);
@@ -554,6 +557,11 @@ fire (LrgFirearmComponent *self,
 		out.up = self->on_heat ? lrg_barrel_heat_get_bend (&self->heat, &barrel) : 0.0;
 		out.twist = barrel.twist;
 		out.flies = self->on_trajectory;
+		if (self->on_projectiles && projectile != NULL)
+		{
+			lrg_projectile_make_load (projectile, shot.speed, &made);
+			out.load = &made;
+		}
 		out.flash = _lrg_muzzle_flash_get_length (round.gas, shot.muzzle);
 		if (self->suppressor > 0.0f)
 		{
@@ -677,6 +685,7 @@ ask_switches (LrgFirearmComponent *self,
 	self->on_trajectory = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_TRAJECTORY);
 	self->on_heat = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_BARREL_HEAT);
 	self->on_fouling = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_FOULING);
+	self->on_projectiles = lrg_firearm_system_is_on (G_OBJECT (entity), self->systems, LRG_FIREARM_SYSTEM_PROJECTILES);
 	if (!self->on_heat)
 		lrg_barrel_heat_init (&self->heat, AMBIENT);
 }

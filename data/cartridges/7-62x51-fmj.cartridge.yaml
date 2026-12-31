@@ -1,0 +1,8 @@
+# 7-62x51-fmj.cartridge.yaml - 7.62x51, 147 gr full metal jacket
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 7.62x51 147 gr FMJ
+like: 7.62x51
+projectile: 7-62-fmj-147

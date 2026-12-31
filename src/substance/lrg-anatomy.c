@@ -1340,6 +1340,7 @@ go (LrgLoad          *load,
 	 * from 0.02 it is at 45 degrees after one neck */
 	const gdouble  by = bullet_length (load) > 1.3 * load->diameter   /* a ball has no side */
 	                    ? log (tan (G_PI / 8.0) / tan (0.01)) / neck * stuff->density / 1090.0 : 0.0;
+	const gdouble  opens = _lrg_wound_settings_k (settings, WOUND_K_OPENS_AT);
 	gdouble        done = 0.0;
 
 	while (done < length && load->speed > 0.0)
@@ -1378,10 +1379,21 @@ go (LrgLoad          *load,
 			}
 		}
 		load->speed = sqrt (left);
+		/* what fills the hole in its nose pushes it open, by as much as that is wide */
+		if (load->hollow > 0.0 && *yaw < G_PI_4 && 0.5 * stuff->density * v2 > opens)
+		{
+			const gdouble grows = MIN (load->hollow, step * _lrg_wound_settings_k (settings, WOUND_K_OPENS_IN) * MIN (0.5 * stuff->density * v2 / opens - 1.0, 1.0));
+			const gdouble wide = load->diameter + grows;
+
+			load->length = bullet_length (load) * (load->diameter * load->diameter) / (wide * wide);
+			load->diameter = wide;
+			load->hollow -= grows;
+		}
 		if (!piece)
 			*yaw = 2.0 * atan (tan (0.5 * MIN (*yaw, 3.13)) * exp (by * step));
 		done += step;
-		if (load->nose == LRG_LOAD_NOSE_POINTED && s > 0.7 && load->speed > _lrg_wound_settings_k (settings, WOUND_K_BREAK_SPEED))
+		/* a bar of steel does not */
+		if (load->nose == LRG_LOAD_NOSE_POINTED && load->core_mass < 0.3 * load->mass && s > 0.7 && load->speed > _lrg_wound_settings_k (settings, WOUND_K_BREAK_SPEED))
 		{
 			const gdouble kept = 1.0 - _lrg_wound_settings_k (settings, WOUND_K_BREAK_SHARE);
 
@@ -1884,6 +1896,8 @@ through_clothes (LrgOutfit    *outfit,
 			load->speed = 0.0;
 			return (gint) at;
 		}
+		if (last->bare)
+			lrg_load_follow (load, last);
 		load->speed = MIN (last->speed_out, load->speed);
 		load->mass = CLAMP (last->mass_out, 0.0, load->mass);
 		load->diameter = MAX (last->diameter_out, load->diameter);

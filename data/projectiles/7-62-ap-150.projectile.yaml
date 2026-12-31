@@ -1,0 +1,15 @@
+# 7-62-ap-150.projectile.yaml - 7.62 mm, 9.75 g, armour piercing
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Masses as published; the measures inside are rounded or guessed.
+name: 7.62 mm, 150 gr AP
+curve: g7
+coefficient: 0.200
+diameter: 0.00782
+length: 0.0325
+parts:
+  - {part: penetrator, material: hard-steel, mass: 0.0037, width: 0.0061, length: 0.0210}
+  - {part: core, material: lead, mass: 0.0025}
+  - {part: jacket, material: copper, mass: 0.00355}

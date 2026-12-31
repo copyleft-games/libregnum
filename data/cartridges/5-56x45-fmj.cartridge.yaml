@@ -1,0 +1,9 @@
+# 5-56x45-fmj.cartridge.yaml - 5.56x45, 55 gr full metal jacket
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+name: 5.56x45 55 gr FMJ
+like: 5.56x45
+projectile: 5-56-fmj-55
+speed: 975
