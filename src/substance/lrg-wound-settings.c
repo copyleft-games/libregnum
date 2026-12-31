@@ -79,7 +79,9 @@ static const struct
 	{ "fade-slow", 2.2e-6, 0.0, 1.0, "1/s, of the rest" },
 	{ "fade-share", 0.30, 0.0, 1.0, "how much goes fast" },
 	{ "opens-at", 2.5e7, 0.0, 1e12, "Pa of what a hollow point runs into, rho v^2 / 2, from which on it opens: 215 m/s in tissue (a guess: makers promise it from some 230 on)" },
-	{ "opens-in", 0.35, 0.0, 100.0, "how much wider it gets on each metre, by one, at twice that pressure (a guess: open after some 3 cm)" }
+	{ "opens-in", 0.35, 0.0, 100.0, "how much wider it gets on each metre, by one, at twice that pressure (a guess: open after some 3 cm)" },
+	{ "behind-armour", 0.0, 0.0, 10.0, "how deep armour that stops a bullet is pushed into whoever wears it, by what is measured in clay: 1 for that, and ribs break from 25 mm on; 0: a bruise at most" },
+	{ "armour-spacing", 0.05, 0.0, 1.0, "m round a hit within which ceramic is broken and bears a third (a guess; NIJ 0101.06 keeps shots 5 cm apart)" }
 };
 
 G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_WOUND_K);

@@ -4602,6 +4602,8 @@ endif
 	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/cartridges $(DESTDIR)$(DATADIR)/libregnum/projectiles
 	$(INSTALL_DATA) data/cartridges/*.cartridge.yaml $(DESTDIR)$(DATADIR)/libregnum/cartridges/
 	$(INSTALL_DATA) data/projectiles/*.projectile.yaml $(DESTDIR)$(DATADIR)/libregnum/projectiles/
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/armour
+	$(INSTALL_DATA) data/armour/*.outfit.yaml $(DESTDIR)$(DATADIR)/libregnum/armour/
 	@$(MAKE) --no-print-directory lrgrelay
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGRELAY_BIN) $(DESTDIR)$(BINDIR)/

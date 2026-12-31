@@ -209,6 +209,83 @@ test_gelatine (void)
 	g_assert_cmpfloat_with_epsilon (mass, 10.7, 0.01);
 }
 
+/* One shot at the middle of the chest of somebody who wears @file. */
+static LrgWoundTrack
+shoot_at (LrgOutfit        *outfit,
+          LrgWoundSettings *settings,
+          const gchar      *bullet,
+          gdouble           speed,
+          gfloat            aside)
+{
+	g_autoptr(LrgAnatomy) body = lrg_anatomy_new ();
+	const gfloat          from[3] = { 3.0f, 1.30f, aside }, way[3] = { -1.0f, 0.0f, 0.0f };
+	LrgLoad               load = make (bullet, speed);
+	g_autoptr(GArray)     tracks = lrg_anatomy_shoot (body, outfit, settings, NULL, 0, from, way, &load);
+
+	g_assert_cmpuint (tracks->len, >, 0);
+	return g_array_index (tracks, LrgWoundTrack, 0);
+}
+
+static LrgOutfit *
+wear (const gchar *name)
+{
+	g_autofree gchar *path = g_strdup_printf ("../data/armour/%s.outfit.yaml", name);
+	g_autoptr(GError) error = NULL;
+	LrgOutfit        *outfit = lrg_outfit_new_from_file (path, &error);
+
+	g_assert_no_error (error);
+	return outfit;
+}
+
+/* What each level holds and what it does not, how deep it is pushed in, and a second shot
+ * beside the first. */
+static void
+test_armour (void)
+{
+	g_autoptr(LrgOutfit)        soft = wear ("soft-iiia");
+	g_autoptr(LrgOutfit)        steel = wear ("plate-iii-steel");
+	g_autoptr(LrgOutfit)        ceramic = wear ("plate-iv-ceramic");
+	g_autoptr(LrgWoundSettings) settings = lrg_wound_settings_new ();
+	LrgWoundTrack               track;
+	LrgLoad                     load;
+
+	track = shoot_at (soft, NULL, "9mm-fmj-124", 448.0, 0.0f);
+	g_assert_cmpint (track.outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+	track = shoot_at (soft, NULL, "357-jsp-158", 436.0, 0.0f);
+	g_assert_cmpint (track.outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+	track = shoot_at (soft, NULL, "5-56-fmj-55", 960.0, 0.0f);
+	g_assert_cmpint (track.outcome, !=, LRG_WOUND_OUTCOME_STOPPED);
+	track = shoot_at (steel, NULL, "7-62-fmj-147", 847.0, 0.0f);
+	g_assert_cmpint (track.outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+	track = shoot_at (steel, NULL, "7-62-ap-166", 878.0, 0.0f);
+	g_assert_cmpint (track.outcome, !=, LRG_WOUND_OUTCOME_STOPPED);
+	/* a plate of ceramic holds that once, and next to it no more */
+	track = shoot_at (ceramic, NULL, "7-62-ap-166", 878.0, 0.0f);
+	g_assert_cmpint (track.outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+	track = shoot_at (ceramic, NULL, "7-62-ap-166", 878.0, 0.02f);
+	g_assert_cmpint (track.outcome, !=, LRG_WOUND_OUTCOME_STOPPED);
+	track = shoot_at (ceramic, NULL, "7-62-ap-166", 878.0, -0.09f);
+	g_assert_cmpint (track.outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+
+	/* off until somebody asks: a vest is only dented */
+	track = shoot_at (soft, NULL, "9mm-fmj-124", 448.0, 0.0f);
+	g_test_message ("without it %.0f mm", 1e3 * track.dent);
+	load = make ("9mm-fmj-124", 448.0);
+	physics_check ("terminal", "9 mm at 448 m/s into a soft vest, in clay", "NIJ 0101.06 allows 44; 30 to 42 are common (quoted; fitted to it)", "mm", 36.0, 1e3 * lrg_load_get_backface (&load, 5.6), 6.0);
+	load = make ("357-jsp-158", 436.0);
+	g_assert_cmpfloat (lrg_load_get_backface (&load, 5.6), >, 0.036);
+	g_assert_cmpfloat (lrg_load_get_backface (&load, 5.6), <, 0.050);
+	load = make ("7-62-ap-166", 878.0);
+	g_assert_cmpfloat (lrg_load_get_backface (&load, 40.0), <, 0.036);
+	load.mass = NAN;
+	g_assert_cmpfloat (lrg_load_get_backface (&load, 40.0), ==, 0.0);
+	g_assert_true (lrg_wound_settings_set_constant (settings, "behind-armour", 1.0));
+	track = shoot_at (soft, settings, "9mm-fmj-124", 448.0, 0.0f);
+	g_assert_cmpint (track.outcome, ==, LRG_WOUND_OUTCOME_STOPPED);
+	load = make ("9mm-fmj-124", 448.0);
+	g_assert_cmpfloat_with_epsilon (track.dent, lrg_load_get_backface (&load, 5.6), 0.002);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -218,5 +295,6 @@ main (int   argc,
 	g_test_add_func ("/terminal/parts", test_parts);
 	g_test_add_func ("/terminal/lump", test_lump);
 	g_test_add_func ("/terminal/gelatine", test_gelatine);
+	g_test_add_func ("/terminal/armour", test_armour);
 	return g_test_run ();
 }

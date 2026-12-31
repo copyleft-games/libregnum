@@ -337,6 +337,7 @@ typedef struct
 	gchar    **covers;
 	LrgLayers *layers;
 	gboolean   off;          /* it lies somewhere, and covers nothing */
+	GArray    *hits;         /* gfloat[3], where ceramic in it broke, on the body at rest */
 } Garment;
 
 struct _LrgOutfit
@@ -356,6 +357,7 @@ garment_free (gpointer data)
 	g_free (garment->part);
 	g_strfreev (garment->covers);
 	g_clear_pointer (&garment->layers, lrg_layers_unref);
+	g_clear_pointer (&garment->hits, g_array_unref);
 	g_free (garment);
 }
 
@@ -417,6 +419,7 @@ lrg_outfit_add (LrgOutfit    *self,
 			}
 	}
 	garment = g_new0 (Garment, 1);
+	garment->hits = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	garment->name = g_strdup (name != NULL ? name : "");
 	garment->part = g_strdup (part);
 	garment->covers = g_strsplit_set (covers, " ,\t\n", -1);
@@ -1858,6 +1861,51 @@ _lrg_anatomy_find_bone (LrgAnatomy   *self,
 	return bone;
 }
 
+gdouble
+lrg_load_get_backface (const LrgLoad *self,
+                       gdouble        weight)
+{
+	gdouble plate, radius, along, energy;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+
+	weight = isfinite (weight) ? CLAMP (weight, 0.0, 1e4) : 0.0;
+	if (!isfinite (self->mass) || !(self->mass > 0.0) || !isfinite (self->speed) || !(self->speed > 0.0))
+		return 0.0;
+	/* from cloth to a plate that does not bend: 10 to 25 kg/m2 (a guess) */
+	plate = CLAMP ((weight - 10.0) / 15.0, 0.0, 1.0);
+	radius = 0.035 * (1.0 + plate);
+	along = self->mass + weight * G_PI * radius * radius;
+	energy = 0.5 * self->mass * self->speed * self->mass * self->speed / along;
+	return 0.00595 * cbrt (energy);
+}
+
+/* armour of alumina or carbide, not a cup */
+static gboolean
+is_ceramic (LrgSubstance *substance)
+{
+	return lrg_substance_ask (substance, "compressive-strength", NAN, NAN, NAN) > 1.5e9 && lrg_substance_ask (substance, "toughness", NAN, NAN, NAN) < 2e7;
+}
+
+static gboolean
+hit_before (const Garment *garment,
+            const gfloat  *at,
+            gdouble        within)
+{
+	guint i, k;
+
+	for (i = 0; i + 2u < garment->hits->len; i += 3u)
+	{
+		gdouble square = 0.0;
+
+		for (k = 0; k < 3; k++)
+			square += (gdouble) ((g_array_index (garment->hits, gfloat, i + k) - at[k]) * (g_array_index (garment->hits, gfloat, i + k) - at[k]));
+		if (square < within * within)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Through what is worn over @region: from the outside in, or out again.  Returns the
  * garment that stopped it, or -1. */
 static gint
@@ -1866,9 +1914,12 @@ through_clothes (LrgOutfit    *outfit,
                  LrgLoad      *load,
                  gdouble       angle,
                  gboolean      outwards,
+                 LrgWoundSettings *settings,
+                 const gfloat *place,
                  guint        *holes,
                  gdouble      *dent)
 {
+	const gdouble behind = _lrg_wound_settings_k (settings, WOUND_K_BEHIND_ARMOUR);
 	guint n = outfit != NULL ? outfit->garments->len : 0;
 	guint i;
 
@@ -1881,6 +1932,10 @@ through_clothes (LrgOutfit    *outfit,
 		g_autoptr(GArray)           marks = NULL;
 		const LrgFailureMark       *last;
 		const guint                 n_layers = lrg_layers_get_n (garment->layers);
+		const LrgLoad               came = *load;
+		const gdouble               whole = hit_before (garment, place, _lrg_wound_settings_k (settings, WOUND_K_ARMOUR_SPACING)) ? 1.0 / 3.0 : 1.0;
+		gdouble                     weight = 0.0;
+		gboolean                    ceramic = FALSE;
 		guint                       k;
 
 		if (!lrg_outfit_covers (outfit, at, region))
@@ -1892,7 +1947,14 @@ through_clothes (LrgOutfit    *outfit,
 			LrgSubstance *substance = lrg_layers_get_substance (garment->layers, layer);
 
 			if (substance != NULL)
-				lrg_failure_panel_add_layer (panel, lrg_substance_ask, substance, lrg_layers_get_thickness (garment->layers, layer), 0.0);
+			{
+				const gdouble  thick = lrg_layers_get_thickness (garment->layers, layer);
+				const gboolean hard = is_ceramic (substance);
+
+				ceramic |= hard;
+				weight += thick * lrg_substance_ask (substance, "density", NAN, NAN, NAN);
+				lrg_failure_panel_add_layer (panel, lrg_substance_ask, substance, hard ? whole * thick : thick, 0.0);
+			}
 		}
 		if (lrg_failure_panel_get_n_layers (panel) == 0)
 			continue;
@@ -1901,10 +1963,15 @@ through_clothes (LrgOutfit    *outfit,
 			continue;
 		last = &g_array_index (marks, LrgFailureMark, marks->len - 1);
 		(*holes)++;
+		if (ceramic && !outwards)
+			g_array_append_vals (garment->hits, place, 3);
 		if (marks->len < lrg_failure_panel_get_n_layers (panel) || !last->through || !(last->speed_out > 0.0))
 		{
 			for (k = 0; k < marks->len; k++)
 				*dent = MAX (*dent, g_array_index (marks, LrgFailureMark, k).dent_depth);
+			/* a shirt is no armour */
+			if (behind > 0.0 && weight >= 2.0)
+				*dent = behind * lrg_load_get_backface (&came, weight);
 			load->speed = 0.0;
 			return (gint) at;
 		}
@@ -2101,7 +2168,7 @@ go_through_body (LrgAnatomy       *self,
 	track->bone_out = track->bone_in;
 
 	track->stopped_by = through_clothes (outfit, region->name, load, acos (CLAMP (fabs (dot (track->direction, track->entry_normal)), 0.0f, 1.0f)),
-	                                     FALSE, &track->garments_in, &track->dent);
+	                                     FALSE, settings, track->entry_rest, &track->garments_in, &track->dent);
 	track->energy_worn = came - lrg_load_get_energy (load);
 	track->speed_skin = load->speed;
 	track->mass_out = load->mass;
@@ -2174,7 +2241,7 @@ go_through_body (LrgAnatomy       *self,
 			lie_across (load, rays, n, last, *yaw, track->lie_out);
 		track->energy_body = came - track->energy_worn - before;
 		(void) through_clothes (outfit, last->name, load, acos (CLAMP (fabs (dot (track->direction, track->exit_normal)), 0.0f, 1.0f)),
-		                        TRUE, &track->garments_out, &track->dent);
+		                        TRUE, settings, track->exit_rest, &track->garments_out, &track->dent);
 		track->energy_out = lrg_load_get_energy (load);
 		track->energy_worn += before - track->energy_out;
 		track->speed_out = load->speed;

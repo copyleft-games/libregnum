@@ -1745,6 +1745,10 @@ strike_within (LrgWoundComponent *self,
 		load->mass = track->mass_out;
 		if (load->yaw > 0.0)
 			load->yaw = MAX (track->yaw_out, 1e-4);
+		/* the armour held, and what is behind it did not: 25 mm in clay is a bruise, 44 is what is
+		 * just allowed, and from some 60 on it is a serious injury (guesses) */
+		if (track->outcome == LRG_WOUND_OUTCOME_STOPPED && track->dent > 0.025 && lrg_wound_settings_get_constant (get_rules (self), "behind-armour") > 0.0)
+			(void) lrg_wound_component_injure (self, track->region, CLAMP ((track->dent - 0.025) / 0.035, 0.05, 1.0), self->seed ^ 0x5bd1e995u);
 	}
 	g_object_unref (self);
 	return tracks->len;

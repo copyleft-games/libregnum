@@ -1,0 +1,11 @@
+# plate-iii-steel.outfit.yaml - a plate of hard steel over a soft vest
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# 6.4 mm of 500 HB; holds 7.62 mm ball at 847 m/s (level III), and not armour piercing bullets.
+version: 1
+worn:
+  - {name: shirt, layers: cotton 0.25 mm, covers: chest belly hip shoulder* upper-arm*}
+  - {name: vest, layers: aramid-cloth 7 mm, covers: chest belly}
+  - {name: plate, layers: hardened-armour-steel 6.4 mm, covers: chest}
