@@ -287,7 +287,8 @@ G_DECLARE_FINAL_TYPE (LrgGround, lrg_ground, LRG, GROUND, GObject)
 
 /**
  * lrg_ground_new:
- * @cell: m from one column to the next, 0.02 to 2; 0.1 is right for cars
+ * @cell: m from one column to the next, 0.005 to 2; 0.1 is right for cars, 0.005 for
+ *   prints of soles
  *
  * Returns: (transfer full): firm ground at 0
  *
@@ -451,6 +452,57 @@ gdouble lrg_ground_press (LrgGround *self,
                           gdouble    half_z,
                           gdouble    turn,
                           gdouble    force);
+
+/**
+ * LrgGroundShapeFunc:
+ * @along: m from the middle of what presses, along it
+ * @aside: m from its middle line, to the right
+ * @out_height: (out): m that it is there above its lowest part
+ * @user_data: what was given with it
+ *
+ * Something with a shape, seen from below: a sole, a hoof, a plate with bolts.
+ *
+ * Returns: %FALSE beside it
+ *
+ * Since: 0.51
+ */
+typedef gboolean (*LrgGroundShapeFunc) (gdouble   along,
+                                        gdouble   aside,
+                                        gdouble  *out_height,
+                                        gpointer  user_data);
+
+/**
+ * lrg_ground_press_shape:
+ * @self: an #LrgGround
+ * @x: m, middle of what presses
+ * @z: m
+ * @half_x: half its length, m
+ * @half_z: half its width, m
+ * @turn: radians it is turned by about y
+ * @tilt: radians that its far end is higher
+ * @func: (scope call) (closure user_data): how it is from below
+ * @user_data: for @func
+ * @force: N downwards
+ *
+ * As lrg_ground_press(), for something that is not flat: each column gives as far as the
+ * shape comes down on it, and all of them together bear the force.  It leaves a print where
+ * the columns are finer than the shape.
+ *
+ * Returns: m that its lowest part went down after it touched
+ *
+ * Since: 0.51
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_ground_press_shape (LrgGround          *self,
+                                gdouble             x,
+                                gdouble             z,
+                                gdouble             half_x,
+                                gdouble             half_z,
+                                gdouble             turn,
+                                gdouble             tilt,
+                                LrgGroundShapeFunc  func,
+                                gpointer            user_data,
+                                gdouble             force);
 
 /**
  * lrg_ground_pour:

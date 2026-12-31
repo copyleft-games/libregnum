@@ -46,6 +46,21 @@ G_GNUC_INTERNAL
 void          _lrg_person_component_set_poser         (LrgPersonComponent *self,
                                                        LrgPersonPoser      poser,
                                                        gpointer            user_data);
+/* Puts the legs where feet are: called with each update after the animation, before arms that
+ * reach.  @local comes as the animation wants it, @world has the same in the space of the
+ * body, and both have to fit each other when it returns.  NULL: nobody. */
+typedef void (*LrgPersonFeetFunc) (LrgPersonComponent *self,
+                                   LrgRig             *rig,
+                                   const LrgBonePose  *root,
+                                   gfloat              scale,
+                                   gfloat              delta,
+                                   LrgBonePose        *local,
+                                   LrgBonePose        *world,
+                                   gpointer            data);
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_feet          (LrgPersonComponent *self,
+                                                       LrgPersonFeetFunc   func,
+                                                       gpointer            data);
 /* Somebody else has the body: called with each update, after the animation and before
  * hair and skirts, to write into @local and @root what is to be seen.  @local comes as the
  * animation wants it.  Strength that goes is theirs then too.  NULL: nobody. */

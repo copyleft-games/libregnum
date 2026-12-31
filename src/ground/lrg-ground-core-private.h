@@ -57,6 +57,7 @@ typedef struct
 	guint32 touched[TILE];          /* a bit for each column that may not be natural */
 	guint32 awake[TILE];            /* may slide */
 	guint32 moving[TILE];           /* is sliding */
+	guint32 *shown;                 /* TILE, or NULL: is drawn though nothing was done to it; not saved */
 	Column  columns[TILE * TILE];
 	Sky    *sky;                    /* NULL without weather */
 } Tile;

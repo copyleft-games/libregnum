@@ -1,0 +1,42 @@
+# tennis.shape.yaml - examples/hike.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A low, white shoe with a stripe and a flat sole. The coordinates are those of boot.shape.yaml.
+version: 1
+shape:
+  type: union
+  smooth: 0.0012
+  color: [0.86, 0.86, 0.84]
+  children:
+    - type: subtract
+      smooth: 0.004
+      children:
+        - type: union
+          smooth: 0.026
+          children:
+            - {type: round-cone, name: collar, from: [-0.030, 0.098, 0], to: [-0.026, 0.070, 0], radius: 0.043, radius2: 0.043}
+            - {type: ellipsoid, name: heel, radii: [0.050, 0.044, 0.036], location: [-0.034, 0.052, 0]}
+            - {type: ellipsoid, name: instep, radii: [0.084, 0.036, 0.036], location: [0.040, 0.050, -0.003], rotation: [0, 0, -0.20]}
+            - {type: ellipsoid, name: toe cap, radii: [0.058, 0.029, 0.046], location: [0.125, 0.038, -0.008]}
+        - {type: box, name: above the collar, size: [0.3, 0.2, 0.3], location: [-0.03, 0.222, 0]}
+    - {type: ellipsoid, name: tongue, radii: [0.036, 0.012, 0.022], location: [0.034, 0.092, -0.002], rotation: [0, 0, -0.55], color: [0.70, 0.71, 0.73]}
+    # laces
+    - {type: capsule, from: [0.044, 0.090, -0.020], to: [0.050, 0.087, 0.016], radius: 0.0032, color: [0.95, 0.95, 0.95]}
+    - {type: capsule, from: [0.060, 0.083, -0.022], to: [0.066, 0.080, 0.016], radius: 0.0032, color: [0.95, 0.95, 0.95]}
+    - {type: capsule, from: [0.076, 0.075, -0.024], to: [0.082, 0.072, 0.016], radius: 0.0032, color: [0.95, 0.95, 0.95]}
+    # a stripe on each side
+    - {type: capsule, from: [-0.010, 0.072, 0.036], to: [0.052, 0.036, 0.034], radius: 0.0065, color: [0.10, 0.28, 0.62]}
+    - {type: capsule, from: [-0.010, 0.072, -0.036], to: [0.052, 0.036, -0.040], radius: 0.0065, color: [0.10, 0.28, 0.62]}
+    - type: intersect
+      smooth: 0.004
+      color: [0.93, 0.92, 0.88]
+      children:
+        - type: union
+          smooth: 0.02
+          children:
+            - {type: ellipsoid, name: sole heel, radii: [0.050, 0.05, 0.040], location: [-0.036, 0.012, 0]}
+            - {type: capsule, name: sole waist, from: [-0.03, 0.012, 0], to: [0.12, 0.012, -0.006], radius: 0.037}
+            - {type: ellipsoid, name: sole front, radii: [0.069, 0.05, 0.051], location: [0.116, 0.012, -0.008]}
+        - {type: box, size: [0.5, 0.024, 0.3], round: 0.004, location: [0.05, 0.012, 0]}

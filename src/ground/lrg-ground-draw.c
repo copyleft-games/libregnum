@@ -16,6 +16,7 @@
 #include "../world3d/lrg-item-shader-private.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "lrg-ground-draw-private.h"
+#include "lrg-ground-renderer-private.h"
 #include "lrg-ground-tool-component-private.h"
 #include "lrg-ground-spray-private.h"
 
@@ -37,6 +38,7 @@ typedef struct
 struct _LrgGroundDraw
 {
 	LrgGroundRenderer *renderer;
+	LrgGroundRenderer *fine;       /* where somebody walked, or NULL */
 	LrgGroundSpray    *spray;
 	LrgLightSet       *lights;     /* that it was lit with last: where the sun is */
 	GArray            *feet;       /* Foot */
@@ -59,6 +61,7 @@ _lrg_ground_draw_free (LrgGroundDraw *self)
 {
 	if (self == NULL)
 		return;
+	_lrg_ground_draw_set_fine (self, NULL);
 	lrg_ground_spray_release_gpu (self->spray);
 	lrg_ground_renderer_release_gpu (self->renderer);
 	g_clear_object (&self->spray);
@@ -66,6 +69,32 @@ _lrg_ground_draw_free (LrgGroundDraw *self)
 	g_clear_object (&self->lights);
 	g_array_unref (self->feet);
 	g_free (self);
+}
+
+void
+_lrg_ground_draw_set_fine (LrgGroundDraw *self,
+                           LrgGround     *fine)
+{
+	guint i;
+
+	if (self->fine != NULL && lrg_ground_renderer_get_ground (self->fine) == fine)
+		return;
+	_lrg_ground_renderer_set_finer (self->renderer, NULL);
+	if (self->fine != NULL)
+		lrg_ground_renderer_release_gpu (self->fine);
+	g_clear_object (&self->fine);
+	if (fine == NULL)
+		return;
+	self->fine = lrg_ground_renderer_new (fine);
+	/* it is the same ground */
+	for (i = 0; i < LRG_GROUND_SOILS; i++)
+	{
+		LrgGroundLook look;
+
+		if (lrg_ground_renderer_get_look (self->renderer, i, &look))
+			lrg_ground_renderer_set_look (self->fine, i, &look);
+	}
+	_lrg_ground_renderer_set_finer (self->renderer, self->fine);
 }
 
 LrgGroundRenderer *
@@ -367,11 +396,15 @@ draw_ground (const LrgRenderItem *item,
 		LrgShadowRenderer *shadows = lrg_world3d_renderer_get_shadow_renderer (renderer);
 
 		(void) lrg_ground_renderer_draw_depth (self->renderer, shadows);
+		if (self->fine != NULL)
+			(void) lrg_ground_renderer_draw_depth (self->fine, shadows);
 		lrg_ground_spray_draw_depth (self->spray, shadows);
 	}
 	else if (pass == LRG_WORLD3D_RENDER_PASS_PREPASS)
 	{
 		(void) lrg_ground_renderer_draw_depth (self->renderer, NULL);
+		if (self->fine != NULL)
+			(void) lrg_ground_renderer_draw_depth (self->fine, NULL);
 		lrg_ground_spray_draw_depth (self->spray, NULL);
 	}
 	else if (pass == LRG_WORLD3D_RENDER_PASS_OPAQUE)
@@ -381,6 +414,8 @@ draw_ground (const LrgRenderItem *item,
 		g_set_object (&self->lights, lights);
 		if (lights != NULL)
 			(void) lrg_ground_renderer_draw (self->renderer, lights);
+		if (lights != NULL && self->fine != NULL)
+			(void) lrg_ground_renderer_draw (self->fine, lights);
 	}
 }
 
@@ -414,6 +449,8 @@ _lrg_ground_draw_collect (LrgGroundDraw       *self,
 	for (i = 0; i < 3u; i++)
 		at[i] = (gdouble) eye[i];
 	(void) lrg_ground_renderer_update (self->renderer, self->lights, at);
+	if (self->fine != NULL)
+		(void) lrg_ground_renderer_update (self->fine, self->lights, at);
 	item.kind = LRG_RENDER_ITEM_CUSTOM;
 	item.user_data = self;
 	item.draw_func = draw_ground;

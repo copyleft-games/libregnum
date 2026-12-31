@@ -384,6 +384,19 @@ lrgeditorctl physasset exclude chars/hero.rphysasset thigh_l thigh_r
 lrgeditorctl physasset simulate chars/hero.rphysasset advance=2; lrgeditorctl physasset save chars/hero.rphysasset
 #+end_src
 
+*** Foot
+:PROPERTIES:
+:CUSTOM_ID: verbs-foot
+:END:
+People on foot ([[file:on-foot.org][People on foot]]; parameters in the [[file:ipc-protocol.org::#ipc-foot][IPC protocol]]). Since 0.51.
+
+| Command | Method |
+|---------+--------|
+| =foot list= | =foot.list= |
+| =foot info [NODE] [footwear=KIND]= | =foot.info= |
+| =foot wear FOOTWEAR [--node NODE]= | =foot.wear= |
+| =foot problems [NODE]= | =foot.problems= |
+
 *** Navigation, AI, effects, terrain, audio, 2D, scripting, debugging and profiling (0.9.0), music (0.10.0)
 :PROPERTIES:
 :CUSTOM_ID: verbs-m67

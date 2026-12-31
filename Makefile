@@ -777,6 +777,11 @@ PUBLIC_HEADERS := \
 	src/automotive/lrg-vehicle-winch-component.h \
 	src/automotive/lrg-coupling-component.h \
 	src/automotive/lrg-coupling.h \
+	src/foot/lrg-footwear.h \
+	src/foot/lrg-stride.h \
+	src/foot/lrg-footstep-sound.h \
+	src/foot/lrg-effort.h \
+	src/foot/lrg-walker-component.h \
 	src/automotive/lrg-gauge.h \
 	src/automotive/lrg-gauge-set.h \
 	src/automotive/lrg-gauge-component.h \
@@ -2181,6 +2186,7 @@ SOURCES := \
 	src/ground/lrg-ground-grain.c \
 	src/ground/lrg-ground-renderer.c \
 	src/ground/lrg-ground-spray.c \
+	src/ground/lrg-ground-soles.c \
 	src/ground/lrg-ground-dirt.c \
 	src/ground/lrg-ground-draw.c \
 	src/ground/lrg-ground-blast.c \
@@ -2213,6 +2219,12 @@ SOURCES := \
 	src/automotive/lrg-coupling-component.c \
 	src/automotive/lrg-coupling.c \
 	src/automotive/lrg-mesh-fine.c \
+	src/foot/lrg-footwear.c \
+	src/foot/lrg-stride.c \
+	src/foot/lrg-footstep-sound.c \
+	src/foot/lrg-effort.c \
+	src/foot/lrg-walker-component.c \
+	src/foot/lrg-sole-marks.c \
 	src/automotive/lrg-gauge.c \
 	src/automotive/lrg-gauge-set.c \
 	src/automotive/lrg-gauge-component.c \
@@ -3129,6 +3141,7 @@ SOURCES += \
 	src/editor/lrg-editor-ground.c \
 	src/editor/lrg-editor-server-ground.c \
 	src/editor/lrg-editor-vehicle.c \
+	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
 	src/editor/lrg-editor-server-vehicle.c \
@@ -3230,6 +3243,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-life-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
+	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
@@ -3307,6 +3321,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-life-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
+	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \
 	src/editor/ui/lrg-editor-bench-plot.c \
@@ -4447,6 +4462,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/life/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/machine/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/automotive/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/foot/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \

@@ -113,6 +113,7 @@ The window is an =LrgEditorWindow=: an =LrgMenuBar= (File, Edit, Create, Node, V
 | Air | right (tab beside Terrain) | Rooms, materials, ways of sounds, slices of pressure, wind, gas and smoke, bake, checks, cost of each part (0.36) | [[file:air.org::#editor-air-panel][Air panel]] |
 | Power | right (tab beside Air) | A meter on every cable and lamp, control logic, shafts, what is wrong, a tool that lays cables (0.42) | [[file:power.org::#editor-power-panel][Power panel]] |
 | Life | right (tab beside Power) | What each creature needs, notices and does, and why; places, regions, the time of day, what is wrong (0.43) | [[file:life.org::#editor-life-panel][Life panel]] |
+| On Foot | bottom (tab beside Weight) | What somebody wears, the sole from below, how it sinks, holds and sounds on each ground, and what the feet do while the level plays (0.51) | [[file:on-foot.org][On Foot]] |
 | Vehicle | right (tab beside Life) | What the file of a vehicle says, which systems are simulated, curves of its engine, graphs while it drives, what is wrong (0.46) | [[file:vehicles.org::#editor-vehicles-panel][Vehicle panel]] |
 | Ground | right (tab beside Terrain) | Brushes that shape ground that gives, what lies under the pointer, charges and wheels that leave nothing, masses and cost, what is wrong (0.47) | [[file:ground.org::#editor-ground-panel][Ground panel]] |
 | Materials | bottom (tab next to Assets) | What things are made of: all materials with a search, each value with unit, source and a mark for guesses, "Make one like this"; files are read again when they change (0.38) | [[file:../modules/substance/index.org::#substance-start][Substance]] |
@@ -302,6 +303,7 @@ The Fedora packages the application needs beyond the base build are listed in [[
 - [[file:../modules/substance/bench.org][Test Bench]]: make a material, test it, change it, and switch the parts of the material system on, =substance.*= IPC
 - [[file:air.org][Air in the Editor]]: Make This Level Breathe, the Air panel and its overlays, Create > Air and Liquids, presets, handles and warnings, =air.*= IPC
 - [[file:power.org][Power in the Editor]]: the Power panel, its overlays and its cable tool, Create > Electricity and Machines, presets, =power.*= IPC
+- [[file:on-foot.org][People on Foot in the Editor]]: the panel On Foot, =foot.*= IPC
 - [[file:vehicles.org][Vehicles in the Editor]]: the Vehicle panel and its lines, Create > Vehicles, presets, =vehicle.*= IPC
 - [[file:ground.org][Ground in the Editor]]: the Ground panel and its brush, Create > Ground, the =.rground= file, dry runs, =ground.*= IPC
 - [[file:life.org][Life in the Editor]]: the Life panel, its overlays, the time of day, Create > Living World, presets, =life.*= IPC

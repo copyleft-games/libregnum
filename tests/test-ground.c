@@ -775,12 +775,116 @@ test_state (void)
 	}
 }
 
+static void
+cover_deep (gdouble         x,
+            gdouble         z,
+            LrgGroundCover *out,
+            gpointer        user_data)
+{
+	(void) x;
+	(void) z;
+	(void) user_data;
+	out->surface = 0.0;
+	out->n_layers = 1;
+	out->soils[0] = 0;
+	out->thickness[0] = 1.0;
+}
+
+/* A stamp of 20 x 10 cm with a groove of 1 cm along its middle, 2 cm wide */
+static gboolean
+find_stamp (gdouble   along,
+            gdouble   aside,
+            gdouble  *out_height,
+            gpointer  user_data)
+{
+	(*(guint *) user_data)++;
+	if (fabs (along) > 0.1 || fabs (aside) > 0.05)
+		return FALSE;
+	*out_height = fabs (aside) < 0.01 ? 0.01 : 0.0;
+	return TRUE;
+}
+
+/* What is pressed has the shape of what pressed it, bears the force, and loses nothing. */
+static void
+test_shape (void)
+{
+	guint kind;
+
+	for (kind = LRG_GROUND_SOIL_SAND; kind <= LRG_GROUND_SOIL_SNOW; kind++)
+	{
+		g_autoptr(LrgGround) ground = lrg_ground_new (0.005);
+		LrgGroundSoil        soil;
+		guint                asked = 0;
+		gdouble              deep, by_hand, middle, floor_at, rim;
+
+		g_assert_cmpfloat (lrg_ground_get_cell (ground), ==, 0.005);
+		lrg_ground_soil_init (&soil, (LrgGroundSoilKind) kind);
+		g_assert_true (lrg_ground_add_soil (ground, &soil, NULL, NULL));
+		lrg_ground_set_cover_func (ground, cover_deep, NULL, NULL);
+		deep = lrg_ground_press_shape (ground, 0.0, 0.0, 0.11, 0.06, 0.0, 0.0, find_stamp, &asked, 600.0);
+		g_assert_cmpuint (asked, >, 1000);
+		g_assert_true (lrg_ground_balances (ground));
+		floor_at = -lrg_ground_get_height (ground, 0.05, 0.03);
+		middle = -lrg_ground_get_height (ground, 0.05, 0.0);
+		rim = lrg_ground_get_height (ground, 0.0, 0.056);
+		/* a flat plate of the area that is in; the groove comes in later or not at all */
+		by_hand = lrg_ground_soil_get_sinkage (&soil, 0.12, 600.0 / (0.2 * 0.08));
+		g_test_message ("soil %u: %.1f mm, by hand at most %.1f, groove at %.1f, rim %.1f", kind, 1e3 * deep, 1e3 * by_hand, 1e3 * middle, 1e3 * rim);
+		g_assert_cmpfloat_with_epsilon (floor_at, deep, 0.05 * deep + 1e-4);
+		if (deep < 0.05)
+		{
+			/* columns at its edge bear a part, and the groove takes some: a tenth more pressure or
+			 * a fifth less, which in mud is a lot of way */
+			g_assert_cmpfloat (deep, <, lrg_ground_soil_get_sinkage (&soil, 0.12, 1.1 * 600.0 / (0.2 * 0.08)) + 1e-5);
+			g_assert_cmpfloat (deep, >, lrg_ground_soil_get_sinkage (&soil, 0.12, 0.8 * 600.0 / (0.2 * 0.08)));
+		}
+		if (soil.cohesion > 0.0)
+			g_assert_cmpfloat_with_epsilon (middle, MAX (deep - 0.01, 0.0), 0.1 * deep + 1e-3);
+		if (deep > 0.003 && soil.packs < 0.9)
+			g_assert_cmpfloat (rim, >, 0.0);
+		/* it has borne that already; dry sand has run back into the print */
+		if (soil.cohesion > 0.0)
+			g_assert_cmpfloat (lrg_ground_press_shape (ground, 0.0, 0.0, 0.11, 0.06, 0.0, 0.0, find_stamp, &asked, 500.0), <, 0.4 * deep + 2e-4);
+		g_assert_true (lrg_ground_balances (ground));
+		/* nonsense presses nothing */
+		g_assert_cmpfloat (lrg_ground_press_shape (ground, NAN, 0.0, 0.1, 0.1, 0.0, 0.0, find_stamp, &asked, 1.0), ==, 0.0);
+		g_assert_cmpfloat (lrg_ground_press_shape (ground, 0.0, 0.0, 0.1, 0.1, 0.0, 2.0, find_stamp, &asked, 1.0), ==, 0.0);
+		g_assert_cmpfloat (lrg_ground_press_shape (ground, 0.0, 0.0, 0.1, 0.1, 0.0, 0.0, find_stamp, &asked, 0.0), ==, 0.0);
+	}
+}
+
+/* With its far end higher only the near one goes in, whichever way it is turned. */
+static void
+test_tilted (void)
+{
+	const gdouble turns[] = { 0.0, 0.5 * G_PI, 2.0 };
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (turns); i++)
+	{
+		g_autoptr(LrgGround) ground = lrg_ground_new (0.005);
+		const gdouble        c = cos (turns[i]), s = sin (turns[i]);
+		LrgGroundSoil        soil;
+		guint                asked = 0;
+
+		lrg_ground_soil_init (&soil, LRG_GROUND_SOIL_LOAM);
+		g_assert_true (lrg_ground_add_soil (ground, &soil, NULL, NULL));
+		lrg_ground_set_cover_func (ground, cover_deep, NULL, NULL);
+		(void) lrg_ground_press_shape (ground, 1.0, 2.0, 0.11, 0.06, turns[i], 0.15, find_stamp, &asked, 500.0);
+		g_assert_cmpfloat (lrg_ground_get_height (ground, 1.0 - 0.08 * c - 0.03 * s, 2.0 - 0.08 * s + 0.03 * c), <, -0.002);
+		g_assert_cmpfloat (lrg_ground_get_height (ground, 1.0 + 0.09 * c - 0.03 * s, 2.0 + 0.09 * s + 0.03 * c), >=, 0.0);
+		g_assert_true (lrg_ground_balances (ground));
+	}
+}
+
 int
 main (int    argc,
       char **argv)
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/ground/soils", test_soils);
+	g_test_add_func ("/ground/shape", test_shape);
+	g_test_add_func ("/ground/tilted", test_tilted);
 	g_test_add_func ("/ground/natural", test_natural);
 	g_test_add_func ("/ground/press", test_press);
 	g_test_add_func ("/ground/layers", test_layers);

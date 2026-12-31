@@ -971,6 +971,12 @@ check 'power show' "$(ctl power show check overlay=volts)" 'overlay: volts'
 check 'power show with a switch' "$(ctl power show circuit draw_cable=on)" 'draw_cable: true'
 check 'power show with a switch off' "$(ctl power show circuit draw_cable=off)" 'draw_cable: false'
 
+# People on foot.
+check 'foot wear' "$(ctl foot wear boot --node Line)" 'footwear: boot'
+check 'foot list' "$(ctl foot list -o json)" '"snowshoe"'
+check 'foot info' "$(ctl foot info footwear=tennis -o json)" '"walk_db"'
+check 'foot problems' "$(ctl foot problems)" 'kind: nobody'
+
 # Vehicles.
 check 'vehicle list' "$(ctl vehicle list -o json)" '"vehicle-chassis"'
 check 'vehicle create' "$(ctl vehicle create vehicle-chassis 'location=[40,0,40]')" 'name: Chassis'

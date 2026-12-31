@@ -39,6 +39,7 @@
 #include "lrg-ground-draw-private.h"
 #include "lrg-ground-private.h"
 #include "lrg-ground-shape.h"
+#include "lrg-ground-soles-private.h"
 #include "lrg-ground-weather.h"
 
 #define TILE        32          /* columns of a tile of LrgGround */
@@ -241,6 +242,7 @@ struct _LrgGroundComponent
 	/* as set */
 	gfloat            size[2];
 	gfloat            cell;
+	gfloat            sole_cell;  /* the same for feet; 0: they leave nothing */
 	LrgGroundSoilKind soil;
 	gfloat            depth;
 	gfloat            firmness;
@@ -269,6 +271,7 @@ struct _LrgGroundComponent
 	LrgGroundEjecta     *ejecta;   /* NULL until something blew up */
 	LrgGroundDraw       *draw;     /* NULL until something is to be seen */
 	LrgGroundDirt       *dirt;     /* on vehicles */
+	LrgGroundSoles      *soles;    /* NULL until somebody stepped on it */
 	GArray              *patches;  /* Patch */
 	gdouble              height;
 	gint                 low[2];   /* of its first column */
@@ -287,6 +290,7 @@ struct _LrgGroundComponent
 	guint                strips;   /* and how many are left */
 	gboolean             refused;
 	GBytes              *saved;
+	GBytes              *saved_soles;
 	gchar               *save_id;
 };
 
@@ -303,6 +307,7 @@ enum
 	PROP_SIZE_X,
 	PROP_SIZE_Z,
 	PROP_CELL,
+	PROP_SOLE_CELL,
 	PROP_SOIL,
 	PROP_DEPTH,
 	PROP_FIRMNESS,
@@ -447,6 +452,7 @@ forget_ground (LrgGroundComponent *self)
 		(void) _lrg_landscape_component_set_cut (self->landscape, NULL, NULL);
 	g_clear_weak_pointer (&self->landscape);
 	g_clear_object (&self->ejecta);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
 	g_clear_object (&self->ground);
 	g_array_set_size (self->patches, 0);
 }
@@ -710,10 +716,13 @@ tell_tile (LrgGroundComponent *self,
            gint                column,
            gint                row)
 {
-	const gint low[2] = { column, row };
-	const gint high[2] = { column + TILE - 1, row + TILE - 1 };
+	const gint    low[2] = { column, row };
+	const gint    high[2] = { column + TILE - 1, row + TILE - 1 };
+	const gdouble cell = lrg_ground_get_cell (self->ground);
 
 	tell_heights (self, physics, low, high);
+	if (self->soles != NULL)
+		_lrg_ground_soles_follow (self->soles, (low[0] - 1) * cell, (low[1] - 1) * cell, (high[0] + 1) * cell, (high[1] + 1) * cell);
 }
 
 /* Finds the tiles that are others than the bodies know, or takes @all for such. */
@@ -895,6 +904,23 @@ put_saved (LrgGroundComponent *self)
 		g_warning ("ground3d: what was saved does not fit: %s", error->message);
 }
 
+/* Prints are only seen: they go into saved games and not into the state of a match. */
+static void
+put_saved_soles (LrgGroundComponent *self)
+{
+	g_autoptr(GBytes) bytes = g_steal_pointer (&self->saved_soles);
+	g_autoptr(GError) error = NULL;
+
+	if (!(self->sole_cell > 0.0f))
+		return;
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
+	self->soles = _lrg_ground_soles_new (self->ground, floor (self->sole_cell * 1e6 + 0.5) * 1e-6);
+	if (_lrg_ground_soles_unpack (self->soles, bytes, &error))
+		return;
+	g_warning ("ground3d: the footprints that were saved do not fit: %s", error->message);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
+}
+
 /* What the weather is now, and how many seconds of it a second is.  Nothing of it is kept:
  * so there is nothing to save. */
 static gdouble
@@ -981,6 +1007,8 @@ client_pre_step (GObject          *client,
 		return;
 	if (self->saved != NULL)
 		put_saved (self);
+	if (self->saved_soles != NULL)
+		put_saved_soles (self);
 	if (self->solid && self->bodies->len == 0)
 		build_bodies (self, physics);
 	else if (!self->solid && self->bodies->len > 0)
@@ -1152,6 +1180,18 @@ lrg_ground_component_save (LrgSaveable     *saveable,
 	data = g_bytes_get_data (bytes, &size);
 	text = g_base64_encode (data, size);
 	lrg_save_context_write_string (context, "ground", text);
+	{
+		g_autoptr(GBytes) soles = self->saved_soles != NULL ? g_bytes_ref (self->saved_soles) : self->soles != NULL ? _lrg_ground_soles_pack (self->soles) : NULL;
+
+		if (soles != NULL)
+		{
+			g_autofree gchar *prints = NULL;
+
+			data = g_bytes_get_data (soles, &size);
+			prints = g_base64_encode (data, size);
+			lrg_save_context_write_string (context, "soles", prints);
+		}
+	}
 	return TRUE;
 }
 
@@ -1172,6 +1212,14 @@ lrg_ground_component_load (LrgSaveable     *saveable,
 	data = g_base64_decode (text, &size);
 	g_clear_pointer (&self->saved, g_bytes_unref);
 	self->saved = g_bytes_new_take (data, size);
+	g_clear_pointer (&self->saved_soles, g_bytes_unref);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
+	text = lrg_save_context_read_string (context, "soles", NULL);
+	if (text != NULL)
+	{
+		data = g_base64_decode (text, &size);
+		self->saved_soles = g_bytes_new_take (data, size);
+	}
 	return TRUE;
 }
 
@@ -1198,6 +1246,7 @@ lrg_ground_component_get_property (GObject    *object,
 	case PROP_SIZE_X: g_value_set_float (value, self->size[0]); break;
 	case PROP_SIZE_Z: g_value_set_float (value, self->size[1]); break;
 	case PROP_CELL: g_value_set_float (value, self->cell); break;
+	case PROP_SOLE_CELL: g_value_set_float (value, self->sole_cell); break;
 	case PROP_SOIL: g_value_set_enum (value, self->soil); break;
 	case PROP_DEPTH: g_value_set_float (value, self->depth); break;
 	case PROP_FIRMNESS: g_value_set_float (value, self->firmness); break;
@@ -1233,6 +1282,7 @@ lrg_ground_component_set_property (GObject      *object,
 	case PROP_SIZE_X: self->size[0] = g_value_get_float (value); break;
 	case PROP_SIZE_Z: self->size[1] = g_value_get_float (value); break;
 	case PROP_CELL: self->cell = g_value_get_float (value); break;
+	case PROP_SOLE_CELL: self->sole_cell = g_value_get_float (value); break;
 	case PROP_SOIL: self->soil = g_value_get_enum (value); break;
 	case PROP_DEPTH: self->depth = g_value_get_float (value); break;
 	case PROP_FIRMNESS: self->firmness = g_value_get_float (value); break;
@@ -1344,6 +1394,32 @@ _lrg_ground_component_give_shape (LrgGroundComponent *self,
 		forget_ground (self);
 }
 
+gdouble
+_lrg_ground_component_tread (LrgGroundComponent *self,
+                             gdouble             x,
+                             gdouble             z,
+                             gdouble             half_x,
+                             gdouble             half_z,
+                             gdouble             turn,
+                             gdouble             tilt,
+                             LrgGroundShapeFunc  func,
+                             gpointer            user_data,
+                             gdouble             force)
+{
+	if (self->ground == NULL || !(self->sole_cell > 0.0f))
+		return 0.0;
+	if (self->soles == NULL)
+		self->soles = _lrg_ground_soles_new (self->ground, floor (self->sole_cell * 1e6 + 0.5) * 1e-6);
+	return _lrg_ground_soles_press (self->soles, x, z, half_x, half_z, turn, tilt, func, user_data, force);
+}
+
+LrgGround *
+lrg_ground_component_get_soles (LrgGroundComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_GROUND_COMPONENT (self), NULL);
+	return self->soles != NULL ? _lrg_ground_soles_get_ground (self->soles) : NULL;
+}
+
 LrgGroundRenderer *
 _lrg_ground_component_need_renderer (LrgGroundComponent *self)
 {
@@ -1410,6 +1486,7 @@ lrg_ground_component_collect_render (LrgComponent  *component,
 	item.bounds.min.y -= MIN (self->depth, 5.0f);
 	item.bounds.max.y += 3.0f;
 	_lrg_ground_draw_carry (self->draw, self->world);
+	_lrg_ground_draw_set_fine (self->draw, lrg_ground_component_get_soles (self));
 	_lrg_ground_draw_collect (self->draw, list, &item);
 }
 
@@ -1425,6 +1502,7 @@ lrg_ground_component_finalize (GObject *object)
 	g_ptr_array_unref (self->shapes);
 	g_array_unref (self->known);
 	g_clear_pointer (&self->saved, g_bytes_unref);
+	g_clear_pointer (&self->saved_soles, g_bytes_unref);
 	g_free (self->terrain_name);
 	g_free (self->shaped);
 	g_clear_object (&self->given);
@@ -1475,7 +1553,18 @@ lrg_ground_component_class_init (LrgGroundComponentClass *klass)
 	 *
 	 * Since: 0.47
 	 */
-	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Between columns (m)", 0.02f, 2.0f, 0.1f, rw);
+	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Between columns (m)", 0.005f, 2.0f, 0.1f, rw);
+
+	/**
+	 * LrgGroundComponent:sole-cell:
+	 *
+	 * Metres from one column to the next where somebody with a `walker3d` steps: finer ones,
+	 * made only there.  0.005 shows the tread of a boot; 0: feet leave nothing.  Counts from
+	 * the first step on.
+	 *
+	 * Since: 0.51
+	 */
+	properties[PROP_SOLE_CELL] = g_param_spec_float ("sole-cell", NULL, "Between columns where feet step (m); 0: they leave nothing", 0.0f, 0.1f, 0.005f, rw);
 
 	/**
 	 * LrgGroundComponent:soil:
@@ -1657,6 +1746,7 @@ lrg_ground_component_init (LrgGroundComponent *self)
 {
 	self->size[0] = self->size[1] = 50.0f;
 	self->cell = 0.1f;
+	self->sole_cell = 0.005f;
 	self->soil = LRG_GROUND_SOIL_LOAM;
 	self->depth = 0.5f;
 	self->firmness = 1.0f;
@@ -1781,10 +1871,21 @@ lrg_ground_component_get_ejecta (LrgGroundComponent *self)
 	return self->ejecta;
 }
 
+gboolean
+_lrg_ground_component_is_in_landscape (LrgGroundComponent *self)
+{
+	return self->landscape != NULL;
+}
+
 void
 lrg_ground_component_reset (LrgGroundComponent *self)
 {
 	g_return_if_fail (LRG_IS_GROUND_COMPONENT (self));
+	/* the prints of feet are finer ground of their own */
+	g_clear_pointer (&self->saved_soles, g_bytes_unref);
+	if (self->draw != NULL)
+		_lrg_ground_draw_set_fine (self->draw, NULL);
+	g_clear_pointer (&self->soles, _lrg_ground_soles_free);
 	g_clear_object (&self->ejecta);
 	if (self->ground != NULL)
 	{

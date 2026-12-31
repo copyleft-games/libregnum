@@ -306,6 +306,11 @@ TEST_SOURCES := \
 	test-car-brakes.c \
 	test-car-faults.c \
 	test-tire-air.c \
+	test-footwear.c \
+	test-stride.c \
+	test-walker.c \
+	test-footstep.c \
+	test-effort.c \
 	test-car-cabin.c \
 	test-glass-pane.c \
 	test-car-glass.c \
@@ -662,6 +667,7 @@ TEST_SOURCES := \
 	test-editor-app-air.c \
 	test-editor-app-power.c \
 	test-editor-app-vehicle.c \
+	test-editor-app-foot.c \
 	test-editor-app-ground.c \
 	test-editor-app-life.c \
 	test-editor-app-bench.c \
@@ -799,7 +805,7 @@ TEST_SOURCES += test-scripting-life.c
 TEST_SOURCES += test-scripting-substance.c
 TEST_SOURCES += test-scripting-drops.c
 TEST_SOURCES += test-scripting-wound.c
-TEST_SOURCES += test-scripting-vehicle.c
+TEST_SOURCES += test-scripting-vehicle.c test-scripting-walk.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
@@ -997,7 +1003,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/automotive/*.org ../docs/modules/ground/*.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/person/headwear.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/electric/*.org ../docs/modules/machine/*.org ../docs/modules/automotive/*.org ../docs/modules/ground/*.org ../docs/modules/foot/*.org ../docs/guides/footwear.org ../docs/modules/life/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/modules/net/nat.org ../docs/modules/net/relay.org ../docs/modules/net/fan-out.org ../docs/guides/multiplayer.org ../docs/guides/hosting-a-relay.org ../docs/modules/audio/mixer.org ../docs/modules/audio/binaural.org ../docs/modules/audio/hrtf-profiles.org ../docs/guides/headphones-and-vr.org ../docs/guides/wiring-a-building.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 # a handler takes what its signal carries; the compiler cannot say, for the cast hides it
@@ -1035,6 +1041,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.48 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.49 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.50 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.51 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" LRG_HRTF_PATH="$(CURDIR)/../data/hrtf" LRG_CREATURE_PATH="$(CURDIR)/../data/creatures" LRG_ROUTINE_PATH="$(CURDIR)/../data/routines" LRG_VEHICLE_PATH="$(CURDIR)/../data/vehicles" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
@@ -1067,7 +1074,7 @@ endif
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train hydraulics tire tire-air car-electrics combustion car-brakes car-cabin crumple ground ground-tool ground-blast outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level coat-law groom-motion \
+	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace circuit wiring electric-heat electric-water shock appliance drive-train hydraulics footwear stride footstep effort tire tire-air car-electrics combustion car-brakes car-cabin crumple ground ground-tool ground-blast outdoors scent warm-body bond bond-rooms bond-level bond-full depth depth-level coat-law groom-motion \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
 	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \

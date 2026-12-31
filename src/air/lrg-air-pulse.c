@@ -44,6 +44,7 @@ lrg_air_pulse_kind_get_type (void)
 			{ LRG_AIR_PULSE_RICOCHET, "LRG_AIR_PULSE_RICOCHET", "ricochet" },
 			{ LRG_AIR_PULSE_CONTACT, "LRG_AIR_PULSE_CONTACT", "contact" },
 			{ LRG_AIR_PULSE_BLAST, "LRG_AIR_PULSE_BLAST", "blast" },
+			{ LRG_AIR_PULSE_FOOTSTEP, "LRG_AIR_PULSE_FOOTSTEP", "footstep" },
 			{ 0, NULL, NULL }
 		};
 

@@ -52,6 +52,7 @@ static const ComponentPage component_pages[] =
 	{ "motor3d", "modules/machine/motors.org" },
 	{ "generator3d", "modules/machine/motors.org" },
 	{ "motor-vehicle3d", "modules/automotive/component.org" },
+	{ "walker3d", "modules/foot/walker.org" },
 	{ "drive-surface3d", "modules/automotive/component.org" },
 	{ "ground3d", "modules/ground/index.org" },
 	{ "ground-patch3d", "modules/ground/index.org" },

@@ -367,6 +367,7 @@ typedef struct
 	gdouble      scale[3];   /* friction, bounce, rolling of this one thing; 0: as all */
 	gboolean     scaled;
 	gfloat       typed[2];   /* friction, bounce that somebody typed in; NAN: nobody did */
+	gfloat       grip;       /* friction on whatever it touches, or NAN */
 } Known;
 
 typedef struct
@@ -598,6 +599,8 @@ find_pair (LrgTouches *self,
 	set_soft (pair, 1, kb);
 	/* two that were typed go together as the solver has it */
 	pair->typed[0] = isnan (ka->typed[0]) ? kb->typed[0] : isnan (kb->typed[0]) ? ka->typed[0] : sqrtf (ka->typed[0] * kb->typed[0]);
+	if (!isnan (ka->grip) || !isnan (kb->grip))
+		pair->typed[0] = isnan (ka->grip) ? kb->grip : isnan (kb->grip) ? ka->grip : MIN (ka->grip, kb->grip);
 	pair->typed[1] = isnan (ka->typed[1]) ? kb->typed[1] : isnan (kb->typed[1]) ? ka->typed[1] : MAX (ka->typed[1], kb->typed[1]);
 	pair->mobility = (ka->plate ? lrg_touch_side_get_mobility (&ka->side, ka->thin) : 0.0) + (kb->plate ? lrg_touch_side_get_mobility (&kb->side, kb->thin) : 0.0);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
@@ -744,6 +747,19 @@ _lrg_touches_set_body_typed (LrgTouches *self,
 	known->version = ++self->version;
 }
 
+void
+_lrg_touches_set_body_grip (LrgTouches *self,
+                            guint       body,
+                            gfloat      friction)
+{
+	Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
+
+	if (known == NULL)
+		return;
+	known->grip = friction;
+	known->version = ++self->version;
+}
+
 static gboolean
 forget_pair (gpointer key,
              gpointer value,
@@ -775,7 +791,7 @@ lrg_touches_set_body (LrgTouches         *self,
 	}
 	known = g_new0 (Known, 1);
 	known->side = *side;
-	known->typed[0] = known->typed[1] = NAN;
+	known->typed[0] = known->typed[1] = known->grip = NAN;
 	known->version = ++self->version;
 	shape = lrg_dynamics_world_get_shape (self->world, body);
 	if (shape != NULL)

@@ -373,6 +373,69 @@ test_random (void)
 	g_rand_free (rand);
 }
 
+/* A plough: a blade of 3 m, 1 m high, turned by 35 degrees, 1 cm over a road.  @left: m of
+ * snow behind it, @over: kg that ran over its top, @banks: m2 of snow over the old top on
+ * the side that it is turned to and on the other. */
+static void
+plough (gdouble  snow,
+        gdouble *left,
+        gdouble *over,
+        gdouble *banks)
+{
+	const gdouble        turn = 35.0 * G_PI / 180.0;
+	g_autoptr(LrgGround) ground = NULL;
+	LrgGroundEdge        was = make_edge (0.0, 0.01 - snow, 3.0, 1.0);
+	LrgGroundLedger      ledger;
+	guint                i;
+
+	depth_of_soil = snow;
+	ground = make_ground (LRG_GROUND_SOIL_SNOW, 0.1);
+	was.ahead[0] = cos (turn);
+	was.ahead[1] = sin (turn);
+	*over = *left = banks[0] = banks[1] = 0.0;
+	/* 20 m at 2 m/s */
+	for (i = 1; i <= 600; i++)
+	{
+		LrgGroundEdge now = was;
+		LrgGroundCut  cut;
+
+		now.at[0] = i / 30.0;
+		(void) lrg_ground_move_edge (ground, &was, &now, 0.0, &cut);
+		(void) lrg_ground_step (ground, 1.0 / 60.0);
+		*over += cut.over;
+		was = now;
+	}
+	for (i = 0; i <= 16; i++)
+		*left += (lrg_ground_get_height (ground, 15.0, -0.8 + 0.1 * i) + snow) / 17.0;
+	for (i = 0; i < 25; i++)
+	{
+		banks[0] += 0.1 * MAX (lrg_ground_get_height (ground, 15.0, 1.0 + 0.1 * i), 0.0);
+		banks[1] += 0.1 * MAX (lrg_ground_get_height (ground, 15.0, -1.0 - 0.1 * i), 0.0);
+	}
+	g_test_message ("%.2f m of snow: %.3f m left, %.0f kg over the top, banks %.3f and %.3f m2", snow, *left, *over, banks[0], banks[1]);
+	g_assert_true (lrg_ground_balances (ground));
+	g_assert_true (lrg_ground_get_ledger (ground, 0, &ledger));
+	g_assert_cmpfloat (ledger.taken, ==, 0.0);
+	depth_of_soil = 2.0;
+}
+
+static void
+test_plough (void)
+{
+	gdouble left, over, banks[2];
+
+	/* the road is free but for the gap, and the snow lies on one side */
+	plough (0.10, &left, &over, banks);
+	g_assert_cmpfloat (left, <, 0.02);
+	g_assert_cmpfloat (banks[0], >, 0.05);
+	g_assert_cmpfloat (banks[1], <, 0.02 * banks[0]);
+	/* too much for this blade: it is full, and the rest runs over its top */
+	plough (0.25, &left, &over, banks);
+	g_assert_cmpfloat (over, >, 100.0);
+	g_assert_cmpfloat (left, >, 0.05);
+	g_assert_cmpfloat (left, <, 0.2);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -381,6 +444,7 @@ main (int    argc,
 	g_test_add_func ("/ground-tool/force", test_force);
 	g_test_add_func ("/ground-tool/blade", test_blade);
 	g_test_add_func ("/ground-tool/askew", test_askew);
+	g_test_add_func ("/ground-tool/plough", test_plough);
 	g_test_add_func ("/ground-tool/bucket", test_bucket);
 	g_test_add_func ("/ground-tool/low", test_low);
 	g_test_add_func ("/ground-tool/errors", test_errors);

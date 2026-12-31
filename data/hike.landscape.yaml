@@ -1,0 +1,34 @@
+# hike.landscape.yaml - hills with woods, and a trail that goes up through them, for examples/hike.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: landscape
+name: hike
+seed: 77
+cells: 1024
+cell-size: 1
+hills: 34
+hill-size: 420
+rim: 40
+calm: 8
+calm-border: 60
+clearing: 7
+field-size: 0
+woods: 0.75
+wood-size: 200
+grass: 0.4
+wetness: 0.2
+grounds:
+  - {kind: grass, texture: ../examples/data/photoreal-game/turf.texture.yaml, size: 2.6}
+  - {kind: earth, texture: ../examples/data/photoreal-game/earth.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: ../examples/data/photoreal-game/gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../examples/data/photoreal-game/rock.texture.yaml, size: 6.0}
+  - {kind: asphalt, texture: ../examples/data/photoreal-game/asphalt.texture.yaml, size: 2.2}
+lines:
+  - {kind: path, width: 3.0, points: "239 60, 262 60, 290 60, 330 66, 400 95"}
+  # a level place, where water stays and the trail is mud
+  - {kind: yard, points: "260 63, 255.5 63, 255.5 57, 264.5 57, 264.5 63"}
+plants:
+  - {name: spruce, tree: ../examples/data/photoreal-game/spruce.tree.yaml, place: woods, share: 4, spacing: 6.0, scale-min: 0.6, scale-max: 1.3}
+  - {name: birch, tree: ../examples/data/photoreal-game/birch.tree.yaml, place: woods, share: 2, spacing: 6.5, scale-min: 0.7, scale-max: 1.15}

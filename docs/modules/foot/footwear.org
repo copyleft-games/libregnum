@@ -1,0 +1,112 @@
+#+title: Footwear
+#+description: Soles with an outline, an arch and a tread: friction on hard floors, sinking and hold in soil
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2026-12-30T19:20:00-05:00
+#+updated: 2026-12-30T19:20:00-05:00
+#+version: 0.51
+
+* Footwear
+:PROPERTIES:
+:CUSTOM_ID: footwear
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][On foot]]* > Footwear
+#+end_quote
+
+=LrgFootwear= is one shoe, or a bare foot: a height map of its sole and what follows from it. It needs no level and never changes; what walking does to a sole is in =LrgSoleState=. Since 0.51.
+
+#+caption: The seven soles from below, a right foot. Dark touches a flat floor, light is higher
+[[file:images/soles.png]]
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: footwear-start
+:END:
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+int
+main (void)
+{
+	g_autoptr(LrgFootwear) boot = NULL;
+	LrgFootwearSpec        spec;
+	LrgGroundSoil          mud;
+	const gdouble          load = 80.0 * 9.81;     /* N: 80 kg on one foot */
+
+	lrg_footwear_spec_init (&spec, LRG_FOOTWEAR_KIND_BOOT);
+	boot = lrg_footwear_new (&spec, NULL);
+	lrg_ground_soil_init (&mud, LRG_GROUND_SOIL_LOAM);
+	g_print ("%.0f cm2 touch a floor, it sinks %.0f mm into loam and holds %.0f N there\n", 1e4 * lrg_footwear_get_area (boot, NULL, 0.0),
+	         1e3 * lrg_footwear_sink (boot, NULL, &mud, load), lrg_footwear_get_hold (boot, NULL, &mud, load, 0.05));
+	return 0;
+}
+#+end_src
+
+** Files
+:PROPERTIES:
+:CUSTOM_ID: footwear-files
+:END:
+A =*.footwear.yaml= starts from a kind and says what is different:
+
+#+begin_src yaml
+name: Old work boots
+like: boot        # bare, tennis, boot, dress, rubber, snowshoe, crampon
+depth: 0.003      # half of the tread is gone
+proof: 0.4
+#+end_src
+
+| Key | Unit | Between | What |
+|-----+------+---------+------|
+| =name= | | | for people |
+| =like= | | | the kind it starts from; without it =tennis= |
+| =length=, =width=, =heel-width=, =waist= | m | 0.05 to 2; 0.02 to 1; 0.02 to 1; 0.01 to 1 | the outline: at the ball, at the heel and between them |
+| =arch= | m | 0 to 0.1 | how much higher the sole is between heel and ball |
+| =tread= | | | =smooth=, =herringbone=, =lugs=, =bars=, =toes=, =frame= |
+| =depth= | m | 0 to 0.05 | of the grooves |
+| =lugs= | | 0.05 to 1 | the part that is not cut away; of a =frame= about that |
+| =pitch= | m | 0 to 0.2 | from one lug to the next; 1 mm at least where there is a tread |
+| =hardness= | Shore A | 1 to 100 | of the sole: how hard a step sounds |
+| =grip= | | 0 to 5 | friction by that of plain rubber |
+| =spikes= | m | 0 to 0.1 | steel points |
+| =stiffness= | | 0 to 1 | how little it bends |
+| =mass= | kg | 0 to 20 | of one |
+| =height= | m | 0 to 1 | up the leg |
+| =proof= | | 0 to 1 | how little water it lets in |
+
+Errors are =LRG_FOOTWEAR_ERROR_FILE= with the file and the key, and =LRG_FOOTWEAR_ERROR_SPEC= for a shoe that cannot be.
+
+** What it does
+:PROPERTIES:
+:CUSTOM_ID: footwear-laws
+:END:
+| Function | Law | Source |
+|----------+-----+--------|
+| =lrg_footwear_get_profile()= | the sole as a height map; it is what a print looks like | - |
+| =lrg_footwear_get_area()= | what lies no higher than it has sunk | counted |
+| =lrg_footwear_get_film()= | water goes into the grooves; what stays wets the floor. Give it to =LrgTouchSide.water= | a guess |
+| =lrg_footwear_get_friction()= | =grip= times the friction of rubber; points bite into ice | guesses |
+| =lrg_footwear_sink()= | each part of the sole bears by its own depth: first the lugs, then what is between them | Bekker |
+| =lrg_footwear_get_hold()= | lugs that are in the soil make it break within itself, over the area that is in it; a smooth sole slides at two thirds of the angle, and teeth of 0.6 mm bite half as well as deep ones | Mohr and Coulomb; Janosi and Hanamoto; the 0.6 mm are a guess |
+
+80 kg on one foot, beside the weight, after a long slip:
+
+| Soil | Boot | Tennis shoe | Dress shoe |
+|------+------+-------------+------------|
+| dry sand | 0.63 | 0.60 | 0.40 |
+| loam | 0.58 | 0.56 | 0.35 |
+| clay | 0.32 | 0.32 | 0.15 |
+| mud | 0.14 | 0.10 | 0.07 |
+| snow | 0.36 | 0.35 | 0.23 |
+
+*New and clean, a tennis shoe holds nearly as well as a boot* in most of them: its tread is shallow, but it is all in. What makes the difference is =LrgSoleState=: grooves full of mud (=packed= 1) are none, and fine ones fill up first.
+
+** Limits and guesses
+:PROPERTIES:
+:CUSTOM_ID: footwear-limits
+:END:
+- The weight rests evenly on the sole. Heel first and pushing off with the toes comes with the stride.
+- The ground is flat, deep and of one soil here. Layers and slopes come with [[file:stride.org][the stride]].
+- =stiffness=, =height= and =proof= are only stored so far; =hardness= makes [[file:footsteps.org][the sound]].
+- Points hold in ice from 3 mm on, with 0.7 of the weight: a guess.
+- Sizes are for a foot of 27 cm. For another, say =length= and =width=.

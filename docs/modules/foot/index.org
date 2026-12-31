@@ -1,0 +1,26 @@
+#+title: On foot
+#+description: Footwear, and what it does on hard and soft ground
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2026-12-30T19:20:00-05:00
+#+updated: 2026-12-30T19:20:00-05:00
+#+version: 0.51
+
+* On foot
+:PROPERTIES:
+:CUSTOM_ID: foot
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > On foot
+#+end_quote
+
+- [[file:footwear.org][Footwear]]: =LrgFootwear=, seven soles from bare feet to crampons, how they grip, sink and hold
+- [[file:stride.org][Stride]]: =LrgStride=, where feet are put, the force on them, slipping and falling
+- [[file:walker.org][Walkers in a level]]: =walker3d=, feet for a =person3d= on stairs, slopes and any floor
+- [[file:footsteps.org][Footsteps]]: =LrgFootstep=, the sound of a step from sole, ground and force
+- [[file:effort.org][Effort]]: what walking costs, and =LrgEffort=, who gets tired
+- [[file:../../guides/footwear.org][Shoes that matter]]: a guide, from the first step to a pair of one's own
+- [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
+- [[file:../../editor/on-foot.org][In the editor]]: the panel On Foot
+
+More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].

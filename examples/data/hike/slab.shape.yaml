@@ -1,0 +1,25 @@
+# slab.shape.yaml - a slab of slate, for examples/hike.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+shape:
+  type: displace
+  amplitude: 0.022
+  frequency: 3.2
+  octaves: 5
+  seed: 4
+  children:
+    - type: subtract
+      smooth: 0.01
+      children:
+        - type: union
+          smooth: 0.06
+          color: [0.115, 0.115, 0.12]
+          children:
+            - {type: box, size: [5.8, 0.5, 4.8], round: 0.06, location: [0, -0.25, 0], color: [0.115, 0.115, 0.12]}
+            - {type: box, size: [2.4, 0.5, 3.4], round: 0.05, location: [1.2, -0.235, -0.9], rotation: [0, 0.35, 0], color: [0.15, 0.147, 0.145]}
+        # cracks
+        - {type: box, size: [0.025, 0.12, 6], location: [-0.9, 0, 0], rotation: [0, 0.35, 0]}
+        - {type: box, size: [4.0, 0.10, 0.02], location: [0.7, 0, 0.85], rotation: [0, 0.22, 0]}

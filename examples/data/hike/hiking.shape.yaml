@@ -1,0 +1,38 @@
+# hiking.shape.yaml - examples/hike.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A high, brown boot with a padded collar, a rubber rand and lugs under it.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  color: [0.33, 0.20, 0.11]
+  children:
+    - type: union
+      smooth: 0.028
+      children:
+        - {type: round-cone, name: shaft, from: [-0.028, 0.176, 0], to: [-0.026, 0.085, 0], radius: 0.050, radius2: 0.046}
+        - {type: ellipsoid, name: heel, radii: [0.052, 0.048, 0.039], location: [-0.034, 0.055, 0]}
+        - {type: ellipsoid, name: instep, radii: [0.087, 0.045, 0.040], location: [0.040, 0.056, -0.003], rotation: [0, 0, -0.24]}
+        - {type: ellipsoid, name: toe cap, radii: [0.060, 0.037, 0.049], location: [0.125, 0.044, -0.008]}
+    - {type: torus, name: padded collar, radius: 0.047, radius2: 0.010, location: [-0.028, 0.184, 0], color: [0.12, 0.12, 0.12]}
+    - {type: ellipsoid, name: tongue, radii: [0.044, 0.014, 0.024], location: [0.026, 0.128, -0.002], rotation: [0, 0, -1.05], color: [0.15, 0.13, 0.11]}
+    # laces, red
+    - {type: capsule, from: [0.020, 0.150, -0.022], to: [0.021, 0.147, 0.020], radius: 0.0033, color: [0.62, 0.10, 0.07]}
+    - {type: capsule, from: [0.027, 0.130, -0.022], to: [0.028, 0.127, 0.020], radius: 0.0033, color: [0.62, 0.10, 0.07]}
+    - {type: capsule, from: [0.040, 0.112, -0.023], to: [0.042, 0.109, 0.019], radius: 0.0033, color: [0.62, 0.10, 0.07]}
+    - {type: capsule, from: [0.058, 0.099, -0.025], to: [0.062, 0.096, 0.018], radius: 0.0033, color: [0.62, 0.10, 0.07]}
+    - {type: capsule, from: [0.076, 0.088, -0.027], to: [0.081, 0.085, 0.017], radius: 0.0033, color: [0.62, 0.10, 0.07]}
+    - type: intersect
+      smooth: 0.004
+      color: [0.075, 0.072, 0.070]
+      children:
+        - type: union
+          smooth: 0.02
+          children:
+            - {type: ellipsoid, name: sole heel, radii: [0.054, 0.06, 0.045], location: [-0.036, 0.016, 0]}
+            - {type: capsule, name: sole waist, from: [-0.03, 0.016, 0], to: [0.12, 0.016, -0.006], radius: 0.040}
+            - {type: ellipsoid, name: sole front, radii: [0.075, 0.06, 0.056], location: [0.118, 0.016, -0.008]}
+        - {type: box, size: [0.5, 0.034, 0.3], round: 0.003, location: [0.05, 0.017, 0]}

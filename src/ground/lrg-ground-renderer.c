@@ -225,6 +225,7 @@ struct _LrgGroundRenderer
 	guint          stream_room;
 	GArray        *instances;
 	GByteArray    *scratch;
+	LrgGroundRenderer *finer;               /* not owned: ground that lies in this one and cuts it */
 };
 
 static void lrg_ground_renderer_prewarmable_init (LrgPrewarmableInterface *iface);
@@ -433,6 +434,8 @@ is_done (const LrgGroundRenderer *self,
 {
 	if (!cell->touched)
 		return FALSE;
+	if ((cell->touched & 2u) != 0)
+		return TRUE;
 	if (fabsf (cell->height - cell->natural) > 0.0015f)
 		return TRUE;
 	return cell->soil < self->n_looks && fabsf (cell->density - self->rest[cell->soil]) > 0.02f * self->rest[cell->soil];
@@ -2940,6 +2943,13 @@ draw_tiles (LrgGroundRenderer *self,
 	return n;
 }
 
+void
+_lrg_ground_renderer_set_finer (LrgGroundRenderer *self,
+                                LrgGroundRenderer *finer)
+{
+	self->finer = finer;
+}
+
 GrlShader *
 _lrg_ground_renderer_get_shader (LrgGroundRenderer *self)
 {
@@ -3006,6 +3016,7 @@ draw_picture (LrgGroundRenderer *self,
 	_lrg_ground_renderer_set_looks (self, program->id);
 	if (program == &self->picture_sky)
 		set_sky (self, program);
+	lrg_ground_renderer_bind_cut (self->finer, program->id, lrg_light_set_get_next_unit_private (lights));
 	return draw_tiles (self, program, kinds, 0);
 }
 
@@ -3056,6 +3067,7 @@ lrg_ground_renderer_draw_depth (LrgGroundRenderer *self,
 	rlEnableShader (self->depth.id);
 	set_uniform (&self->depth, U_PASS, &mode, RL_SHADER_UNIFORM_INT, 1);
 	set_uniform (&self->depth, U_LIGHT, light, RL_SHADER_UNIFORM_VEC4, 1);
+	lrg_ground_renderer_bind_cut (self->finer, self->depth.id, N_MAPS + 2);
 	return draw_tiles (self, &self->depth, DRAW_PLAIN | DRAW_SKY, N_MAPS);
 }
 

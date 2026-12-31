@@ -6,6 +6,14 @@ Last updated: 2026-12-30
 
 The Living World epic is complete: ears (0.41), power (0.42), life (0.43), net (0.44). `docs/epics/living-world.org` has its plan, its state and what it leaves open.
 
+### v0.51.0: on foot
+
+First track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bullets-fire.org`).
+
+- **Feet** (`src/foot/`): `walker3d` with planted feet, slips and falls; seven kinds of footwear and files for more; footprints with their tread; synthesized footsteps; effort by terrain and load.
+- **Editor**: the panel On Foot, `foot.*` over IPC, CLI and MCP. Example `hike`, guide `footwear.org`.
+- **Remaining**: cold and wet feet, feet of four-legged animals in soft ground, prints that rain fills.
+
 ### v0.50.1: the rest of Wheels and Ground
 
 - Soft ground under a vehicle costs half; all budgets of the epic are measured and met.

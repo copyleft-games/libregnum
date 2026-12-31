@@ -20,6 +20,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-living-component.h"
+#include "lrg-living-component-private.h"
 #include "lrg-person-component-private.h"
 
 #define PART "living"
@@ -58,6 +59,7 @@ struct _LrgLivingComponent
 	LrgBonePose         root;
 	LrgComponent       *upright;   /* the rigid body they walk about in, off meanwhile */
 	gfloat              calm;
+	gfloat              slick;     /* s that the soles still hold as badly as when they slipped */
 	gfloat              shown;     /* 0 .. 1: how much of what is seen is physics' */
 	LrgBonePose        *last;      /* the pose they were given back in */
 	LrgBonePose         last_root;
@@ -242,6 +244,7 @@ let_go (LrgLivingComponent *self)
 		self->person = NULL;
 	}
 	self->shown = 0.0f;
+	self->slick = 0.0f;
 	g_clear_pointer (&self->last, g_free);
 }
 
@@ -782,6 +785,9 @@ client_pre_step (GObject          *client,
 		if (now != rises)
 			g_object_set (self->body, "rises", rises, NULL);
 	}
+	/* what they slipped on; then they mind where they put their feet */
+	if (self->slick > 0.0f && (self->slick -= dt) <= 0.0f)
+		_lrg_living_component_set_grip (self, 0.0f, 0.0f);
 	/* standing quietly, whole and strong: the animation can have them */
 	if (lrg_living_body_get_state (self->body) == LRG_LIVING_STANDS && lrg_living_body_get_balance (self->body, NULL, velocity, NULL) <= 0.0f
 	    && velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2] < 0.01f)
@@ -1042,6 +1048,30 @@ lrg_living_component_get_body (LrgLivingComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_LIVING_COMPONENT (self), NULL);
 	return self->body;
+}
+
+void
+_lrg_living_component_set_grip (LrgLivingComponent *self,
+                                gfloat              grip,
+                                gfloat              seconds)
+{
+	LrgDynamicsWorld *physics = self->ragdoll != NULL ? lrg_ragdoll_get_world (self->ragdoll) : NULL;
+	LrgPhysicsAsset  *asset;
+	guint             i;
+
+	self->slick = 0.0f;
+	if (physics == NULL)
+		return;
+	asset = lrg_ragdoll_get_asset (self->ragdoll);
+	for (i = 0; i < lrg_ragdoll_get_part_count (self->ragdoll); i++)
+	{
+		LrgBodySegment segment = LRG_BODY_SEGMENT_TRUNK;
+
+		(void) lrg_body_segment_from_bone (lrg_physics_asset_get_part (asset, i)->bone, &segment);
+		if (segment == LRG_BODY_SEGMENT_FOOT)
+			_lrg_touches_set_body_grip (lrg_touches_get (physics), lrg_ragdoll_get_body (self->ragdoll, i), seconds > 0.0f ? grip : NAN);
+	}
+	self->slick = MAX (seconds, 0.0f);
 }
 
 gboolean

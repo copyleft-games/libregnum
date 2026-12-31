@@ -250,6 +250,13 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgGround= keeps soil in columns of layers and counts every milligram ([[file:ground/soils.org][soils.org]]); =ground3d= puts it in a level, where wheels sink in ([[file:ground/tires-in-soil.org][tires-in-soil.org]]).
 
+*** [[file:foot/index.org][On Foot]] - Footwear: soles that grip, sink and hold
+:PROPERTIES:
+:CUSTOM_ID: foot-module
+:END:
+
+=LrgFootwear= is a sole as a height map ([[file:foot/footwear.org][footwear.org]]): what of it touches, how deep it goes into a soil and what it can push along with. =LrgStride= ([[file:foot/stride.org][stride.org]]) is two feet that walk with it, and =walker3d= ([[file:foot/walker.org][walker.org]]) gives them to people in a level.
+
 *** [[file:automotive/index.org][Automotive Module]] - Vehicles that are worked out: suspension, tires, engine, gearbox, driver aids
 :PROPERTIES:
 :CUSTOM_ID: automotive-module

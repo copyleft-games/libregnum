@@ -1,0 +1,10 @@
+# slab.rmat - slate that water runs over, for examples/hike.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: wet slate
+base_color: [1, 1, 1, 1]
+metallic: 0
+roughness: 0.42

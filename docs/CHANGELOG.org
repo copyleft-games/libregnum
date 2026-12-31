@@ -16,6 +16,22 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.51.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-51-0
+:END:
+The first part of [[file:epics/boots-bullets-fire.org][Boots, Bullets and Fire]]: people on foot. A level without a =walker3d= is as it was.
+- *Feet* ([[file:modules/foot/walker.org][page]]): =walker3d= plants the feet of whoever moves: on slopes, stairs and any floor, with the hips following. Feet slip when a floor holds less than a step needs; who slips too far falls, through =living3d=, and gets up. =LrgStride= is the same without a level.
+- *Footwear* ([[file:modules/foot/footwear.org][page]]): =LrgFootwear= and =*.footwear.yaml=: bare feet, tennis shoes, boots, dress shoes, rubber boots, snowshoes, crampons. A tread fills with mud, throws it out, wears and lets water through.
+- *Footprints* ([[file:modules/foot/walker.org::#walker-prints][page]]): the tread in =ground3d=, in columns of 5 mm that lie only where feet were, saved with the level, and wiped out by wheels and blades. Muddy and wet soles leave marks on floors.
+- *Footsteps* ([[file:modules/foot/footsteps.org][page]]): =LrgFootstep= makes the sound of a step from sole, ground and force on 13 grounds, and =air-sound3d= carries it. Who sneaks is quieter because the blow is smaller.
+- *Effort* ([[file:modules/foot/effort.org][page]]): =LrgEffort=: what walking costs by speed, slope, load and ground, pulse, breath, and who has to slow down. Off until =effort= is asked for.
+- *In the editor* ([[file:editor/on-foot.org][page]]): the panel On Foot, =lrgeditorctl foot=, and =foot_list=, =foot_info=, =foot_wear=, =foot_problems= over MCP.
+- =lrg_ground_press_shape()= presses something with a shape into the ground. =cell= of a ground goes down to 5 mm. =LRG_AIR_PULSE_FOOTSTEP=.
+- Fixed: =lrg_ground_component_reset()= also takes away what lies in finer columns.
+- =build-aux/xrun.sh= gives the monitor the size of its screen: with Xvfb 26 no window was larger than 1280x1024.
+- Demo: [[file:examples/hike.org][a hike in two pairs of shoes]]. Guide: [[file:guides/footwear.org][shoes that matter]].
+
 ** 0.50.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-50-1
