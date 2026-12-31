@@ -22,6 +22,21 @@ G_GNUC_INTERNAL AirGunBurst * _lrg_air_gun_burst_new  (LrgWorld3D   *world,
                                                        gdouble       blast,
                                                        guint32       luck,
                                                        gdouble       time);
+/* Water that a bullet of @energy J throws up where it goes in. */
+G_GNUC_INTERNAL AirGunBurst * _lrg_air_gun_splash_new (LrgWorld3D   *world,
+                                                       const gfloat *at,
+                                                       gdouble       energy,
+                                                       guint32       luck,
+                                                       gdouble       time);
+/* The bubbles that one leaves on its way from @from to @to, @wide m across, and that rise to
+ * @surface. */
+G_GNUC_INTERNAL AirGunBurst * _lrg_air_gun_wake_new   (LrgWorld3D   *world,
+                                                       const gfloat *from,
+                                                       const gfloat *to,
+                                                       gfloat        wide,
+                                                       gfloat        surface,
+                                                       guint32       luck,
+                                                       gdouble       time);
 /* FALSE: it is over */
 G_GNUC_INTERNAL gboolean      _lrg_air_gun_burst_step (AirGunBurst  *self,
                                                        gdouble       time);

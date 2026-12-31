@@ -19,6 +19,7 @@
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-world3d.h"
+#include "../liquid/lrg-liquid-component-private.h"
 #include "lrg-firearm-component.h"
 #include "lrg-firearm-look-private.h"
 #include "lrg-firearm-systems.h"
@@ -633,6 +634,26 @@ throw_out (LrgFirearmComponent *self,
 	g_signal_emit (self, signals[SIGNAL_THROWN], 0, thrown.live, thrown.speed);
 }
 
+/* kg of water in the barrel while the muzzle is under water, else 0: it runs out at once */
+static gdouble
+find_water_in_barrel (LrgFirearmComponent *self)
+{
+	LrgEntity3D     *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+	LrgWorld3D      *world = muzzle != NULL ? lrg_entity3d_get_world (muzzle) : NULL;
+	LrgBuoyancy     *water = world != NULL ? _lrg_liquid_floating_peek (lrg_world3d_ensure_physics (world)) : NULL;
+	LrgLiquidSample  sample;
+	LrgBarrelSpec    barrel;
+	gfloat           at[3];
+
+	if (water == NULL)
+		return 0.0;
+	lrg_entity3d_get_world_position (muzzle, at);
+	if (!_lrg_buoyancy_sample (water, at, &sample) || at[1] > sample.surface || at[1] < sample.floor)
+		return 0.0;
+	lrg_firearm_get_barrel (self->firearm, &barrel);
+	return (gdouble) sample.density * 0.25 * G_PI * barrel.bore * barrel.bore * barrel.length;
+}
+
 /* what dirt and heat do to its parts now */
 static void
 tell_state (LrgFirearmComponent *self)
@@ -648,6 +669,18 @@ tell_state (LrgFirearmComponent *self)
 		lrg_firearm_dirt_get_state (&self->dirt, self->on_heat ? &self->heat : NULL, &parts, &round, &state);
 	else if (self->on_heat)
 		state.wall = self->heat.kelvin[0];
+	if (self->on_projectiles)
+	{
+		/* a barrel under water is full of it, all has to go out before the bullet, and the
+		 * slide swims: 6 N s/m at some 4 m/s (a guess) */
+		const gdouble full = find_water_in_barrel (self);
+
+		if (full > 0.0)
+		{
+			state.block += full;
+			state.drag += 25.0 * sqrt (MAX (parts.moving, 0.05) / 0.5);
+		}
+	}
 	lrg_action_set_state (self->action, &state);
 }
 

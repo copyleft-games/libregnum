@@ -376,6 +376,191 @@ test_goes_off (void)
 		}
 }
 
+static void
+on_splash (LrgAirGunComponent *gun,
+           const gfloat       *point,
+           gdouble             energy,
+           gdouble             time,
+           gdouble            *seen)
+{
+	(void) gun;
+	(void) time;
+	seen[0] += 1.0;
+	seen[1] = (gdouble) point[1];
+	seen[2] = energy;
+}
+
+static void
+on_blow (LrgAirGunComponent *gun,
+         const LrgImpact    *blow,
+         const gfloat       *at,
+         const gfloat       *normal,
+         guint               body,
+         gdouble             time,
+         gdouble            *seen)
+{
+	(void) gun;
+	(void) at;
+	(void) normal;
+	(void) body;
+	(void) time;
+	seen[3] = MAX (seen[3], blow->speed);
+}
+
+static LrgWorld3D *
+open_pool (const gchar *cartridge,
+           const gchar *firearm,
+           gfloat       height,
+           gfloat       pitch,
+           gboolean     trajectory,
+           LrgLevel   **level)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	LrgWorld3D                   *world = lrg_world3d_new ();
+	g_autofree gchar             *yaml = g_strdup_printf (
+		"type: level\n"
+		"name: pool\n"
+		"materials: {projectiles: true, trajectory: %s}\n"
+		"nodes:\n"
+		"  - {name: Pond, transform: {location: [0, 2, 0]}, components: [{type: liquid3d, props: {size-x: 5, size-y: 5, size-z: 24, cell: 0.25}}]}\n"
+		"  - {name: Bath, transform: {location: [0, 0.1, 0]}, components: [{type: liquid-source3d, props: {fill: 2.0}}]}\n"
+		"  - name: Bottom\n"
+		"    transform: {location: [0, -0.25, 0]}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [2.5, 0.25, 12]}]}\n"
+		"  - name: Wall\n"
+		"    transform: {location: [0, 2, -3.1]}\n"
+		"    physics: {body: static, shapes: [{kind: box, half_extents: [2.5, 2, 0.1]}]}\n"
+		"  - name: Gun\n"
+		"    transform: {location: [0, %g, 0], rotation: [%g, 0, 0]}\n"
+		"    components:\n"
+		"      - {type: firearm3d, props: {firearm: %s, cartridge: %s}}\n"
+		"    children:\n"
+		"      - name: Muzzle\n"
+		"        components:\n"
+		"          - {type: air-gun3d}\n", trajectory ? "true" : "false", (gdouble) height, (gdouble) pitch, firearm, cartridge);
+
+	*level = lrg_level_serializer_load_from_data (serializer, yaml, -1, &error);
+	g_assert_no_error (error);
+	(void) lrg_world3d_ensure_physics (world);
+	g_assert_true (lrg_level_instantiate_3d (*level, world, NULL, &error));
+	g_assert_no_error (error);
+	return world;
+}
+
+/* From above there is a splash, bubbles, and a rifle bullet that does not reach the bottom while
+ * a heavy one does; under water a pistol does not reach a wall 3 m away, and its bullet leaves
+ * the barrel slower. */
+static void
+test_water (void)
+{
+	static const struct { const gchar *firearm; const gchar *cartridge; gfloat height, pitch; gboolean splashes, arrives; } shots[] = {
+		{ "rifle-556", "5-56x45-fmj", 3.0f, -1.45f, TRUE, FALSE }, { "rifle-50", "50-bmg-ball", 3.0f, -1.45f, TRUE, TRUE },
+		{ "pistol-1911", "45-acp-fmj", 1.0f, 0.0f, FALSE, FALSE }, { "pistol-1911", "45-acp-fmj", 3.0f, 0.0f, FALSE, TRUE }
+	};
+	gdouble left[G_N_ELEMENTS (shots)];
+	guint   i;
+
+	for (i = 0; i < G_N_ELEMENTS (shots); i++)
+	{
+		g_autoptr(LrgLevel)   level = NULL;
+		g_autoptr(LrgWorld3D) world = open_pool (shots[i].cartridge, shots[i].firearm, shots[i].height, shots[i].pitch, TRUE, &level);
+		LrgEntity3D          *muzzle = lrg_world3d_find_by_name (world, "Muzzle");
+		LrgFirearmComponent  *gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Gun"), LRG_TYPE_FIREARM_COMPONENT));
+		gdouble               seen[4] = { 0.0, 0.0, 0.0, 0.0 };
+		gboolean              wake = FALSE, splash = FALSE;
+		LrgInteriorShot       shot;
+		guint                 t;
+
+		g_signal_connect (lrg_entity3d_get_component (muzzle, LRG_TYPE_AIR_GUN_COMPONENT), "splashes", G_CALLBACK (on_splash), seen);
+		g_signal_connect (lrg_entity3d_get_component (muzzle, LRG_TYPE_AIR_GUN_COMPONENT), "hit", G_CALLBACK (on_blow), seen);
+		for (t = 0; t < 120u; t++)
+		{
+			lrg_firearm_component_set_trigger (gun, t > 30u && t < 40u);
+			lrg_world3d_step (world, 1.0f / 60.0f);
+			wake = wake || lrg_world3d_find_by_name (world, "Wake") != NULL;
+			splash = splash || lrg_world3d_find_by_name (world, "Splash") != NULL;
+		}
+		g_assert_true (lrg_action_get_shot (lrg_firearm_component_get_action (gun), &shot));
+		left[i] = shot.speed;
+		g_test_message ("%s from %.0f m: %.0f m/s out of the barrel, %.0f splashes at %.2f m, %.0f m/s where it hit", shots[i].cartridge, (gdouble) shots[i].height, shot.speed, seen[0],
+		                seen[1], seen[3]);
+		g_assert_cmpfloat (seen[0], ==, shots[i].splashes ? 1.0 : 0.0);
+		g_assert_cmpint (splash, ==, shots[i].splashes);
+		g_assert_cmpint (wake, ==, shots[i].height < 2.0f || shots[i].splashes);
+		if (shots[i].splashes)
+			g_assert_cmpfloat_with_epsilon (seen[1], 2.0, 0.1);
+		if (shots[i].arrives)
+			g_assert_cmpfloat (seen[3], >, 30.0);
+		else
+			g_assert_cmpfloat (seen[3], ==, 0.0);
+	}
+	/* 13 g of water before 15 g of lead */
+	g_assert_cmpfloat (left[2], <, 0.9 * left[3]);
+}
+
+/* Sand flies, and there is a hole; without the switch the ground stays as it was. */
+static void
+test_sand (void)
+{
+	guint i;
+
+	for (i = 0; i < 2u; i++)
+	{
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           level = NULL;
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		LrgFirearmComponent          *gun;
+		LrgGroundComponent           *ground;
+		gdouble                       before, after, x;
+		guint                         t;
+		g_autofree gchar             *yaml = g_strdup_printf (
+			"type: level\n"
+			"name: beach\n"
+			"materials: {projectiles: %s}\n"
+			"nodes:\n"
+			"  - name: Beach\n"
+			"    components:\n"
+			"      - {type: ground3d, props: {size-x: 3, size-z: 3, soil: sand, depth: 0.5, cell: 0.02}}\n"
+			"  - name: Gun\n"
+			"    transform: {location: [0, 1.5, 0], rotation: [-1.5708, 0, 0]}\n"
+			"    components:\n"
+			"      - {type: firearm3d, props: {firearm: rifle-308, cartridge: 7-62x51-fmj}}\n"
+			"    children:\n"
+			"      - name: Muzzle\n"
+			"        components:\n"
+			"          - {type: air-gun3d}\n", i == 0 ? "true" : "false");
+
+		level = lrg_level_serializer_load_from_data (serializer, yaml, -1, &error);
+		g_assert_no_error (error);
+		(void) lrg_world3d_ensure_physics (world);
+		g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+		g_assert_no_error (error);
+		gun = LRG_FIREARM_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Gun"), LRG_TYPE_FIREARM_COMPONENT));
+		ground = LRG_GROUND_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Beach"), LRG_TYPE_GROUND_COMPONENT));
+		for (t = 0; t < 10u; t++)
+			lrg_world3d_step (world, 1.0f / 60.0f);
+		before = lrg_ground_get_height (lrg_ground_component_get_ground (ground), 0.0, 0.0);
+		for (t = 0; t < 120u; t++)
+		{
+			lrg_firearm_component_set_trigger (gun, t < 10u);
+			lrg_world3d_step (world, 1.0f / 60.0f);
+		}
+		after = before;
+		for (x = -0.1; x <= 0.1; x += 0.01)
+			after = MIN (after, lrg_ground_get_height (lrg_ground_component_get_ground (ground), x, x));
+		g_test_message ("%.1f cm deep", 100.0 * (before - after));
+		if (i == 0)
+		{
+			g_assert_cmpfloat (before - after, >, 0.01);
+			g_assert_cmpfloat (before - after, <, 0.15);
+		}
+		else
+			g_assert_cmpfloat (before, ==, after);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -388,5 +573,7 @@ main (int   argc,
 	g_test_add_func ("/terminal/gelatine", test_gelatine);
 	g_test_add_func ("/terminal/armour", test_armour);
 	g_test_add_func ("/terminal/goes-off", test_goes_off);
+	g_test_add_func ("/terminal/water", test_water);
+	g_test_add_func ("/terminal/sand", test_sand);
 	return g_test_run ();
 }

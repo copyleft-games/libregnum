@@ -1454,6 +1454,30 @@ lrg_load_go_through_tissue (LrgLoad          *self,
 	return go (self, settings, &stuff[tissue], length, yaw);
 }
 
+gdouble
+lrg_load_go_through_liquid (LrgLoad          *self,
+                            LrgWoundSettings *settings,
+                            gdouble           density,
+                            gdouble           length,
+                            gdouble          *yaw)
+{
+	Stuff   stuff = { density, 0.0 };
+	gdouble own = 0.02, done = 0.0;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+
+	if (!is_bullet (self) || !(length > 0.0) || !isfinite (density) || !(density > 0.0) || density > 1e5)
+		return 0.0;
+	length = MIN (length, 1000.0);
+	if (yaw == NULL)
+		yaw = &own;
+	*yaw = isfinite (*yaw) ? CLAMP (*yaw, 1e-4, 3.13) : 0.02;
+	/* nothing holds it there, so it would go on for ever, slower and slower */
+	while (done < length && self->speed > 30.0)
+		done += go (self, settings, &stuff, MIN (length - done, 0.02), yaw);
+	return MIN (done, length);
+}
+
 /* ==========================================================================
  * A shot
  * ========================================================================== */
