@@ -57,12 +57,11 @@ shape:
             - type: mirror
               axis: x
               children:
-                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -163], rotation: [-0.16, 0, 0]}
-                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -159.7], rotation: [-0.16, 0, 0]}
-                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -156.4], rotation: [-0.16, 0, 0]}
-                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -153.1], rotation: [-0.16, 0, 0]}
-                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -149.8], rotation: [-0.16, 0, 0]}
-                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -146.5], rotation: [-0.16, 0, 0]}
+                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -157.5], rotation: [-0.16, 0, 0]}
+                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -154.2], rotation: [-0.16, 0, 0]}
+                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -150.9], rotation: [-0.16, 0, 0]}
+                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -147.6], rotation: [-0.16, 0, 0]}
+                - {type: box, size: [1.5, 12.6, 1.7], location: [12.85, 25, -144.3], rotation: [-0.16, 0, 0]}
             - {type: cylinder, radius: 4.1, height: 71.5, location: [0, 29, -30.25], rotation: [1.5708, 0, 0]}
             - {type: cylinder, radius: 1.2, height: 9, location: [0, 29, -68.5], rotation: [1.5708, 0, 0]}
             - {type: box, size: [4.4, 9, 28], location: [0, 24.5, -20]}

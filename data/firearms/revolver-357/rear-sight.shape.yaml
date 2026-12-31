@@ -1,0 +1,40 @@
+# rear-sight.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rear sight with its screws.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: intersect
+      smooth: 0.4
+      children:
+        - {type: box, size: [8.8, 10.6, 43.5], location: [0, 55.5, -44.25]}
+        - {type: plane, normal: [0, 0, -1], offset: 62}
+        - {type: plane, normal: [0, 0.9409, -0.3387], offset: 73.0317}
+        - {type: plane, normal: [0, 0.9998, -0.0203], offset: 57.3983}
+        - {type: plane, normal: [0, 1, 0], offset: 56.8}
+        - {type: plane, normal: [0, 0, 1], offset: -26.5}
+        - {type: plane, normal: [0, -1, 0], offset: -54.2}
+    - type: subtract
+      children:
+        - {type: box, size: [14.8, 5.2, 4.8], round: 0.5, location: [0, 57.6, -28.6]}
+        - {type: box, size: [3.2, 12.8, 20], location: [0, 63.6, -30]}
+        - {type: box, size: [20, 6, 6], location: [0, 61.6, -33.6], rotation: [0.7854, 0, 0]}
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 2.3, height: 3, round: 0.3, location: [0, 55.8, -38]}
+            - {type: box, size: [0.8, 13.5, 15], location: [0, 63.25, -37.5]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 2, height: 2.4, round: 0.3, location: [0, 55.5, -57]}
+            - {type: box, size: [8, 13.9, 0.8], location: [0, 63.05, -57]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 1.7, height: 3.3, round: 0.3, location: [6.65, 57.4, -28.6], rotation: [0, 0, 1.5708]}
+            - {type: box, size: [1.4, 20, 0.7], location: [8.3, 60, -28.6]}

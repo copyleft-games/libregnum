@@ -30,16 +30,16 @@ shape:
             - type: union
               children:
                 - type: intersect
-                  smooth: 1
+                  smooth: 0.8
                   children:
-                    - {type: box, size: [18.4, 14, 54], location: [0, 17, -71]}
-                    - {type: plane, normal: [0, 0.968, 0.2509], offset: -1.3984}
-                    - {type: cylinder, radius: 14, height: 100, location: [0, 10, -57]}
+                    - {type: box, size: [15.2, 14, 50], location: [0, 17, -73]}
+                    - {type: plane, normal: [0, 0.9664, 0.2571], offset: -3.2895}
+                    - {type: cylinder, radius: 14, height: 100, location: [0, 10, -61.5]}
                 - type: intersect
-                  smooth: 1
+                  smooth: 0.8
                   children:
-                    - {type: box, size: [18.4, 14, 40], location: [0, 17, -78]}
-                    - {type: plane, normal: [0, 0.968, 0.2509], offset: -1.3984}
+                    - {type: box, size: [15.2, 14, 38], location: [0, 17, -79]}
+                    - {type: plane, normal: [0, 0.9664, 0.2571], offset: -3.2895}
         - type: subtract
           children:
             - {type: cylinder, radius: 40, height: 1, location: [0, 28, -256.5], rotation: [1.5708, 0, 0]}

@@ -1,0 +1,12 @@
+# screw.mesh.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See screw.shape.yaml.
+shape: screw.shape.yaml
+cell-size: 0.2
+sharp: true
+simplify: 0.012
+simplify-shading: 1.5
+scale: 0.001

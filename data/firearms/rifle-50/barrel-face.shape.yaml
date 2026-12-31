@@ -1,0 +1,62 @@
+# barrel-face.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The barrel, fluted. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -74, 254]
+  children:
+    - type: intersect
+      children:
+        - type: subtract
+          children:
+            - type: subtract
+              smooth: 0.6
+              children:
+                - type: union
+                  children:
+                    - type: union
+                      children:
+                        - {type: cylinder, radius: 22.6, height: 96, round: 0.8, location: [0, 74, -276], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 20.4, height: 78, round: 1, location: [0, 74, -353], rotation: [1.5708, 0, 0]}
+                        - {type: cone, radius: 16.6, radius2: 20.4, height: 43, location: [0, 74, -412.5], rotation: [1.5708, 0, 0]}
+                        - {type: cylinder, radius: 16.6, height: 668, round: 0.8, location: [0, 74, -758], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 18.6, height: 12, round: 0.8, location: [0, 74, -1038], rotation: [1.5708, 0, 0]}
+                - {type: capsule, from: [17.1842, 81.1179, -1004], to: [17.1842, 81.1179, -684], radius: 4.6}
+                - {type: capsule, from: [7.1179, 91.1842, -1004], to: [7.1179, 91.1842, -684], radius: 4.6}
+                - {type: capsule, from: [-7.1179, 91.1842, -1004], to: [-7.1179, 91.1842, -684], radius: 4.6}
+                - {type: capsule, from: [-17.1842, 81.1179, -1004], to: [-17.1842, 81.1179, -684], radius: 4.6}
+                - {type: capsule, from: [-17.1842, 66.8821, -1004], to: [-17.1842, 66.8821, -684], radius: 4.6}
+                - {type: capsule, from: [-7.1179, 56.8158, -1004], to: [-7.1179, 56.8158, -684], radius: 4.6}
+                - {type: capsule, from: [7.1179, 56.8158, -1004], to: [7.1179, 56.8158, -684], radius: 4.6}
+                - {type: capsule, from: [17.1842, 66.8821, -1004], to: [17.1842, 66.8821, -684], radius: 4.6}
+            - {type: cylinder, radius: 6.5, height: 839, location: [0, 74, -673.5], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 8.2, radius2: 6.5, height: 1.9, location: [0, 74, -1091.15], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 16.6, height: 29.2, location: [0, 74, -238.6], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 20, height: 15.2, location: [0, 74, -245.6], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [13, 8, 24], location: [9.1426, 89.9679, -234], rotation: [0, 0, -0.52]}
+            - {type: box, size: [13, 8, 24], location: [9.2573, 58.0983, -234], rotation: [0, 0, -2.6144]}
+            - {type: box, size: [13, 8, 24], location: [-18.3999, 73.9338, -234], rotation: [0, 0, -4.7088]}
+            - type: union
+              location: [0, 74, 0]
+              children:
+                - type: twist
+                  axis: z
+                  angle: 0.016491
+                  children:
+                    - {type: cylinder, radius: 1.9, height: 728, location: [5, 0, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [3.5355, 3.5355, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [0, 5, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [-3.5355, 3.5355, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [-5, 0, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [-3.5355, -3.5355, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [0, -5, -730], rotation: [1.5708, 0, 0]}
+                    - {type: cylinder, radius: 1.9, height: 728, location: [3.5355, -3.5355, -730], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 9, radius2: 10.2, height: 77, location: [0, 74, -291.5], rotation: [1.5708, 0, 0]}
+            - {type: cone, radius: 7.1, radius2: 9, height: 8, location: [0, 74, -334], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 7.1, height: 17, location: [0, 74, -345.5], rotation: [1.5708, 0, 0]}
+        - {type: box, size: [1, 450, 1500], location: [0, -15, -450]}

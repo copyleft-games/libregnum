@@ -45,7 +45,7 @@ shape:
                                 - {type: box, size: [120, 5.2, 5.3], location: [0, 2.6, -141]}
                                 - {type: box, size: [120, 5.2, 5.3], location: [0, 2.6, -131]}
                             - type: union
-                              smooth: 2.5
+                              smooth: 5
                               children:
                                 - type: intersect
                                   smooth: 2
@@ -172,9 +172,9 @@ shape:
                 - type: intersect
                   smooth: 0.5
                   children:
-                    - {type: box, size: [23.6, 16, 46.4], location: [0, -80, 0.2]}
+                    - {type: box, size: [23.6, 16, 44.8], location: [0, -80, 1]}
                     - {type: plane, normal: [0, -1, 0], offset: 84}
-                    - {type: plane, normal: [0, 0.3091, -0.951], offset: -7.8936}
+                    - {type: plane, normal: [0, 0.124, -0.9923], offset: 6.8467}
                     - {type: plane, normal: [0, 1, 0], offset: -76}
                     - {type: plane, normal: [0, 0.3511, 0.9363], offset: -11.3296}
             - {type: box, size: [9, 11, 25], round: 0.5, location: [0, 2.5, -74.5]}

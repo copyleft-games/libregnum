@@ -329,9 +329,19 @@ lend_hand (LrgEntity3D            *gun,
 		{
 			const gfloat away = ease ((far - 0.45f) / 0.55f);
 			guint        k;
+			LrgEntity3D *magazine = lrg_entity3d_get_parent (lrg_entity3d_find_child (gun, "GripMagazine", TRUE));
+			gfloat       place[3];
 
+			/* and the magazine goes with the hand */
+			if (magazine != NULL && magazine != gun)
+				lrg_entity3d_get_world_position (magazine, place);
 			for (k = 0; k < 3; k++)
+			{
+				place[k] += away * (at[k] - to.at[k]);
 				to.at[k] += away * (at[k] - to.at[k]);
+			}
+			if (magazine != NULL && magazine != gun && away > 0.0f)
+				lrg_entity3d_set_world_position (magazine, place);
 		}
 		mix_grip (grip, &to, now->hand == LRG_ACTION_HAND_DROP ? ease (part / 0.25f) : ease ((1.0f - part) / 0.18f));
 		break;

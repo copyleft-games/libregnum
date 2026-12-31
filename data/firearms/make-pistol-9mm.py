@@ -67,7 +67,7 @@ def circle(a: Point, b: Point, c: Point) -> tuple[float, float, float]:
 
 
 def write_common(w: Writer) -> None:
-	w.material("nitrided", "Steel with a black nitrided skin: slides of service pistols.", base_color=[0.225, 0.226, 0.232, 1], metallic=1, roughness=0.5, porosity=0,
+	w.material("nitrided", "Steel with a black nitrided skin: slides of service pistols.", base_color=[0.185, 0.186, 0.192, 1], metallic=1, roughness=0.46, porosity=0,
 	           rain_drops=1)
 	w.material("sight-white", "White paint in the dots of sights.", base_color=[0.86, 0.87, 0.84, 1], metallic=0, roughness=0.45, porosity=0)
 	# The pictures of these two are baked from the .texture.yaml files below, after a change of them again:
@@ -177,7 +177,7 @@ class Pistol9mm(object):
 			block((10.9, WIDE), (b - 3.2, b + 2.4), (self.breech - 1, self.breech + 30.3), 0.3),
 		]
 		# wide serrations, leaning with the grip, behind and in front
-		for first, count in ((-23.5, 8), (-163.0, 6)):
+		for first, count in ((-23.5, 8), (-157.5, 5)):
 			holes.append(mirror(*grooves((w + 0.1, 25.0, first), (0, 0, 3.3), count, (1.5, 12.6, 1.7), (-0.16, 0, 0))))
 		if inside:
 			holes.append(rod("z", 4.1, self.breech + 6, self.rear + 1, at=(0, b)))
@@ -200,8 +200,8 @@ class Pistol9mm(object):
 	def sights(self) -> Shape:
 		t: float = self.top
 		s: float = self.shown
-		front: Shape = prism([(-165.5, t - 1), (-165.5, t + 0.8), (-160.5, s - 0.3), (-157.6, s), (-157.2, t - 1)], (-1.75, 1.75), 0.3)
-		rear: Shape = prism([(-17.0, t - 1), (-17.0, t + 0.6), (-8.0, s), (-2.8, s), (-2.2, t - 1)], (-11.0, 11.0), 0.5)
+		front: Shape = prism([(-165.5, t - 0.1), (-165.5, t + 0.8), (-160.5, s - 0.3), (-157.6, s), (-157.2, t - 0.1)], (-1.75, 1.75), 0.3)
+		rear: Shape = prism([(-17.0, t - 0.1), (-17.0, t + 0.6), (-8.0, s), (-2.8, s), (-2.2, t - 0.1)], (-11.0, 11.0), 0.5)
 		rear = both(rear, *[plane(side * 3.2, 1.6, 0, 3.2 * 10.4 + 1.6 * t) for side in (-1, 1)], smooth=0.5)
 		rear = cut(rear, block((-1.9, 1.9), (s - 3.4, 60), (-30, 5)), rod("x", 3.4, -WIDE, WIDE, at=(s + 1.2, -13.8)))
 		screw: Shape = rod("y", 1.6, t, t + 1.9, at=(0, -13.0))
@@ -274,7 +274,7 @@ class Pistol9mm(object):
 		tang: Shape = both(prism([(-26, 14.8), (3, 14.8), (10.4, 13.4), (12.2, 10.8), (10.6, 8.2), (1.0, 3.4), (-9, -5), (-26, -9)], (-11.6, 11.6), 2.2, 3.0),
 		                   union(rod("y", 11.6, -30, 30, at=(0, 0.4)), block((-11.6, 11.6), (-30, 30), (-40, 0.4))), smooth=2.5)
 		handle: Shape = union(grip, tang, smooth=7.0)
-		solid: Shape = union(cover, union(upper, union(guard, handle, smooth=5.0), smooth=2.5), smooth=0.8)
+		solid: Shape = union(cover, union(upper, union(guard, handle, smooth=5.0), smooth=5.0), smooth=0.8)
 		solid = both(solid, plane(0, 1, 0, s))
 		# the foot of the grip is cut square to it, and open where the magazine comes in
 		foot: Shape = both(solid, self.leaning(plane(0, -1, 0, 79.6)), smooth=1.0)
@@ -298,7 +298,7 @@ class Pistol9mm(object):
 			block((-9.6, 9.6), (4.6, 40), (-104.8, -2.5), 0.4),
 			block((-10.6, 10.6), (s - 1.6, 40), (-150, -2.5)),
 			self.leaning(self.well(0.3, (-95, 60))),
-			self.leaning(prism([(self.depth + 3.0, -84), (-self.depth - 2.6, -84), (-self.depth, -76), (self.depth, -76)], (-11.8, 11.8), 0.5)),
+			self.leaning(prism([(self.depth + 3.0, -84), (-self.depth - 1.0, -84), (-self.depth, -76), (self.depth, -76)], (-11.8, 11.8), 0.5)),
 			block((-4.5, 4.5), (-3, 8), (-87.0, -62.0), 0.5),
 			mirror(rod("x", 5.0, 11.0, WIDE, at=(by, bz))),
 			rod("x", 4.1, -WIDE, WIDE, at=(by, bz)),
@@ -358,7 +358,7 @@ class Pistol9mm(object):
 
 	def trigger(self) -> Shape:
 		y, z = self.pivot
-		shoe: Shape = prism([(-82.0, -15.6), (-80.0, 6.0), (z - 3.5, y + 3.0), (z + 9.0, y + 3.0), (-67.5, 0.0), (-74.6, -16.6)], (-3.9, 3.9), 0.9, 1.2)
+		shoe: Shape = prism([(-84.5, -15.4), (-84.5, y + 3.0), (z + 9.0, y + 3.0), (-67.5, 0.0), (-73.6, -14.6), (-76.0, -16.8), (-81.0, -16.8)], (-3.9, 3.9), 0.9, 1.2)
 		shoe = cut(shoe, rod("x", 17.0, -WIDE, WIDE, at=(-5.0, -94.2)), smooth=0.7)
 		return cut(shoe, block((-1.35, 1.35), (-10.6, 3.5), (-90, -72.5), 0.2))
 
@@ -497,7 +497,7 @@ class Pistol9mm(object):
 			def halves(node: str, mesh_: str, material: str, at: Vector = ZERO, turn: float = 0.0) -> Any:
 				"""A part as it is, or its left half with a painted face."""
 				whole_: Any = Node(node, at, done[mesh_ + part], material, turn)
-				return whole_.add(Node(node + "Face", at, done[mesh_ + "-face"], "cut-face.rmat", turn)) if open_ else whole_
+				return whole_.add(Node(node + "Face", at, done[mesh_ + "-face"], "cut-face.rmat")) if open_ else whole_
 
 			def place(node: str, h: float, v: float, x: float = 0.0, turn: float = 0.0) -> Any:
 				z, y = self.world(h, v)

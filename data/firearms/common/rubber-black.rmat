@@ -1,0 +1,13 @@
+# rubber-black.rmat - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Butt pads, cheek pads and the rings of sights.
+version: 1
+name: rubber-black
+base_color: [0.024, 0.024, 0.025, 1]
+metallic: 0
+roughness: 0.8
+porosity: 0
+rain_drops: 1

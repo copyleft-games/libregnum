@@ -370,6 +370,9 @@ pose (LrgFirearmComponent *self)
 		for (k = 0; k < 3; k++)
 			at[k] = one->at[k] + (gfloat) (one->part.move[k] * much);
 		lrg_entity3d_set_position (one->entity, at);
+		/* a magazine that nobody has in a hand is in a pocket */
+		if (one->part.motion == LRG_FIREARM_MOTION_MAGAZINE)
+			lrg_entity3d_set_visible (one->entity, now.magazine || now.hand == LRG_ACTION_HAND_DROP || now.hand == LRG_ACTION_HAND_INSERT);
 		if (one->part.turn[0] != 0.0 || one->part.turn[1] != 0.0 || one->part.turn[2] != 0.0)
 		{
 			const gdouble size = sqrt (one->part.turn[0] * one->part.turn[0] + one->part.turn[1] * one->part.turn[1] + one->part.turn[2] * one->part.turn[2]);

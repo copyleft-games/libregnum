@@ -1,0 +1,57 @@
+# front-plate-cut.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plate in front, in which the barrel moves. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 2
+                  children:
+                    - type: intersect
+                      smooth: 1.2
+                      children:
+                        - {type: box, size: [57.2, 92.5, 17.5], location: [0, 67.25, -610.25]}
+                        - type: intersect
+                          smooth: 1.8
+                          children:
+                            - {type: box, size: [57.2, 92.5, 17.5], location: [0, 67.25, -610.25]}
+                            - {type: plane, normal: [0, 0, -1], offset: 615}
+                            - {type: plane, normal: [0, 0.6508, -0.7593], offset: 535.9267}
+                            - {type: plane, normal: [0, 1, 0], offset: 109.5}
+                            - {type: plane, normal: [0, 0, 1], offset: -605.5}
+                            - {type: plane, normal: [0, -1, 0], offset: -25}
+                            - {type: plane, normal: [0, -0.4472, -0.8944], offset: 536.2091}
+                    - {type: cylinder, radius: 22.5, height: 23, round: 1.4, location: [0, 74, -611.5], rotation: [1.5708, 0, 0]}
+                - {type: cylinder, radius: 17.4, height: 60, location: [0, 74, -606], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.4, height: 3.6, location: [-21, 35, -616.2], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.4, height: 3.6, location: [-21, 101.5, -616.2], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.4, height: 3.6, location: [21, 35, -616.2], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 4.4, height: 3.6, location: [21, 101.5, -616.2], rotation: [1.5708, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 3.8, height: 4.8, round: 0.5, location: [-21, 35, -614.4], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.9, height: 3, location: [-21, 35, -616.5], rotation: [1.5708, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 3.8, height: 4.8, round: 0.5, location: [-21, 101.5, -614.4], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.9, height: 3, location: [-21, 101.5, -616.5], rotation: [1.5708, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 3.8, height: 4.8, round: 0.5, location: [21, 35, -614.4], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.9, height: 3, location: [21, 35, -616.5], rotation: [1.5708, 0, 0]}
+        - type: subtract
+          children:
+            - {type: cylinder, radius: 3.8, height: 4.8, round: 0.5, location: [21, 101.5, -614.4], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.9, height: 3, location: [21, 101.5, -616.5], rotation: [1.5708, 0, 0]}
+    - {type: plane, normal: [1, 0, 0], offset: -0.5}

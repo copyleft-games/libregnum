@@ -46,7 +46,7 @@ shape:
                                   children:
                                     - {type: cylinder, radius: 315.6, height: 1.5, location: [11.15, -8, -457], rotation: [0, 0, 1.5708]}
                                     - {type: cylinder, radius: 306.4, height: 20, location: [10, -8, -457], rotation: [0, 0, 1.5708]}
-                                - {type: box, size: [20, 114, 400], location: [10, -81, -200]}
+                                - {type: box, size: [20, 102, 400], location: [10, -75, -200]}
                             - type: intersect
                               smooth: 0.8
                               children:
@@ -54,7 +54,7 @@ shape:
                                   children:
                                     - {type: cylinder, radius: 342.6, height: 1.5, location: [11.15, -8, -457], rotation: [0, 0, 1.5708]}
                                     - {type: cylinder, radius: 333.4, height: 20, location: [10, -8, -457], rotation: [0, 0, 1.5708]}
-                                - {type: box, size: [20, 114, 400], location: [10, -81, -200]}
+                                - {type: box, size: [20, 102, 400], location: [10, -75, -200]}
                     - type: union
                       children:
                         - {type: box, size: [20.1, 61.01, 58.9], location: [0, 22.495, -127]}

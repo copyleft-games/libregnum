@@ -1,0 +1,67 @@
+# mount-cut.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A ring that holds the sight. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -119, 215]
+  children:
+    - type: intersect
+      children:
+        - type: union
+          children:
+            - type: subtract
+              children:
+                - type: union
+                  smooth: 1.2
+                  children:
+                    - type: intersect
+                      smooth: 0.8
+                      children:
+                        - {type: box, size: [37, 22.8, 22], location: [0, 119.6, -215]}
+                        - {type: plane, normal: [0, -1, 0], offset: -112.2}
+                        - {type: plane, normal: [1, 0, 0], offset: 14.5}
+                        - {type: plane, normal: [0.8517, 0.5241, 0], offset: 75.5028}
+                        - {type: plane, normal: [0, 1, 0], offset: 127}
+                        - {type: plane, normal: [-0.8517, 0.5241, 0], offset: 75.5028}
+                        - {type: plane, normal: [-1, 0, 0], offset: 14.5}
+                    - {type: box, size: [19, 27, 18], round: 1, location: [0, 136.5, -215]}
+                    - {type: cylinder, radius: 19.4, height: 20, round: 0.8, location: [0, 158, -215], rotation: [1.5708, 0, 0]}
+                    - {type: mirror, axis: x, children: [{type: box, size: [8.5, 11, 20], round: 1, location: [19.25, 158, -215]}]}
+                - {type: cylinder, radius: 14.9, height: 40, location: [0, 158, -215], rotation: [1.5708, 0, 0]}
+                - {type: box, size: [80, 1, 40], location: [0, 158, -215]}
+                - type: intersect
+                  children:
+                    - {type: box, size: [29.6, 20.05, 40], location: [0, 113.025, -215]}
+                    - {type: plane, normal: [0, -1, 0], offset: -107}
+                    - {type: plane, normal: [0.9268, -0.3754, 0], offset: -33.1272}
+                    - {type: plane, normal: [1, 0, 0], offset: 10.8}
+                    - {type: plane, normal: [0.6874, 0.7263, 0], offset: 91.9643}
+                    - {type: plane, normal: [0, 1, 0], offset: 119.05}
+                    - {type: plane, normal: [-0.6874, 0.7263, 0], offset: 91.9643}
+                    - {type: plane, normal: [-1, 0, 0], offset: 10.8}
+                    - {type: plane, normal: [-0.9268, -0.3754, 0], offset: -33.1272}
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 2.4, height: 3.6, round: 0.4, location: [-20.2, 163.8, -220.5]}
+                - {type: cylinder, radius: 1.2, height: 3, location: [-20.2, 165.5, -220.5]}
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 2.4, height: 3.6, round: 0.4, location: [-20.2, 163.8, -209.5]}
+                - {type: cylinder, radius: 1.2, height: 3, location: [-20.2, 165.5, -209.5]}
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 2.4, height: 3.6, round: 0.4, location: [20.2, 163.8, -220.5]}
+                - {type: cylinder, radius: 1.2, height: 3, location: [20.2, 165.5, -220.5]}
+            - type: subtract
+              children:
+                - {type: cylinder, radius: 2.4, height: 3.6, round: 0.4, location: [20.2, 163.8, -209.5]}
+                - {type: cylinder, radius: 1.2, height: 3, location: [20.2, 165.5, -209.5]}
+            - {type: box, size: [6, 11, 11], round: 1, location: [17, 116.4, -215]}
+            - {type: cylinder, radius: 3, height: 3.5, round: 0.6, location: [20.75, 116.4, -215], rotation: [0, 0, 1.5708]}
+            - {type: cylinder, radius: 4.6, height: 3.5, round: 0.8, location: [-15.75, 116.4, -215], rotation: [0, 0, 1.5708]}
+        - {type: plane, normal: [1, 0, 0], offset: 0}

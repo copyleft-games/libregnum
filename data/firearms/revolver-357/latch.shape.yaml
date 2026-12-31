@@ -1,0 +1,32 @@
+# latch.shape.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Thumb latch of the drum.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: subtract
+      smooth: 0.8
+      children:
+        - type: intersect
+          smooth: 0.9
+          children:
+            - {type: box, size: [5.5, 18, 24], location: [-9.45, 24, -18]}
+            - type: intersect
+              smooth: 2.5
+              children:
+                - {type: box, size: [5.5, 18, 24], location: [-9.45, 24, -18]}
+                - {type: plane, normal: [0, 0, -1], offset: 26}
+                - {type: plane, normal: [0, 0.9943, 0.1065], offset: 26.0651}
+                - {type: plane, normal: [0, 0.4961, 0.8682], offset: 3.2249}
+                - {type: plane, normal: [0, -0.4961, 0.8682], offset: -20.5898}
+                - {type: plane, normal: [0, -0.9943, 0.1065], offset: -21.6617}
+        - {type: cylinder, radius: 11, height: 40, location: [-20.8, 24, -21]}
+    - {type: box, size: [0.7, 12, 0.7], location: [-12.2, 24, -14.6], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.7, 12, 0.7], location: [-12.2, 24, -13.5], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.7, 12, 0.7], location: [-12.2, 24, -12.4], rotation: [0, 0.7854, 0]}
+    - {type: box, size: [0.7, 12, 0.7], location: [-12.2, 24, -11.3], rotation: [0, 0.7854, 0]}

@@ -134,7 +134,8 @@ class Model(object):
 		self.parts: list[tuple[str, str, Vector, str, str, str]] = []
 		self.meshes: dict[str, str] = {}
 
-	def shape(self, name: str, comment: str, form: Form, how: str, cell: float, origin: Vector, **more: Any) -> None:
+	def shape(self, name: str, comment: str, form: Form, how: str, cell: float, origin: Vector, window: float | None = None, **more: Any) -> None:
+		"""With @window only what is behind that z is cut away, the rest stays whole."""
 		solid: Callable[[bool], Shape] = form if callable(form) else lambda inside: form
 		if how not in ("inside", "opened"):
 			self.meshes[name] = self.gun.mesh(name, comment, solid(False), cell, origin, **more)
@@ -144,10 +145,16 @@ class Model(object):
 			self.meshes[name] = self.gun.mesh(name, comment, solid(True), cell, origin, **more)
 			return
 		limit: float = 0.0 if how == "half" else -0.5
-		self.meshes[name + "-cut"] = self.gun.mesh(name + "-cut", comment + " Its left half.", both(solid(True), plane(1, 0, 0, limit)), cell, origin, **more)
+		y, z = self.reach
+		if window is not None:
+			z = (window, z[1])
+			left: Shape = cut(solid(True), block((-0.5, WIDE), y, z))
+			self.meshes[name + "-cut"] = self.gun.mesh(name + "-cut", comment + " Its rear end is cut open.", left, cell, origin, **more)
+		else:
+			self.meshes[name + "-cut"] = self.gun.mesh(name + "-cut", comment + " Its left half.", both(solid(True), plane(1, 0, 0, limit)), cell, origin, **more)
 		if how != "half":
 			self.meshes[name + "-face"] = self.gun.mesh(name + "-face", comment + " The face where it was cut.",
-			                                            both(solid(True), block((-0.5, 0.5), *self.reach)), cell, origin)
+			                                            both(solid(True), block((-0.5, 0.5), y, z)), cell, origin)
 
 	def part(self, node: str, parent: str, mesh: str, comment: str, form: Form, material: str, cell: float = 0.5, origin: Vector = (0.0, 0.0, 0.0),
 	         how: str = "cut", **more: Any) -> None:
@@ -544,7 +551,7 @@ class Rifle556(object):
 	def stock(self, inside: bool) -> Shape:
 		b: float = self.bore
 		k: float = self.butt
-		outline: list[Point] = [(20.3, b + 18.0), (20.3, b - 13.5), (k - 9, b - 111.0), (k - 1, b - 111.0), (k - 1, b + 13.5)]
+		outline: list[Point] = [(20.3, b + 17.8), (20.3, b - 13.5), (k - 9, b - 111.0), (k - 1, b - 111.0), (k - 1, b + 17.6)]
 		side: Shape = prism(outline, (-19.0, 19.0), 0.0, 1.5)
 		nose: Shape = funnel(18.0, 13.0, 20.3, 125, at=(0, b))
 		# round above like the tube inside, flat on the sides, thinner towards the front
@@ -562,9 +569,9 @@ class Rifle556(object):
 	def butt_plate(self) -> Shape:
 		b: float = self.bore
 		k: float = self.butt
-		plate: Shape = both(prism([(k - 1.2, b + 13.0), (k + 3.4, b + 11.5), (k + 4.0, b - 50), (k + 3.4, b - 109), (k - 1.2, b - 110.6)], (-18.2, 18.2), 1.2, 2.5),
-		                    front([(-18.2, b), (-13, b + 16), (13, b + 16), (18.2, b), (16.0, b - 112), (-16.0, b - 112)], (k - 10, k + 10), 0.0, 7.0), smooth=0.8)
-		lines: list[Shape] = [make("box", size=[60, 1.1, 1.1], loc=(0, b + 8.0 - 3.0 * i, k + 4.0), rot=(QUARTER / 2, 0, 0)) for i in range(39)]
+		plate: Shape = both(prism([(k - 1.2, b + 17.2), (k + 3.4, b + 15.6), (k + 4.0, b - 50), (k + 3.4, b - 109), (k - 1.2, b - 110.6)], (-18.2, 18.2), 1.2, 2.5),
+		                    front([(-18.2, b), (-12, b + 19), (12, b + 19), (18.2, b), (16.0, b - 112), (-16.0, b - 112)], (k - 10, k + 10), 0.0, 7.0), smooth=0.8)
+		lines: list[Shape] = [make("box", size=[60, 1.1, 1.1], loc=(0, b + 11.0 - 3.0 * i, k + 4.0), rot=(QUARTER / 2, 0, 0)) for i in range(40)]
 		return cut(plate, *lines)
 
 	def swivel(self) -> Shape:
@@ -656,7 +663,7 @@ class Rifle556(object):
 		ribs: list[Shape] = []
 		for across in (-19.0, 8.0):
 			bow: Shape = cut(rod("x", self.bend + across + 4.6, 10.4, 11.9, at=centre), rod("x", self.bend + across - 4.6, 0, 20, at=centre))
-			ribs.append(both(bow, block((0, 20), (-138, self.knee - 16), (-400, 0)), smooth=0.8))
+			ribs.append(both(bow, block((0, 20), (-126, self.knee - 16), (-400, 0)), smooth=0.8))
 		walls: Shape = cut(union(corners, mirror(*ribs), smooth=0.6), self.curved(-0.95, self.depth + 1.0, b + 5))
 		# lips above, open in the middle and in front
 		lips: Shape = cut(both(self.curved(0.0, 0.0, b - 9.0), plane(0, -1, 0, -(b - 13.0)), plane(0, 0, -1, -(z - 6))), block((-5.4, 5.4), (0, 90), (-300, z + 28.5)))
@@ -724,7 +731,7 @@ class Rifle556(object):
 		m.part("EndPlate", "Receiver", "end-plate", "Ring between receiver and stock.", self.end_plate(), steel, 0.4, how="half")
 		m.part("BufferTube", "Receiver", "buffer-tube", "The tube in the stock in which buffer and spring move.", self.tube, alloy, 0.5, how="opened")
 
-		m.part("Barrel", "", "barrel", "The barrel, 508 mm.", self.barrel, steel, 0.4, breech, simplify=0.02, shading=4.0)
+		m.part("Barrel", "", "barrel", "The barrel, 508 mm.", self.barrel, steel, 0.4, breech, window=self.breech - 72.0, simplify=0.02, shading=4.0)
 		m.part("GasBlock", "Barrel", "gas-block", "The block that leads gas from the barrel into the tube.", self.gas_block, steel, 0.4)
 		m.part("GasTube", "Barrel", "gas-tube", "The tube for the gas.", self.gas_tube, "bare-steel", 0.35, how="keep")
 		m.part("FlashHider", "Barrel", "flash-hider", "Flash hider with five slots.", self.flash_hider, steel, 0.35)
@@ -737,7 +744,7 @@ class Rifle556(object):
 		m.empty("TriggerPoint", "Trigger", (0.0, -4.5, self.trigger[1] - 5.6))
 		m.part("Magazine", "", "magazine", "Magazine for thirty rounds.", self.magazine(), "magazine-alloy", 0.45, well, simplify=0.02, shading=2.0)
 		m.part("Follower", "Magazine", "follower", "Follower of the magazine.", self.follower(), "dark-steel", 0.45, well, "keep", simplify=0.03, shading=6.0)
-		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.45, well, "inside", simplify=0.05, shading=16.0)
+		m.part("MagazineSpring", "Magazine", "magazine-spring", "Spring of the magazine.", self.magazine_spring(), "bare-steel", 0.45, well, "inside", simplify=0.08, shading=25.0)
 		y, z = self.on_magazine(self.knee - self.depth, 0.0)
 		m.empty("GripMagazine", "Magazine", (0.0, y, z))
 		m.part("BoltCatch", "", "bolt-catch", "Bolt catch, left.", self.bolt_catch(), steel, 0.35, catch, "keep")
@@ -746,7 +753,7 @@ class Rifle556(object):
 		start: float = self.rear + 3.2
 		length: float = 257.6 - start
 		pitch: float = length / self.coils / 4
-		m.shape("recoil-spring", "Four turns of the recoil spring; there are several of these in a row.", coil(11.8, 0.85, pitch, 4, 0.0, (0, 0), 20), "inside", 0.4, (0.0, 0.0, 0.0), simplify=0.04, shading=14.0)
+		m.shape("recoil-spring", "Four turns of the recoil spring; there are several of these in a row.", coil(11.8, 0.85, pitch, 4, 0.0, (0, 0), 16), "inside", 0.45, (0.0, 0.0, 0.0), simplify=0.08, shading=25.0)
 		for i in range(self.coils):
 			m.again(f"Coil{i + 1}", "", "recoil-spring", "bare-steel", (0.0, b, start + length * i / self.coils), "inside")
 		m.empty("Chamber", "", breech)

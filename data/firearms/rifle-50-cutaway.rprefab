@@ -1,0 +1,312 @@
+# rifle-50-cutaway.rprefab - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The same rifle with its right half cut away, as in teaching.
+#
+# Nodes:
+#   Rifle50Cutaway
+#       Receiver
+#           ReceiverFace
+#           Upper
+#               UpperFace
+#               Rail
+#                   RailFace
+#               FrontPlate
+#                   FrontPlateFace
+#               Port
+#               CheekPad
+#                   CheekPadFace
+#               CarryHandle
+#               Telescope
+#                   TelescopeFace
+#                   Lenses
+#                   MountFront
+#                   MountRear
+#           Hardware
+#           TriggerGuard
+#               TriggerGuardFace
+#           Grip
+#               GripFace
+#               GripScrew
+#               GripRight
+#           ButtPlate
+#               ButtPlateFace
+#           ButtPad
+#               ButtPadFace
+#           Monopod
+#               MonopodFace
+#           Yoke
+#               YokeFace
+#               LegLeft
+#           GripLeft
+#           Buffer
+#       Barrel
+#           BarrelFace
+#           Brake
+#               BrakeFace
+#       BarrelSpring
+#       BoltCarrier
+#           BoltCarrierFace
+#           GripSlide
+#           Bolt
+#           FiringPin
+#       Hammer
+#       Trigger
+#           TriggerPoint
+#       Magazine
+#           MagazineFace
+#           Follower
+#           MagazineSpring
+#           GripMagazine
+#       Coil1
+#       Coil2
+#       Coil3
+#       Coil4
+#       Coil5
+#       Coil6
+#       Coil7
+#       Coil8
+#       Coil9
+#       Coil10
+#       Chamber
+#       Muzzle
+type: prefab
+name: rifle-50-cutaway
+nodes:
+  - name: Rifle50Cutaway
+    guid: 9e0b5002-0000-4000-8000-000000000001
+    children:
+      - name: Receiver
+        guid: 9e0b5002-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/lower-cut.mesh.yaml, material: firearms/common/parkerized.rmat}
+        children:
+          - name: ReceiverFace
+            guid: 9e0b5002-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/lower-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Upper
+            guid: 9e0b5002-0000-4000-8000-000000000004
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/upper-cut.mesh.yaml, material: firearms/common/parkerized.rmat}
+            children:
+              - name: UpperFace
+                guid: 9e0b5002-0000-4000-8000-000000000005
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/upper-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: Rail
+                guid: 9e0b5002-0000-4000-8000-000000000006
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/rail-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: RailFace
+                    guid: 9e0b5002-0000-4000-8000-000000000007
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/rail-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: FrontPlate
+                guid: 9e0b5002-0000-4000-8000-000000000008
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/front-plate-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+                children:
+                  - name: FrontPlateFace
+                    guid: 9e0b5002-0000-4000-8000-000000000009
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/front-plate-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: Port
+                guid: 9e0b5002-0000-4000-8000-00000000000a
+                transform: {location: [0.027, 0.075, -0.188]}
+              - name: CheekPad
+                guid: 9e0b5002-0000-4000-8000-00000000000b
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/cheek-pad-cut.mesh.yaml, material: firearms/common/rubber-black.rmat}
+                children:
+                  - name: CheekPadFace
+                    guid: 9e0b5002-0000-4000-8000-00000000000c
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/cheek-pad-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: CarryHandle
+                guid: 9e0b5002-0000-4000-8000-00000000000d
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/carry-handle.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: Telescope
+                guid: 9e0b5002-0000-4000-8000-00000000000e
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/telescope-cut.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: TelescopeFace
+                    guid: 9e0b5002-0000-4000-8000-00000000000f
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/telescope-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+                  - name: Lenses
+                    guid: 9e0b5002-0000-4000-8000-000000000010
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/lenses-cut.mesh.yaml, material: firearms/common/lens-coated.rmat}
+                  - name: MountFront
+                    guid: 9e0b5002-0000-4000-8000-000000000011
+                    transform: {location: [0, 0.119, -0.215]}
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/mount-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+                  - name: MountRear
+                    guid: 9e0b5002-0000-4000-8000-000000000012
+                    transform: {location: [0, 0.119, -0.075]}
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/mount-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Hardware
+            guid: 9e0b5002-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/hardware-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: TriggerGuard
+            guid: 9e0b5002-0000-4000-8000-000000000014
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/trigger-guard-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: TriggerGuardFace
+                guid: 9e0b5002-0000-4000-8000-000000000015
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/trigger-guard-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Grip
+            guid: 9e0b5002-0000-4000-8000-000000000016
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/grip-cut.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: GripFace
+                guid: 9e0b5002-0000-4000-8000-000000000017
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/grip-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: GripScrew
+                guid: 9e0b5002-0000-4000-8000-000000000018
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/grip-screw.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: GripRight
+                guid: 9e0b5002-0000-4000-8000-000000000019
+                transform: {location: [0, -0.034023, -0.00429]}
+          - name: ButtPlate
+            guid: 9e0b5002-0000-4000-8000-00000000001a
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-plate-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: ButtPlateFace
+                guid: 9e0b5002-0000-4000-8000-00000000001b
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-plate-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: ButtPad
+            guid: 9e0b5002-0000-4000-8000-00000000001c
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-pad-cut.mesh.yaml, material: firearms/common/rubber-black.rmat}
+            children:
+              - name: ButtPadFace
+                guid: 9e0b5002-0000-4000-8000-00000000001d
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-pad-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Monopod
+            guid: 9e0b5002-0000-4000-8000-00000000001e
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/monopod-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: MonopodFace
+                guid: 9e0b5002-0000-4000-8000-00000000001f
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/monopod-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Yoke
+            guid: 9e0b5002-0000-4000-8000-000000000020
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/yoke-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: YokeFace
+                guid: 9e0b5002-0000-4000-8000-000000000021
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/yoke-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+              - name: LegLeft
+                guid: 9e0b5002-0000-4000-8000-000000000022
+                transform: {location: [0, 0.014, -0.566]}
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/leg-left.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: GripLeft
+            guid: 9e0b5002-0000-4000-8000-000000000023
+            transform: {location: [0, 0.014, -0.33]}
+          - name: Buffer
+            guid: 9e0b5002-0000-4000-8000-000000000024
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/buffer.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Barrel
+        guid: 9e0b5002-0000-4000-8000-000000000025
+        transform: {location: [0, 0.074, -0.254]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/barrel-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: BarrelFace
+            guid: 9e0b5002-0000-4000-8000-000000000026
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/barrel-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Brake
+            guid: 9e0b5002-0000-4000-8000-000000000027
+            transform: {location: [0, -0.074, 0.254]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/brake-cut.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: BrakeFace
+                guid: 9e0b5002-0000-4000-8000-000000000028
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/brake-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+      - name: BarrelSpring
+        guid: 9e0b5002-0000-4000-8000-000000000029
+        transform: {location: [0, 0.053, -0.598]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/barrel-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: BoltCarrier
+        guid: 9e0b5002-0000-4000-8000-00000000002a
+        transform: {location: [0, 0.074, -0.254]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier-cut.mesh.yaml, material: firearms/common/bare-steel.rmat}
+        children:
+          - name: BoltCarrierFace
+            guid: 9e0b5002-0000-4000-8000-00000000002b
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: GripSlide
+            guid: 9e0b5002-0000-4000-8000-00000000002c
+            transform: {location: [0.05, 0, 0.162]}
+          - name: Bolt
+            guid: 9e0b5002-0000-4000-8000-00000000002d
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: FiringPin
+            guid: 9e0b5002-0000-4000-8000-00000000002e
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/firing-pin.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Hammer
+        guid: 9e0b5002-0000-4000-8000-00000000002f
+        transform: {location: [0, 0.027, -0.078]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/hammer.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: Trigger
+        guid: 9e0b5002-0000-4000-8000-000000000030
+        transform: {location: [0, 0.0225, -0.05]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/trigger.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b5002-0000-4000-8000-000000000031
+            transform: {location: [0, -0.021, -0.0056]}
+      - name: Magazine
+        guid: 9e0b5002-0000-4000-8000-000000000032
+        transform: {location: [0, 0, -0.176]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/magazine-cut.mesh.yaml, material: firearms/common/parkerized.rmat}
+        children:
+          - name: MagazineFace
+            guid: 9e0b5002-0000-4000-8000-000000000033
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/magazine-face.mesh.yaml, material: firearms/common/cut-face.rmat}
+          - name: Follower
+            guid: 9e0b5002-0000-4000-8000-000000000034
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/follower.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: MagazineSpring
+            guid: 9e0b5002-0000-4000-8000-000000000035
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/magazine-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b5002-0000-4000-8000-000000000036
+            transform: {location: [0, -0.075, 0]}
+      - name: Coil1
+        guid: 9e0b5002-0000-4000-8000-000000000037
+        transform: {location: [0, 0.074, -0.0605]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil2
+        guid: 9e0b5002-0000-4000-8000-000000000038
+        transform: {location: [0, 0.074, -0.0296]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil3
+        guid: 9e0b5002-0000-4000-8000-000000000039
+        transform: {location: [0, 0.074, 0.0013]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil4
+        guid: 9e0b5002-0000-4000-8000-00000000003a
+        transform: {location: [0, 0.074, 0.0322]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil5
+        guid: 9e0b5002-0000-4000-8000-00000000003b
+        transform: {location: [0, 0.074, 0.0631]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil6
+        guid: 9e0b5002-0000-4000-8000-00000000003c
+        transform: {location: [0, 0.074, 0.094]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil7
+        guid: 9e0b5002-0000-4000-8000-00000000003d
+        transform: {location: [0, 0.074, 0.1249]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil8
+        guid: 9e0b5002-0000-4000-8000-00000000003e
+        transform: {location: [0, 0.074, 0.1558]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil9
+        guid: 9e0b5002-0000-4000-8000-00000000003f
+        transform: {location: [0, 0.074, 0.1867]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Coil10
+        guid: 9e0b5002-0000-4000-8000-000000000040
+        transform: {location: [0, 0.074, 0.2176]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/recoil-spring.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Chamber
+        guid: 9e0b5002-0000-4000-8000-000000000041
+        transform: {location: [0, 0.074, -0.254]}
+      - name: Muzzle
+        guid: 9e0b5002-0000-4000-8000-000000000042
+        transform: {location: [0, 0.074, -1.188]}

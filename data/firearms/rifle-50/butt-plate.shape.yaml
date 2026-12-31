@@ -1,0 +1,13 @@
+# butt-plate.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The plate behind the receivers.
+# Millimetres.
+version: 1
+shape:
+  type: box
+  size: [53.2, 120.5, 5.6]
+  round: 1.2
+  location: [0, 49.75, 260.4]

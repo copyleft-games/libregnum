@@ -1,0 +1,16 @@
+# buffer.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Guide of the recoil spring, and the plate that it stands on.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  children:
+    - type: union
+      children:
+        - {type: cylinder, radius: 7.6, height: 186, round: 1.2, location: [0, 74, 163], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 19.5, height: 8.6, round: 1, location: [0, 74, 253.3], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [46.8, 57.5, 4.4], round: 0.6, location: [0, 75.75, 255.2]}

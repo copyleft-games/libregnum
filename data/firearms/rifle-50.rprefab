@@ -1,0 +1,174 @@
+# rifle-50.rprefab - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A heavy self-loading rifle in .50 whose barrel recoils. It looks along -Z; the origin is where the web of the hand holds it.
+#
+# Nodes:
+#   Rifle50
+#       Receiver
+#           Upper
+#               Rail
+#               FrontPlate
+#               Port
+#               CheekPad
+#               CarryHandle
+#               Telescope
+#                   Lenses
+#                   MountFront
+#                   MountRear
+#           Hardware
+#           TriggerGuard
+#           Grip
+#               GripRight
+#           ButtPlate
+#           ButtPad
+#           Monopod
+#           Yoke
+#               LegRight
+#               LegLeft
+#           GripLeft
+#       Barrel
+#           Brake
+#       BoltCarrier
+#           ChargingHandle
+#           GripSlide
+#           Bolt
+#       Trigger
+#           TriggerPoint
+#       Magazine
+#           Follower
+#           GripMagazine
+#       Chamber
+#       Muzzle
+type: prefab
+name: rifle-50
+nodes:
+  - name: Rifle50
+    guid: 9e0b5001-0000-4000-8000-000000000001
+    children:
+      - name: Receiver
+        guid: 9e0b5001-0000-4000-8000-000000000002
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/lower.mesh.yaml, material: firearms/common/parkerized.rmat}
+        children:
+          - name: Upper
+            guid: 9e0b5001-0000-4000-8000-000000000003
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/upper.mesh.yaml, material: firearms/common/parkerized.rmat}
+            children:
+              - name: Rail
+                guid: 9e0b5001-0000-4000-8000-000000000004
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/rail.mesh.yaml, material: firearms/common/anodized-black.rmat}
+              - name: FrontPlate
+                guid: 9e0b5001-0000-4000-8000-000000000005
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/front-plate.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: Port
+                guid: 9e0b5001-0000-4000-8000-000000000006
+                transform: {location: [0.027, 0.075, -0.188]}
+              - name: CheekPad
+                guid: 9e0b5001-0000-4000-8000-000000000007
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/cheek-pad.mesh.yaml, material: firearms/common/rubber-black.rmat}
+              - name: CarryHandle
+                guid: 9e0b5001-0000-4000-8000-000000000008
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/carry-handle.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: Telescope
+                guid: 9e0b5001-0000-4000-8000-000000000009
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/telescope.mesh.yaml, material: firearms/common/anodized-black.rmat}
+                children:
+                  - name: Lenses
+                    guid: 9e0b5001-0000-4000-8000-00000000000a
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/lenses.mesh.yaml, material: firearms/common/lens-coated.rmat}
+                  - name: MountFront
+                    guid: 9e0b5001-0000-4000-8000-00000000000b
+                    transform: {location: [0, 0.119, -0.215]}
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/mount.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+                  - name: MountRear
+                    guid: 9e0b5001-0000-4000-8000-00000000000c
+                    transform: {location: [0, 0.119, -0.075]}
+                    visual: {kind: mesh_asset, asset: firearms/rifle-50/mount.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Hardware
+            guid: 9e0b5001-0000-4000-8000-00000000000d
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/hardware.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: TriggerGuard
+            guid: 9e0b5001-0000-4000-8000-00000000000e
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/trigger-guard.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Grip
+            guid: 9e0b5001-0000-4000-8000-00000000000f
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/grip.mesh.yaml, material: firearms/common/polymer-black.rmat}
+            children:
+              - name: GripRight
+                guid: 9e0b5001-0000-4000-8000-000000000010
+                transform: {location: [0, -0.034023, -0.00429]}
+          - name: ButtPlate
+            guid: 9e0b5001-0000-4000-8000-000000000011
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-plate.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: ButtPad
+            guid: 9e0b5001-0000-4000-8000-000000000012
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/butt-pad.mesh.yaml, material: firearms/common/rubber-black.rmat}
+          - name: Monopod
+            guid: 9e0b5001-0000-4000-8000-000000000013
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/monopod.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: Yoke
+            guid: 9e0b5001-0000-4000-8000-000000000014
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/yoke.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+            children:
+              - name: LegRight
+                guid: 9e0b5001-0000-4000-8000-000000000015
+                transform: {location: [0, 0.014, -0.566]}
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/leg-right.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+              - name: LegLeft
+                guid: 9e0b5001-0000-4000-8000-000000000016
+                transform: {location: [0, 0.014, -0.566]}
+                visual: {kind: mesh_asset, asset: firearms/rifle-50/leg-left.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: GripLeft
+            guid: 9e0b5001-0000-4000-8000-000000000017
+            transform: {location: [0, 0.014, -0.33]}
+      - name: Barrel
+        guid: 9e0b5001-0000-4000-8000-000000000018
+        transform: {location: [0, 0.074, -0.254]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/barrel.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: Brake
+            guid: 9e0b5001-0000-4000-8000-000000000019
+            transform: {location: [0, -0.074, 0.254]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/brake.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+      - name: BoltCarrier
+        guid: 9e0b5001-0000-4000-8000-00000000001a
+        transform: {location: [0, 0.074, -0.254]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt-carrier.mesh.yaml, material: firearms/common/bare-steel.rmat}
+        children:
+          - name: ChargingHandle
+            guid: 9e0b5001-0000-4000-8000-00000000001b
+            transform: {location: [0, -0.074, 0.254]}
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/charging-handle.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+          - name: GripSlide
+            guid: 9e0b5001-0000-4000-8000-00000000001c
+            transform: {location: [0.05, 0, 0.162]}
+          - name: Bolt
+            guid: 9e0b5001-0000-4000-8000-00000000001d
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/bolt.mesh.yaml, material: firearms/common/bare-steel.rmat}
+      - name: Trigger
+        guid: 9e0b5001-0000-4000-8000-00000000001e
+        transform: {location: [0, 0.0225, -0.05]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/trigger.mesh.yaml, material: firearms/common/phosphate-black.rmat}
+        children:
+          - name: TriggerPoint
+            guid: 9e0b5001-0000-4000-8000-00000000001f
+            transform: {location: [0, -0.021, -0.0056]}
+      - name: Magazine
+        guid: 9e0b5001-0000-4000-8000-000000000020
+        transform: {location: [0, 0, -0.176]}
+        visual: {kind: mesh_asset, asset: firearms/rifle-50/magazine.mesh.yaml, material: firearms/common/parkerized.rmat}
+        children:
+          - name: Follower
+            guid: 9e0b5001-0000-4000-8000-000000000021
+            visual: {kind: mesh_asset, asset: firearms/rifle-50/follower.mesh.yaml, material: firearms/common/dark-steel.rmat}
+          - name: GripMagazine
+            guid: 9e0b5001-0000-4000-8000-000000000022
+            transform: {location: [0, -0.075, 0]}
+      - name: Chamber
+        guid: 9e0b5001-0000-4000-8000-000000000023
+        transform: {location: [0, 0.074, -0.254]}
+      - name: Muzzle
+        guid: 9e0b5001-0000-4000-8000-000000000024
+        transform: {location: [0, 0.074, -1.188]}

@@ -1,0 +1,50 @@
+# upper.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The upper receiver, a box of sheet steel.
+# Millimetres.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.9
+  children:
+    - type: subtract
+      smooth: 0.5
+      children:
+        - type: union
+          children:
+            - type: union
+              smooth: 0.6
+              children:
+                - type: intersect
+                  smooth: 2
+                  children:
+                    - type: intersect
+                      smooth: 0.6
+                      children:
+                        - {type: box, size: [54, 82, 884], round: 3.2, location: [0, 67, -174]}
+                        - {type: plane, normal: [0, -1, 0], offset: -46}
+                        - {type: plane, normal: [0, 0, -1], offset: 606}
+                        - {type: plane, normal: [0, 0, 1], offset: 258}
+                    - type: intersect
+                      children:
+                        - {type: box, size: [64, 117, 904], location: [0, 54.5, -174]}
+                        - {type: plane, normal: [-1, 0, 0], offset: 28}
+                        - {type: plane, normal: [-0.7433, 0.669, 0], offset: 87.0397}
+                        - {type: plane, normal: [0, 1, 0], offset: 109}
+                        - {type: plane, normal: [0.7433, 0.669, 0], offset: 87.0397}
+                        - {type: plane, normal: [1, 0, 0], offset: 28}
+                        - {type: plane, normal: [0, -1, 0], offset: 0}
+                - {type: box, size: [56.8, 6.8, 848], round: 0.8, location: [0, 49.6, -168]}
+                - {type: box, size: [57.6, 45, 28], round: 1.2, location: [0, 76.5, -270]}
+            - {type: box, size: [26, 7, 458], round: 0.8, location: [0, 109.5, -223]}
+        - {type: box, size: [48, 105, 866], round: 1, location: [0, 52.5, -174]}
+        - {type: box, size: [150, 13, 237], round: 5, location: [75, 74, -11.5]}
+        - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -557]}
+        - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -501]}
+        - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -445]}
+        - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -389]}
+        - {type: box, size: [300, 15, 42], round: 7, location: [0, 74, -333]}
+    - {type: box, size: [150, 37, 134], round: 4, location: [75, 75.5, -186]}

@@ -1,0 +1,29 @@
+# cheek-pad-face.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pad for the cheek. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      children:
+        - type: intersect
+          smooth: 3
+          children:
+            - {type: box, size: [49, 23, 174], round: 6, location: [0, 105.5, 149]}
+            - {type: plane, normal: [0, 0.3048, -0.9524], offset: -25.525}
+        - {type: box, size: [39.2, 108.1, 300], location: [0, 54.05, 150]}
+        - type: intersect
+          children:
+            - {type: box, size: [62.4, 116.1, 300], location: [0, 54.05, 150]}
+            - {type: plane, normal: [-1, 0, 0], offset: 27.2}
+            - {type: plane, normal: [-0.7429, 0.6694, 0], offset: 86.4787}
+            - {type: plane, normal: [0, 1, 0], offset: 108.1}
+            - {type: plane, normal: [0.7429, 0.6694, 0], offset: 86.4787}
+            - {type: plane, normal: [1, 0, 0], offset: 27.2}
+            - {type: plane, normal: [0, -1, 0], offset: 0}
+    - {type: box, size: [1, 450, 1500], location: [0, -15, -450]}

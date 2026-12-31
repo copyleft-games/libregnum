@@ -1,0 +1,42 @@
+# trigger.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The trigger.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -22.5, 50]
+  children:
+    - type: union
+      location: [0, 6, 4]
+      children:
+        - type: union
+          smooth: 1.5
+          children:
+            - type: subtract
+              smooth: 0.8
+              children:
+                - type: intersect
+                  smooth: 0.9
+                  children:
+                    - {type: box, size: [6.4, 35.6, 20.5], location: [0, -0.8, -57.25]}
+                    - {type: plane, normal: [0, 0, -1], offset: 63.5}
+                    - {type: plane, normal: [0, -0.8423, -0.5391], offset: 45.1794}
+                    - {type: plane, normal: [0, -0.9333, 0.359], offset: -8.2709}
+                    - {type: plane, normal: [0, -0.3796, 0.9252], offset: -48.8679}
+                    - {type: plane, normal: [0, -0.0905, 0.9959], offset: -51.9675}
+                    - {type: plane, normal: [0, 1, 0], offset: 13}
+                - {type: cylinder, radius: 14, height: 180, location: [0, -3, -73.6], rotation: [0, 0, 1.5708]}
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [7.2, 16.4, 52], location: [0, 15.8, -55]}
+                - {type: plane, normal: [0, 0, -1], offset: 77}
+                - {type: plane, normal: [0, -1, 0], offset: -11.6}
+                - {type: plane, normal: [0, 0, 1], offset: -33}
+                - {type: plane, normal: [0, 0.9662, 0.2577], offset: 6.9569}
+                - {type: plane, normal: [0, 1, 0], offset: 20}
+                - {type: plane, normal: [0, 0.9563, -0.2925], offset: 36.6755}

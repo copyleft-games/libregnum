@@ -1,0 +1,49 @@
+# rifle-50.firearm.yaml - a heavy self-loading rifle in .50 whose barrel recoils with the bolt
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weights and ways are about those of common rifles of this pattern with a barrel of 29 inches;
+# the recoil spring pushes with 120 N closed and 400 N open.
+name: Rifle in .50, recoiling barrel
+cartridge: 50-bmg
+sound: rifle-308
+action:
+  kind: recoil
+  barrel: 0.838
+  moving: 1.9
+  along: 5.0
+  locked: 0.025
+  travel: 0.19
+  ejects: 0.13
+  feeds: 0.165
+  spring: 1475
+  preload: 120
+  rubs: 10
+  strips: 60
+  closes: 2
+  holds: 700
+  hammer: 3
+  capacity: 10
+  holds-open: true
+barrel: {length: 0.838, width: 0.0332, twist: 0.381, spread: 2.9e-4, free: 0.9}
+bullet: {curve: g7, coefficient: 0.340, length: 0.058}
+handling: {mass: 14, above: 0.02, behind: 0.35, inertia: 2.4, sight: 0.084, zero: 300, hands: 2, stock: true}
+parts:
+  - {node: BoltCarrier, motion: slide, move: [0, 0, 0.19]}
+  - {node: Barrel, motion: barrel, move: [0, 0, 0.040]}
+  - {node: Bolt, motion: unlock, turn: [0, 0, 0.52]}
+  - {node: Trigger, motion: trigger, turn: [-0.14, 0, 0]}
+  - {node: Magazine, motion: magazine, move: [0, -0.20, 0]}
+  # only the cutaway has these: the hammer, and the recoil spring that closes up from the front
+  - {node: Hammer, motion: hammer, turn: [1.42, 0, 0]}
+  - {node: Coil1, motion: slide, move: [0, 0, 0.19]}
+  - {node: Coil2, motion: slide, move: [0, 0, 0.171]}
+  - {node: Coil3, motion: slide, move: [0, 0, 0.152]}
+  - {node: Coil4, motion: slide, move: [0, 0, 0.133]}
+  - {node: Coil5, motion: slide, move: [0, 0, 0.114]}
+  - {node: Coil6, motion: slide, move: [0, 0, 0.095]}
+  - {node: Coil7, motion: slide, move: [0, 0, 0.076]}
+  - {node: Coil8, motion: slide, move: [0, 0, 0.057]}
+  - {node: Coil9, motion: slide, move: [0, 0, 0.038]}
+  - {node: Coil10, motion: slide, move: [0, 0, 0.019]}

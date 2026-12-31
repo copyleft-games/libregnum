@@ -1,0 +1,12 @@
+# drum-cut.mesh.yaml - written by data/firearms/make-revolver-357.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See drum-cut.shape.yaml.
+shape: drum-cut.shape.yaml
+cell-size: 0.35
+sharp: true
+simplify: 0.012
+simplify-shading: 0.6
+scale: 0.001

@@ -146,7 +146,6 @@ nodes:
             children:
               - name: MagazineFloorFace
                 guid: 9e0b0902-0000-4000-8000-00000000001c
-                transform: {rotation: [-0.349066, 0, 0]}
                 visual: {kind: mesh_asset, asset: firearms/pistol-9mm/magazine-floor-face.mesh.yaml, material: firearms/common/cut-face.rmat}
           - name: Follower
             guid: 9e0b0902-0000-4000-8000-00000000001d

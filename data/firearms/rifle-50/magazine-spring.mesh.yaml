@@ -1,0 +1,12 @@
+# magazine-spring.mesh.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See magazine-spring.shape.yaml.
+shape: magazine-spring.shape.yaml
+cell-size: 0.5
+sharp: true
+simplify: 0.05
+simplify-shading: 16
+scale: 0.001

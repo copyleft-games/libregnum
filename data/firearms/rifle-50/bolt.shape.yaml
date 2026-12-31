@@ -1,0 +1,31 @@
+# bolt.shape.yaml - written by data/firearms/make-rifle-50.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The bolt with its three lugs.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -74, 254]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          children:
+            - type: union
+              children:
+                - type: union
+                  smooth: 0.6
+                  children:
+                    - {type: cylinder, radius: 14.6, height: 90.8, round: 0.8, location: [0, 74, -207.4], rotation: [1.5708, 0, 0]}
+                    - {type: box, size: [12, 9, 13], round: 0.8, location: [0, 89.2, -245.4], rotation: [0, 0, 0]}
+                    - {type: box, size: [12, 9, 13], round: 0.8, location: [13.1636, 66.4, -245.4], rotation: [0, 0, -2.0944]}
+                    - {type: box, size: [12, 9, 13], round: 0.8, location: [-13.1636, 66.4, -245.4], rotation: [0, 0, -4.1888]}
+                - {type: union, children: [{type: box, size: [5.2, 8.4, 25], round: 0.9, location: [13.6, 74, -240.5]}]}
+            - {type: cylinder, radius: 10.3, height: 3, location: [0, 74, -252.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.4, height: 9, location: [0, 74, -250.5], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, radius: 1.2, height: 7, location: [16.5, 74, -235], rotation: [0, 0, 1.5708]}
+        - {type: cylinder, radius: 2.2, height: 3.4, round: 0.5, location: [-6.4, 76, -250.7], rotation: [1.5708, 0, 0]}
+        - {type: cylinder, radius: 4.4, height: 25, round: 0.8, location: [0, 86.5, -202]}

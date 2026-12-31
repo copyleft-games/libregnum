@@ -194,6 +194,28 @@ class Meshes(object):
 		return LongNode(node, at, self.files[mesh + "-cut"], material).add(LongNode(node + "Face", at, self.files[mesh + "-face"], "cut-face.rmat"))
 
 
+class Stocked(object):
+	"""A gun with a wooden stock and a rubber pad behind it."""
+
+	butt: float = 0.0
+	end: float = 0.0
+	heel: Point = (0.0, 0.0)
+
+	def stock_form(self, end: float) -> Shape:
+		raise NotImplementedError
+
+	def pad(self) -> Shape:
+		form: Shape = both(self.stock_form(400), behind(self.butt + 1.4), before(self.end), smooth=1.8)
+		# hollow from heel to toe, with fine ridges
+		middle: Point = (sum(self.heel) / 2, self.end + 416.5)
+		rows: list[Shape] = [block((-WIDE, WIDE), (y - 0.5, y + 0.5), (self.end - 9.0, self.end + 2)) for y in range(int(self.heel[1]) + 4, int(self.heel[0]), 4)]
+		lines: Shape = both(union(*rows), rod("x", 421.2, -WIDE, WIDE, at=middle))
+		return cut(form, rod("x", 420, -WIDE, WIDE, at=middle), lines, smooth=0.5)
+
+	def spacer(self) -> Shape:
+		return grow(-0.3, both(self.stock_form(400), behind(self.butt - 0.3), before(self.butt + 1.8)))
+
+
 def run(script: str, what: str, fill: Any) -> int:
 	"""The command line of a generator; @fill puts the files into a writer."""
 	parser: argparse.ArgumentParser = argparse.ArgumentParser(description=f"Writes the shape, mesh, material and prefab files of {what}.",
@@ -212,7 +234,7 @@ def run(script: str, what: str, fill: Any) -> int:
 
 # --- the rifle ----------------------------------------------------------------
 
-class Rifle308(object):
+class Rifle308(Stocked):
 	"""Its measures, in millimetres, and its parts."""
 
 	bore: float = 28.0              # height of the bore above the web of the hand
@@ -223,6 +245,7 @@ class Rifle308(object):
 	bridge: float = -98.0           # rear end of the closed part of the receiver
 	butt: float = 254.0             # end of the wood
 	end: float = 275.0              # and of the pad
+	heel: Point = (4.0, -118.0)     # and its height, from heel to toe
 	tube: float = 17.2              # radius of the receiver
 	body: float = 8.75              # and of the bolt
 	glass: float = 69.0             # height of the axis of the scope
@@ -248,7 +271,7 @@ class Rifle308(object):
 			walls.append(union(plane(s, 0.30, 0, 0.30 * 6 + 12.0), before(34), smooth=14))
 		form: Shape = both(side, *walls, top, plane(0, -0.25, -1, 530), smooth=24)
 		cap: Shape = union(over(-22, -66.0, 26, -57.0), behind(50), smooth=4)
-		return both(form, cap, under(-600, 23, 300, 23), before(end), smooth=1.6)
+		return both(both(form, cap, smooth=5), under(-600, 23, 300, 23), before(end), smooth=1.6)
 
 	# checkered fields as (z, y): on the grip and on the fore-end
 	fields: list[list[Point]] = [
@@ -279,17 +302,6 @@ class Rifle308(object):
 
 	def stock_field(self) -> Shape:
 		return both(grow(-0.12, self.stock_form(self.butt)), self.field(-0.02))
-
-	def pad(self) -> Shape:
-		form: Shape = both(self.stock_form(400), behind(self.butt + 1.4), before(self.end), smooth=1.8)
-		# hollow from heel to toe, with fine ridges
-		hollow: Shape = rod("x", 420, -WIDE, WIDE, at=(-55, self.end + 416.5))
-		lines: list[Shape] = [both(union(*[block((-WIDE, WIDE), (y - 0.5, y + 0.5), (self.end - 9.0, self.end + 2)) for y in range(-114, 4, 4)]),
-		                           rod("x", 421.2, -WIDE, WIDE, at=(-55, self.end + 416.5)))]
-		return cut(form, hollow, *lines, smooth=0.5)
-
-	def spacer(self) -> Shape:
-		return grow(-0.3, both(self.stock_form(400), behind(self.butt - 0.3), before(self.butt + 1.8)))
 
 	def studs(self) -> Shape:
 		"""Where a sling goes."""
@@ -334,8 +346,9 @@ class Rifle308(object):
 		                     behind(self.ring), before(self.bridge + 14.2), smooth=1.2)
 		# behind the bridge only the lower half goes on
 		round_ = cut(round_, block((-WIDE, WIDE), (b - 4.0, 90), (self.bridge, 0)), smooth=0.8)
-		tang: Shape = both(block((-9.2, 9.2), (b - 18, b - 4), (self.bridge, -44)), under(-97, 23.7, 6, -3.0), rod("y", 14, -40, 60, at=(0, -57)), smooth=1.0)
-		tang = union(tang, both(block((-9.2, 9.2), (b - 18, b - 4), (self.bridge, -58)), under(-97, 23.7, 6, -3.0), smooth=1.0))
+		# the tang lies flush in the wood
+		tang: Shape = both(block((-7.6, 7.6), (b - 18, b - 4), (self.bridge, -48)), under(-97, 22.4, 6, -5.0), rod("y", 14, -40, 60, at=(0, -61.5)), smooth=0.8)
+		tang = union(tang, both(block((-7.6, 7.6), (b - 18, b - 4), (self.bridge, -60)), under(-97, 22.4, 6, -5.0), smooth=0.8))
 		return union(round_, tang)
 
 	def receiver(self, inside: bool) -> Shape:
@@ -431,7 +444,7 @@ class Rifle308(object):
 		bow: Shape = cut(prism([(-119, -17), (-112.5, -38), (-99, -51.5), (-56, -51.5), (-42, -40), (-38, -17)], (-6.6, 6.6), 1.4, 9.0),
 		                 prism([(-111, -21.8), (-106.5, -38), (-96, -48.4), (-58, -48.4), (-49, -40), (-49, -21.8)], (-WIDE, WIDE), 0, 8.0), smooth=1.2)
 		whole: Shape = union(self.plate(), bow, smooth=3.0)
-		return cut(whole, block((-12.2, 12.2), (-60, 0), (-213.5, -135.5), 0.8), block((-3.2, 3.2), (-60, 0), (-86, -60), 0.5))
+		return cut(whole, block((-12.2, 12.2), (-60, 0), (-213.5, -135.5), 0.8), block((-3.2, 3.2), (-30, 0), (-86, -60), 0.5))
 
 	def guard_screws(self) -> Shape:
 		return union(screw("y", 4.4, -22.4, 4.0, (0, -232.0), 1.2), screw("y", 4.0, -22.4, 4.0, (0, -122.5), 1.1))
