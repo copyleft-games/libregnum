@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-net-private.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-flow-private.h"
 #include "../air/lrg-air-surface-component.h"
@@ -407,6 +408,29 @@ step_core (LrgBlowoutComponent *self,
 	return again;
 }
 
+/* what the host of a match said of it */
+static void
+hear (LrgBlowoutComponent *self,
+      gfloat               step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		const gboolean was = self->state.lit;
+
+		if (_lrg_air_net_load (self, told.state) && was != self->state.lit)
+		{
+			g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_LIT]);
+			if (was)
+				g_signal_emit (self, signals[SIGNAL_WENT_OUT], 0);
+			else
+				g_signal_emit (self, signals[SIGNAL_CAUGHT], 0, FALSE);
+		}
+		_lrg_air_net_told_clear (&told);
+	}
+}
+
 static void
 lrg_blowout_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -426,6 +450,9 @@ lrg_blowout_component_fixed_update (LrgComponent *component,
 	if (world == NULL || entity == NULL)
 		return;
 	keep = g_object_ref (self);
+	hear (self, step);
+	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
+		return;
 	level = _lrg_flame_level_of (world, TRUE);
 	_lrg_flame_level_turn (level, &self->round, step);
 	if (!lrg_component_get_enabled (component))
@@ -589,7 +616,7 @@ load_state (LrgSimStateful  *stateful,
 	guint                i;
 
 	for (i = 0; i < G_N_ELEMENTS (values); i++)
-		good = isfinite (values[i] = lrg_state_buffer_read_double (buffer)) && good;
+		good = fabs (values[i] = lrg_state_buffer_read_double (buffer)) <= 1e12 && good;
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (!good || values[0] < 0.0 || values[1] < 293.0 || values[1] > 1400.0 || values[2] < 0.0 || values[4] < 0.0)

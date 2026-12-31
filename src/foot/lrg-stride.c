@@ -1079,16 +1079,19 @@ lrg_stride_load_state (LrgSimStateful  *stateful,
 	for (i = 0; i < BODY_NUMBERS; i++)
 	{
 		body[i] = lrg_state_buffer_read_double (buffer);
-		good = good && isfinite (body[i]);
+		good = good && fabs (body[i]) <= 1e8;
 	}
 	for (k = 0; k < 2u; k++)
 		for (i = 0; i < FOOT_NUMBERS; i++)
 		{
 			feet[k][i] = lrg_state_buffer_read_double (buffer);
-			good = good && isfinite (feet[k][i]);
+			good = good && fabs (feet[k][i]) <= 1e12;
 		}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
+	/* a slope is worked out of the ground under a foot that is down: that is no wall */
+	for (k = 0; k < 2u; k++)
+		good = good && ((flags >> (4u + 4u * k) & 1u) == 0 || feet[k][4] > 0.01);
 	if (version != STATE_VERSION || !good || !(body[10] > 0.0) || (flags >> 14u) != 0u)
 	{
 		g_set_error (error, LRG_FOOTWEAR_ERROR, LRG_FOOTWEAR_ERROR_FILE, "this is no state of a stride");

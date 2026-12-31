@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-net-private.h"
 #include "../air/lrg-air-charge-component.h"
 #include "../audio/lrg-audio-dsp-private.h"
 #include "../core/lrg-detmath-private.h"
@@ -215,7 +216,8 @@ spill_fire (LrgWorld3D   *world,
 static void
 go_off (LrgGrenadeComponent *self,
         LrgWorld3D          *world,
-        LrgEntity3D         *entity)
+        LrgEntity3D         *entity,
+        gdouble              time)
 {
 	gfloat at[3];
 
@@ -237,7 +239,7 @@ go_off (LrgGrenadeComponent *self,
 		break;
 	case LRG_GRENADE_KIND_INCENDIARY:
 		lrg_entity3d_set_visible (entity, FALSE);
-		spill_fire (world, at, (guint64) (lrg_world3d_get_fixed_time (world) * 48000.0) + 13u);
+		spill_fire (world, at, (guint64) (MAX (time, 0.0) * 48000.0) + 13u);
 		break;
 	default:
 		break;
@@ -307,6 +309,40 @@ melt_through (LrgWorld3D   *world,
 	}
 }
 
+/* What the host of a match said of it.  It goes off by the host's clock: where its fire falls hangs
+ * on that. */
+static void
+hear (LrgGrenadeComponent *self,
+      LrgWorld3D          *world,
+      LrgEntity3D         *entity,
+      gfloat               step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		const gboolean was = self->armed, went = self->gone;
+
+		if (!_lrg_air_net_load (self, told.state))
+			;
+		else if (told.how == AIR_NET_THING_DOES)
+		{
+			if (!went)
+				go_off (self, world, entity, told.host_time);
+		}
+		else
+		{
+			if (self->gone && self->kind == LRG_GRENADE_KIND_INCENDIARY)
+				lrg_entity3d_set_visible (entity, FALSE);
+			if (was != self->armed)
+				g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ARMED]);
+		}
+		_lrg_air_net_told_clear (&told);
+		if (lrg_component_get_world3d (LRG_COMPONENT (self)) != world || lrg_component_get_entity (LRG_COMPONENT (self)) != entity)
+			return;
+	}
+}
+
 static void
 lrg_grenade_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -321,13 +357,21 @@ lrg_grenade_component_fixed_update (LrgComponent *component,
 		return;
 	keep = g_object_ref (self);
 	furnish (self, entity);
+	hear (self, world, entity, step);
+	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
+		return;
 	struck = self->impact && was_struck (self, entity);
 	if (self->armed)
 	{
 		self->left -= (gdouble) step;
 		/* it needs a moment to be out of the hand */
-		if (self->left <= 1e-6 || (struck && self->fuse - self->left > 0.15))
-			go_off (self, world, entity);
+		if ((self->left <= 1e-6 || (struck && self->fuse - self->left > 0.15)) && !_lrg_air_net_is_told (component))
+		{
+			const gdouble time = lrg_world3d_get_fixed_time (world);
+
+			_lrg_air_net_tell_thing (component, time, NULL);
+			go_off (self, world, entity, time);
+		}
 		return;
 	}
 	if (!self->gone)
@@ -454,7 +498,7 @@ load_state (LrgSimStateful  *stateful,
 	guint                i;
 
 	for (i = 0; i < G_N_ELEMENTS (values); i++)
-		good = isfinite (values[i] = lrg_state_buffer_read_double (buffer)) && good;
+		good = fabs (values[i] = lrg_state_buffer_read_double (buffer)) <= 1e9 && good;
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (!good || values[1] < 0.0 || values[2] < 0.0)

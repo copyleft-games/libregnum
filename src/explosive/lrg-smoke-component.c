@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-net-private.h"
 #include "../core/lrg-prewarm.h"
 #include "../core/lrg-prewarmable.h"
 #include "../flame/lrg-flame-level-private.h"
@@ -86,6 +87,27 @@ lrg_smoke_component_get_rate (LrgSmokeComponent *self)
 	return self->rate * share;
 }
 
+/* what the host of a match said of it */
+static void
+hear (LrgSmokeComponent *self,
+      gfloat             step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		const gboolean was = self->smoking;
+
+		if (_lrg_air_net_load (self, told.state) && was != self->smoking)
+		{
+			g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_SMOKING]);
+			if (was)
+				g_signal_emit (self, signals[SIGNAL_ENDED], 0);
+		}
+		_lrg_air_net_told_clear (&told);
+	}
+}
+
 static void
 lrg_smoke_component_fixed_update (LrgComponent *component,
                                   gfloat        step)
@@ -98,6 +120,10 @@ lrg_smoke_component_fixed_update (LrgComponent *component,
 	gdouble            rate;
 
 	if (world == NULL || entity == NULL)
+		return;
+	hear (self, step);
+	/* who heard of it may have taken it away */
+	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
 		return;
 	level = _lrg_flame_level_of (world, TRUE);
 	_lrg_flame_level_turn (level, &self->round, step);
@@ -184,7 +210,7 @@ load_state (LrgSimStateful  *stateful,
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || smoking > 1u || !isfinite (age) || age < 0.0)
+	if (version != STATE_VERSION || smoking > 1u || !(age >= 0.0) || age > 1e9)
 	{
 		g_set_error (error, LRG_REPLAY_ERROR, version == STATE_VERSION ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a smoke3d");
 		return FALSE;

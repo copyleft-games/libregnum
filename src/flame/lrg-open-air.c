@@ -15,7 +15,7 @@
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-replay.h"
 #include "../replay/lrg-sim-stateful.h"
-#include "lrg-open-air.h"
+#include "lrg-open-air-private.h"
 
 /* What is missing at d from its middle is missing * exp (-(d / radius)^2): all of it is
  * pi^1.5 radius^3 missing */
@@ -208,6 +208,19 @@ open_air_quark (void)
 	return quark;
 }
 
+gboolean
+_lrg_open_air_is_used (LrgWorld3D *world)
+{
+	return g_object_get_qdata (G_OBJECT (world), open_air_quark ()) != NULL;
+}
+
+void
+_lrg_open_air_move_time (LrgOpenAir *self,
+                         gdouble     seconds)
+{
+	self->time += seconds;
+}
+
 LrgOpenAir *
 lrg_open_air_of (LrgWorld3D *world)
 {
@@ -263,7 +276,7 @@ lrg_open_air_save_state (LrgSimStateful *stateful,
 
 	lrg_state_buffer_write_uint32 (buffer, VERSION);
 	lrg_state_buffer_write_uint32 (buffer, self->n);
-	lrg_state_buffer_write_double (buffer, self->time);
+	lrg_state_buffer_write_double (buffer, self->n > 0 ? self->time : 0.0);
 	for (i = 0; i < self->n; i++)
 	{
 		const Pocket *one = &self->pockets[i];
@@ -294,11 +307,11 @@ lrg_open_air_load_state (LrgSimStateful  *stateful,
 		Pocket *one = &pockets[i];
 
 		for (k = 0; k < 3; k++)
-			good = isfinite (one->at[k] = lrg_state_buffer_read_double (buffer)) && good;
+			good = fabs (one->at[k] = lrg_state_buffer_read_double (buffer)) <= 1e8 && good;
 		one->radius = lrg_state_buffer_read_double (buffer);
 		one->volume = lrg_state_buffer_read_double (buffer);
 		one->rise = lrg_state_buffer_read_double (buffer);
-		good = good && isfinite (one->rise) && one->radius > 0.0 && isfinite (one->radius) && one->volume > 0.0 && isfinite (one->volume) && missing_of (one) <= 1.0;
+		good = good && fabs (one->rise) <= 1e3 && one->radius >= 1e-3 && one->radius <= 1e8 && one->volume > 0.0 && isfinite (one->volume) && missing_of (one) <= 1.0;
 	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;

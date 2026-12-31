@@ -90,7 +90,8 @@ GBytes * lrg_air_net_make_state (LrgAirNet *self,
  *
  * What is damaged, or has numbers in it that cannot be, is
  * %G_IO_ERROR_INVALID_DATA; a message of a build that says other things is
- * %G_IO_ERROR_NOT_SUPPORTED, and one for a level that is gone %G_IO_ERROR_CLOSED.
+ * %G_IO_ERROR_NOT_SUPPORTED, as is one of lrg_air_net_take_things() while #LrgAirNet:things is
+ * off, and one for a level that is gone %G_IO_ERROR_CLOSED.
  *
  * Returns: %FALSE for something that is no message; nothing has changed then
  *
@@ -100,6 +101,68 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_air_net_apply (LrgAirNet  *self,
                             GBytes     *message,
                             GError    **error);
+
+/**
+ * LRG_AIR_NET_LEAST:
+ *
+ * The least bytes that a message of lrg_air_net_take_things() may have.
+ *
+ * Since: 0.56
+ */
+#define LRG_AIR_NET_LEAST (600)
+
+/**
+ * lrg_air_net_take_things:
+ * @self: an #LrgAirNet of the host, with #LrgAirNet:things on
+ * @most: bytes of a message at most, %LRG_AIR_NET_LEAST and more
+ *
+ * What feet, guns, fires and smoke did since the last call, for all guests: steps, shots, jams and
+ * how they were cleared, fuses, what caught fire or went out, what began or ended to smoke.  Call it
+ * after each lrg_world3d_step(), and send all of it so that it arrives, in order.
+ *
+ * Returns: (transfer full) (nullable) (element-type GBytes): messages for lrg_air_net_apply(),
+ *   %NULL when nothing happened
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+GPtrArray * lrg_air_net_take_things (LrgAirNet *self,
+                                     guint      most);
+
+/**
+ * lrg_air_net_make_things:
+ * @self: an #LrgAirNet of the host, with #LrgAirNet:things on
+ * @all: %TRUE for one guest who comes new, or whose lrg_air_net_needs_things() is: everything, with
+ *   the marks on floors, the smoke that hides and the air that fires have used up; %FALSE for all
+ *   guests: what is another than it was sent last, once a second or so
+ * @most: bytes of a message at most, %LRG_AIR_NET_LEAST and more
+ *
+ * How feet, guns, fires and smoke are now.  What this returns goes the same way as that of
+ * lrg_air_net_take_things(): it has to arrive, in order.
+ *
+ * Returns: (transfer full) (nullable) (element-type GBytes): messages for lrg_air_net_apply(),
+ *   %NULL when there is nothing to say
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+GPtrArray * lrg_air_net_make_things (LrgAirNet *self,
+                                     gboolean   all,
+                                     guint      most);
+
+/**
+ * lrg_air_net_needs_things:
+ * @self: an #LrgAirNet of a guest
+ *
+ * A guest that has just come, or has missed a message, does not know how all feet, guns, fires and
+ * smoke are.  Ask the host for lrg_air_net_make_things() with everything then.
+ *
+ * Returns: whether that is so; always %FALSE while #LrgAirNet:things is off
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_air_net_needs_things (LrgAirNet *self);
 
 /**
  * lrg_air_net_is_host:

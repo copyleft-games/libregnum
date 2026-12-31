@@ -2180,7 +2180,9 @@ shoot (LrgAirGunComponent *self,
 		memcpy (shot.at, at, sizeof at);
 		memcpy (shot.ahead, ahead, sizeof ahead);
 		memcpy (shot.up, up, sizeof up);
-		_lrg_air_net_tell_shot (world, entity, &shot);
+		/* a firearm3d tells of its shots itself, with all that belongs to them */
+		if (!self->driven || !_lrg_air_net_tells (world))
+			_lrg_air_net_tell_shot (world, entity, &shot);
 	}
 	if (!isfinite (at[0] + at[1] + at[2]))
 		return;
@@ -2313,6 +2315,8 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		AirNetShot told;
 
 		self->trigger = FALSE;
+		if (self->driven && _lrg_air_net_is_told (component))
+			return;
 		while (_lrg_air_net_next_shot (world, entity, time + step, &told))
 		{
 			self->count = told.number;
@@ -2870,7 +2874,7 @@ _lrg_air_gun_component_shoot (LrgAirGunComponent *self,
 			if (round->quiet > 0.0)
 				lrg_shot_profile_set (profile, wave[k], loud[k] * share);
 		}
-		shoot (self, world, entity, time, NULL);
+		shoot (self, world, entity, time, round->told);
 		if (round->quiet > 0.0)
 			for (k = 0; k < G_N_ELEMENTS (wave); k++)
 				lrg_shot_profile_set (profile, wave[k], loud[k]);
@@ -3009,6 +3013,30 @@ list_flying (Flying   *one,
 }
 
 void
+_lrg_air_gun_component_save_dice (LrgAirGunComponent *self,
+                                  LrgStateBuffer     *buffer)
+{
+	lrg_state_buffer_write_uint64 (buffer, self->rng);
+	lrg_state_buffer_write_uint32 (buffer, self->count);
+	lrg_state_buffer_write_uint32 (buffer, self->first_shot);
+}
+
+void
+_lrg_air_gun_component_load_dice (LrgAirGunComponent *self,
+                                  LrgStateBuffer     *buffer)
+{
+	const guint64 rng = lrg_state_buffer_read_uint64 (buffer);
+	const guint32 count = lrg_state_buffer_read_uint32 (buffer);
+	const guint32 first = lrg_state_buffer_read_uint32 (buffer);
+
+	if (!lrg_state_buffer_check (buffer, NULL))
+		return;
+	self->rng = rng;
+	self->count = count;
+	self->first_shot = first;
+}
+
+void
 _lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
                                     LrgStateBuffer     *buffer)
 {
@@ -3016,9 +3044,7 @@ _lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
 	guint       i;
 	guint       k;
 
-	lrg_state_buffer_write_uint64 (buffer, self->rng);
-	lrg_state_buffer_write_uint32 (buffer, self->count);
-	lrg_state_buffer_write_uint32 (buffer, self->first_shot);
+	_lrg_air_gun_component_save_dice (self, buffer);
 	lrg_state_buffer_write_uint32 (buffer, n);
 	for (i = 0; i < n; i++)
 	{
@@ -3063,7 +3089,7 @@ _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
 		for (k = 0; k < FLYING_NUMBERS; k++)
 		{
 			*numbers[k] = lrg_state_buffer_read_double (buffer);
-			if (!isfinite (*numbers[k]))
+			if (!(fabs (*numbers[k]) <= 1e12))
 				return FALSE;
 		}
 		one.shot.flight.load.seed = lrg_state_buffer_read_uint64 (buffer);

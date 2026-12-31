@@ -22,7 +22,7 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-world3d.h"
 #include "../liquid/lrg-liquid-component-private.h"
-#include "lrg-firearm-component.h"
+#include "lrg-firearm-component-private.h"
 #include "lrg-firearm-look-private.h"
 #include "lrg-firearm-systems.h"
 #include "lrg-muzzle-flash-private.h"
@@ -95,6 +95,8 @@ struct _LrgFirearmComponent
 	gdouble              cleans;        /* s that that takes; 0: it is not */
 	FirearmLook         *look;
 	GBytes              *saved;         /* to be put in with the first step */
+	gboolean             theirs;        /* on a guest: the trigger as the host said */
+	gboolean             case_out;      /* and that the case of the last shot has been thrown out */
 	gchar               *save_id;
 };
 
@@ -569,7 +571,8 @@ show_wisp (LrgFirearmComponent *self)
 
 static void
 fire (LrgFirearmComponent *self,
-      gdouble              time)
+      gdouble              time,
+      const AirNetShot    *told)
 {
 	LrgInteriorShot  shot;
 	LrgActionSpec    parts;
@@ -606,6 +609,7 @@ fire (LrgFirearmComponent *self,
 		out.up = self->on_heat ? lrg_barrel_heat_get_bend (&self->heat, &barrel) : 0.0;
 		out.twist = barrel.twist;
 		out.flies = self->on_trajectory;
+		out.told = told;
 		if (self->on_projectiles && projectile != NULL)
 		{
 			lrg_projectile_make_load (projectile, shot.speed, &made);
@@ -949,6 +953,65 @@ shine (LrgFirearmComponent *self,
 	}
 }
 
+/* before each shot: what it comes of, and where the muzzle is */
+static void
+tell_shot (LrgFirearmComponent *self,
+           gdouble              time)
+{
+	LrgEntity3D *muzzle = self->muzzle != NULL ? lrg_component_get_entity (LRG_COMPONENT (self->muzzle)) : NULL;
+	AirNetShot   shot;
+
+	if (!_lrg_air_net_tells (lrg_component_get_world3d (LRG_COMPONENT (self))))
+		return;
+	memset (&shot, 0, sizeof shot);
+	if (muzzle != NULL)
+	{
+		lrg_entity3d_get_world_position (muzzle, shot.at);
+		lrg_entity3d_get_forward (muzzle, shot.ahead);
+		lrg_entity3d_get_up (muzzle, shot.up);
+	}
+	_lrg_air_net_tell_thing (LRG_COMPONENT (self), time, &shot);
+}
+
+/* What the host of a match said of it.  FALSE: it is not in the level any more, or another gun. */
+static gboolean
+hear (LrgFirearmComponent *self,
+      LrgEntity3D         *entity,
+      LrgWorld3D          *world,
+      gfloat               step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		LrgActionReading was, now;
+
+		lrg_action_read (self->action, &was);
+		if (_lrg_air_net_load (self, told.state))
+		{
+			self->theirs = self->trigger;
+			lrg_action_read (self->action, &now);
+			if (told.how == AIR_NET_THING_DOES)
+			{
+				self->case_out = FALSE;
+				fire (self, told.time, &told.shot);
+			}
+			else
+			{
+				/* what this gun has not come to by itself */
+				if (now.jam != was.jam && now.jam != LRG_ACTION_JAM_NONE)
+					g_signal_emit (self, signals[SIGNAL_JAMMED], 0, now.jam);
+				if (now.hand == LRG_ACTION_HAND_NONE && was.hand != LRG_ACTION_HAND_NONE)
+					g_signal_emit (self, signals[SIGNAL_HANDLED], 0);
+			}
+		}
+		_lrg_air_net_told_clear (&told);
+		if (lrg_component_get_entity (LRG_COMPONENT (self)) != entity || lrg_entity3d_get_world (entity) != world || self->stale || self->action == NULL)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static void
 lrg_firearm_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -960,6 +1023,7 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 	g_autoptr(LrgEntity3D)         keep_entity = NULL;
 	gdouble                        time;
 	gdouble                        at;
+	gboolean                       told;
 
 	if (world == NULL || !(step > 0.0f) || !ensure_firearm (self))
 		return;
@@ -977,9 +1041,17 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self), buffer, &error))
 			g_warning ("firearm3d: what was saved does not fit: %s", error->message);
 	}
+	/* whose finger it is, and whose hands, are the host's: only the parts move by themselves here */
+	told = _lrg_air_net_is_told (component);
+	if (told)
+	{
+		if (!hear (self, entity, world, step))
+			return;
+		self->trigger = self->theirs;
+	}
 	tell_state (self);
 	lrg_action_set_trigger (self->action, self->trigger);
-	if (self->hands && !self->trigger && !(self->cleans > 0.0))
+	if (!told && self->hands && !self->trigger && !(self->cleans > 0.0))
 	{
 		const LrgActionHand next = lrg_action_get_remedy (self->action);
 
@@ -1001,12 +1073,23 @@ lrg_firearm_component_fixed_update (LrgComponent *component,
 
 		if (events == 0)
 			continue;
-		if (events & LRG_ACTION_EVENT_FIRED)
-			fire (self, time + at);
+		if ((events & LRG_ACTION_EVENT_FIRED) && !told)
+		{
+			tell_shot (self, time + at);
+			fire (self, time + at, NULL);
+		}
 		if (events & LRG_ACTION_EVENT_CLICK)
 			g_signal_emit (self, signals[SIGNAL_CLICKED], 0);
 		if (events & LRG_ACTION_EVENT_EJECTED)
-			throw_out (self, entity);
+		{
+			LrgActionReading now;
+
+			lrg_action_read (self->action, &now);
+			/* a guest that was put back by a moment has thrown that case out already */
+			if (!told || !self->case_out || now.hand != LRG_ACTION_HAND_NONE)
+				throw_out (self, entity);
+			self->case_out = TRUE;
+		}
 		if (events & LRG_ACTION_EVENT_JAMMED)
 		{
 			LrgActionReading now;
@@ -1102,7 +1185,7 @@ lrg_firearm_component_clean (LrgFirearmComponent *self,
 {
 	g_return_val_if_fail (LRG_IS_FIREARM_COMPONENT (self), FALSE);
 	g_return_val_if_fail (seconds >= 1.0, FALSE);
-	if (self->cleans > 0.0 || !ensure_firearm (self))
+	if (self->cleans > 0.0 || !ensure_firearm (self) || _lrg_air_net_is_told (LRG_COMPONENT (self)))
 		return FALSE;
 	self->cleaned = 0.0;
 	self->cleans = seconds;
@@ -1165,24 +1248,67 @@ list_numbers (LrgFirearmComponent *self,
 
 #define NUMBERS (LRG_BARREL_LAYERS + 10)
 
-static void
-lrg_firearm_component_save_state (LrgSimStateful *stateful,
-                                  LrgStateBuffer *buffer)
+/* A state is of a gun with its muzzle, and a level may be told of one before its first step. */
+static gboolean
+ensure_bound (LrgFirearmComponent *self)
 {
-	LrgFirearmComponent *self = LRG_FIREARM_COMPONENT (stateful);
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	if (!ensure_firearm (self))
+		return FALSE;
+	if (!self->bound && entity != NULL && lrg_entity3d_get_world (entity) != NULL)
+		bind_model (self, entity);
+	return TRUE;
+}
+
+/* flags: 1 it is a gun, 2 it has a muzzle, 4 the trigger is pulled, 8 without the bullets in the air */
+static void
+write_state (LrgFirearmComponent *self,
+             LrgStateBuffer      *buffer,
+             gboolean             flying)
+{
 	gdouble             *numbers[NUMBERS];
-	const gboolean       there = ensure_firearm (self);
+	const gboolean       there = ensure_bound (self);
 	guint                i;
 
 	list_numbers (self, numbers);
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
-	lrg_state_buffer_write_uint8 (buffer, (there ? 1u : 0u) | (self->muzzle != NULL ? 2u : 0u) | (self->trigger ? 4u : 0u));
+	lrg_state_buffer_write_uint8 (buffer, (there ? 1u : 0u) | (self->muzzle != NULL ? 2u : 0u) | (self->trigger ? 4u : 0u) | (self->muzzle != NULL && !flying ? 8u : 0u));
 	for (i = 0; i < NUMBERS; i++)
 		lrg_state_buffer_write_double (buffer, *numbers[i]);
 	if (there)
 		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->action), buffer);
-	if (self->muzzle != NULL)
+	if (self->muzzle == NULL)
+		return;
+	if (flying)
 		_lrg_air_gun_component_save_flying (self->muzzle, buffer);
+	else
+		_lrg_air_gun_component_save_dice (self->muzzle, buffer);
+}
+
+static void
+lrg_firearm_component_save_state (LrgSimStateful *stateful,
+                                  LrgStateBuffer *buffer)
+{
+	write_state (LRG_FIREARM_COMPONENT (stateful), buffer, TRUE);
+}
+
+void
+_lrg_firearm_component_save_short (LrgFirearmComponent *self,
+                                   LrgStateBuffer      *buffer)
+{
+	write_state (self, buffer, FALSE);
+}
+
+guint32
+_lrg_firearm_component_get_word (LrgFirearmComponent *self)
+{
+	LrgActionReading now;
+
+	if (!ensure_firearm (self))
+		return 0;
+	lrg_action_read (self->action, &now);
+	return (guint32) now.jam | (guint32) now.hand << 8u | (self->trigger ? 1u << 16u : 0u) | (self->cleans > 0.0 ? 1u << 17u : 0u) | (now.magazine ? 1u << 18u : 0u);
 }
 
 /* reads it; what it changed before something was wrong is changed */
@@ -1193,19 +1319,26 @@ read_state (LrgFirearmComponent  *self,
 {
 	const guint32 version = lrg_state_buffer_read_uint32 (buffer);
 	const guint8  flags = lrg_state_buffer_read_uint8 (buffer);
-	const gboolean there = ensure_firearm (self);
+	const gboolean there = ensure_bound (self);
 	gdouble       values[NUMBERS];
 	gdouble      *numbers[NUMBERS];
-	gboolean      good = version == STATE_VERSION && (flags & 0xf8u) == 0 && ((flags & 1u) != 0) == there && ((flags & 2u) != 0) == (self->muzzle != NULL);
+	gboolean      good = version == STATE_VERSION && (flags & 0xf0u) == 0 && ((flags & 1u) != 0) == there && ((flags & 2u) != 0) == (self->muzzle != NULL) && (flags & 10u) != 8u;
 	guint         i;
 
 	for (i = 0; i < NUMBERS; i++)
-		good = isfinite (values[i] = lrg_state_buffer_read_double (buffer)) && good;
+		good = (values[i] = lrg_state_buffer_read_double (buffer)) >= 0.0 && values[i] <= 1e6 && good;
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (good && there && !lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->action), buffer, error))
 		return FALSE;
-	good = good && (self->muzzle == NULL || _lrg_air_gun_component_load_flying (self->muzzle, buffer));
+	if (good && (flags & 8u) != 0)
+	{
+		_lrg_air_gun_component_load_dice (self->muzzle, buffer);
+		if (!lrg_state_buffer_check (buffer, error))
+			return FALSE;
+	}
+	else
+		good = good && (self->muzzle == NULL || _lrg_air_gun_component_load_flying (self->muzzle, buffer));
 	if (!good)
 	{
 		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "this is no state of such a gun");

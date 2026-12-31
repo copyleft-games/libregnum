@@ -2122,6 +2122,7 @@ SOURCES := \
 	src/air/lrg-air-report.c \
 	src/air/lrg-air-names.c \
 	src/air/lrg-air-net.c \
+	src/air/lrg-air-net-things.c \
 	src/liquid/lrg-liquid.c \
 	src/liquid/lrg-liquid-field.c \
 	src/liquid/lrg-buoyancy.c \

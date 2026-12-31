@@ -21,7 +21,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-flame-level-private.h"
-#include "lrg-smoke-veil.h"
+#include "lrg-smoke-veil-private.h"
 
 #define VERSION   1u
 #define THIN      0.02       /* optical depth through its middle at which a puff is forgotten */
@@ -279,6 +279,19 @@ smoke_veil_quark (void)
 	return quark;
 }
 
+gboolean
+_lrg_smoke_veil_is_used (LrgWorld3D *world)
+{
+	return g_object_get_qdata (G_OBJECT (world), smoke_veil_quark ()) != NULL;
+}
+
+void
+_lrg_smoke_veil_move_time (LrgSmokeVeil *self,
+                           gdouble     seconds)
+{
+	self->time += seconds;
+}
+
 LrgSmokeVeil *
 lrg_smoke_veil_of (LrgWorld3D *world)
 {
@@ -379,7 +392,8 @@ lrg_smoke_veil_save_state (LrgSimStateful *stateful,
 
 	lrg_state_buffer_write_uint32 (buffer, VERSION);
 	lrg_state_buffer_write_uint32 (buffer, self->n);
-	lrg_state_buffer_write_double (buffer, self->time);
+	/* clear air is of no time: it does not matter when somebody asked last */
+	lrg_state_buffer_write_double (buffer, self->n > 0 ? self->time : 0.0);
 	for (i = 0; i < self->n; i++)
 	{
 		const Puff *one = &self->puffs[i];
@@ -410,11 +424,11 @@ lrg_smoke_veil_load_state (LrgSimStateful  *stateful,
 		Puff *one = &puffs[i];
 
 		for (k = 0; k < 3; k++)
-			good = isfinite (one->at[k] = lrg_state_buffer_read_double (buffer)) && good;
+			good = fabs (one->at[k] = lrg_state_buffer_read_double (buffer)) <= 1e8 && good;
 		one->radius = lrg_state_buffer_read_double (buffer);
 		one->cover = lrg_state_buffer_read_double (buffer);
 		one->rise = lrg_state_buffer_read_double (buffer);
-		good = good && isfinite (one->rise) && one->radius > 0.0 && isfinite (one->radius) && one->cover > 0.0 && isfinite (one->cover);
+		good = good && fabs (one->rise) <= 1e3 && one->radius >= 1e-3 && one->radius <= 1e8 && one->cover > 0.0 && one->cover <= 1e15;
 	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
