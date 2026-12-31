@@ -28,7 +28,7 @@ All are off until =materials:= of a project, a level or a thing [[file:../substa
 materials: {trajectory: true, barrel-heat: true, fouling: true, handling: true, projectiles: true}
 #+end_src
 
-The action itself is always worked out: it is what moves the model. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.
+The action itself is always worked out: it is what moves the model. Belts and open bolts are part of it: they are keys of the [[file:firearm.org::#firearm-file-keys][gun's file]] and no switch; tracers in a belt need =trajectory=. An =air-gun3d= without a =firearm3d= does what it did before 0.52, whatever is switched on.
 
 ** All at once
 :PROPERTIES:
@@ -70,4 +70,5 @@ Who says something first is heard: =materials:= of the entity itself, then =syst
 | a hundred bullets in the air | 0.26 ms | 0.4 ms |
 
 - Cases are bodies like others: thirty that jostle on the floor cost 0.3 ms, at rest nothing. =max-casings= of the =air-gun3d= is how many there are.
+- A belt with its links is some 30 cartridges of four meshes each; it costs drawing and next to nothing in a step.
 - A bang takes some 4 ms to make, in the step of the shot, when there is an =air-sound3d= to hear it.
