@@ -389,7 +389,7 @@ look_for_grenades (LrgFighterComponent *self,
 			continue;
 		g_object_get (g_ptr_array_index (all, i), "armed", &armed, "kind", &kind, NULL);
 		lrg_entity3d_get_world_position (entity, at);
-		if (!armed || kind == LRG_GRENADE_KIND_SMOKE || hypot ((gdouble) at[0] - self->view.at[0], (gdouble) at[2] - self->view.at[2]) > 7.0)
+		if (!armed || kind == LRG_GRENADE_KIND_SMOKE || hypot ((gdouble) at[0] - self->view.at[0], (gdouble) at[2] - self->view.at[2]) > 14.0)
 			continue;
 		self->view.danger = TRUE;
 		for (k = 0; k < 3; k++)

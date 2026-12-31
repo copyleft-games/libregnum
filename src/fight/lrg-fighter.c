@@ -194,7 +194,7 @@ lrg_fighter_think (LrgFighterMind         *self,
 	}
 	hot = self->knows && self->age < RECENT;
 
-	if (view->danger && apart (view->at, view->danger_at) < CLOSE_BY)
+	if (view->danger)
 	{
 		/* straight away from it */
 		const gdouble far = apart (view->at, view->danger_at);
@@ -206,8 +206,14 @@ lrg_fighter_think (LrgFighterMind         *self,
 			goal[2] = view->danger_at[2] + (view->at[2] - view->danger_at[2]) / far * (CLOSE_BY + 2.0);
 		}
 		does = LRG_FIGHTER_DOES_FLEE;
-		out->stance = LRG_AIM_STANCE_HIP;
-		go (out, goal, nature->run);
+		/* and flat on the ground until it is over: who went back would run into it */
+		if (far < CLOSE_BY)
+		{
+			out->stance = LRG_AIM_STANCE_HIP;
+			go (out, goal, nature->run);
+		}
+		else
+			out->stance = LRG_AIM_STANCE_PRONE;
 	}
 	else if (view->jammed || view->rounds == 0)
 	{

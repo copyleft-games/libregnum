@@ -323,6 +323,7 @@ TEST_SOURCES := \
 	test-snuff.c \
 	test-explosives.c \
 	test-smoke-veil.c \
+	test-fighter.c \
 	test-quench.c \
 	test-flame-level.c \
 	test-aim.c \
