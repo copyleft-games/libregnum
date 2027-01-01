@@ -372,7 +372,7 @@ tell_does (Run                 *run,
 		break;
 	case LRG_FIGHTER_DOES_WATCH:
 		if (!now->view.sees && now->heard != NULL)
-			tell (run, run->time, "hears", one->guid, NULL, "%s hears a %s, %.0f m away", one->name, now->heard, apart (now->now.position, now->view.heard));
+			tell (run, run->time, "hears", one->guid, NULL, "%s hears something: %s, %.0f m away", one->name, now->heard, apart (now->now.position, now->view.heard));
 		break;
 	default:
 		break;

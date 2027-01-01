@@ -26,6 +26,7 @@
 #include "../destruction/lrg-fire-component.h"
 #include "../electric/lrg-shock-component.h"
 #include "../fight/lrg-trail.h"
+#include "../firearm/lrg-shooter-component.h"
 #include "../foot/lrg-walker-component-private.h"
 #include "../substance/lrg-bleeding.h"
 #include "../substance/lrg-substance-parts.h"
@@ -128,6 +129,32 @@ find_carrier (LrgLifeWatch *self,
 	return 0;
 }
 
+/* Who fires it: who carries it, or holds it with a shooter3d beside their creature3d, for that gun is
+ * not below them. */
+static guint
+find_shooter (LrgLifeWatch *self,
+              gpointer      gun)
+{
+	LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (gun));
+	LrgWorld3D          *world = lrg_component_get_world3d (LRG_COMPONENT (gun));
+	g_autoptr(GPtrArray) all = NULL;
+	guint                who = find_carrier (self, gun);
+	guint                i;
+
+	if (who != 0 || world == NULL)
+		return who;
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_SHOOTER_COMPONENT);
+	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
+		for (i = 0; i < all->len; i++)
+		{
+			LrgFirearmComponent *held = lrg_shooter_component_get_gun (g_ptr_array_index (all, i));
+
+			if (held != NULL && lrg_component_get_entity (LRG_COMPONENT (held)) == entity)
+				return find_carrier (self, g_ptr_array_index (all, i));
+		}
+	return 0;
+}
+
 static gboolean
 is_tracking (gpointer component)
 {
@@ -168,7 +195,7 @@ on_shot (LrgAirGunComponent *gun,
 	(void) time;
 	get_place (gun, at);
 	/* rifles have 155 to 170 dB at the ear */
-	lrg_life_make_noise (self->life, "shot", is_tracking (gun) ? find_carrier (self, gun) : 0u, at, 160.0);
+	lrg_life_make_noise (self->life, "shot", is_tracking (gun) ? find_shooter (self, gun) : 0u, at, 160.0);
 }
 
 static void

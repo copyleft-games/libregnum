@@ -533,7 +533,12 @@ read_senses (EditorFightLook *look,
 	name_foe (look, one, world, life);
 	read_dread (look, one, world, life);
 	if (one->view.hears)
-		one->heard = keep (look, find_percept (life, one->id, one->view.heard, FALSE, &is) ? is.kind : "something");
+	{
+		const gboolean found = find_percept (life, one->id, one->view.heard, FALSE, &is);
+		LrgEntity3D   *entity = found ? find_creature (world, is.who) : NULL;
+
+		one->heard = keep (look, entity_name (entity) != NULL ? entity_name (entity) : found ? is.kind : "something");
+	}
 	if (one->view.danger)
 		one->danger = keep (look, find_percept (life, one->id, one->view.danger_at, FALSE, &is) && (strcmp (is.kind, "fire") == 0 || strcmp (is.kind, "gas") == 0) ? is.kind : "grenade");
 }

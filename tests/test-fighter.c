@@ -564,6 +564,34 @@ test_held (void)
 	g_assert_cmpuint (i - now.left, >, 1);
 }
 
+/* A friend beside them shoots with what a shooter3d holds: that is known, and nobody to look for. */
+static void
+test_friend (void)
+{
+	g_autoptr(LrgWorld3D) world = load ("materials: {trajectory: on, tracking: on}\n",
+	                                    SOLDIER ("A", "0", "0", "red") SOLDIER ("C", "4", "0", "red") "      - {type: shooter3d, props: {gun: Rifle}}\n"
+	                                    "  - name: Rifle\n    transform: {location: [4, 1.4, -0.4]}\n    components:\n      - {type: firearm3d, props: {firearm: rifle-556}}\n"
+	                                    "    children:\n      - name: Muzzle\n        transform: {location: [0, 0.03, -0.6]}\n        components:\n          - {type: air-gun3d, props: {profile: rifle-556}}\n");
+	LrgFirearmComponent  *gun = part (world, "Rifle", LRG_TYPE_FIREARM_COMPONENT);
+	LrgActionReading      before, after;
+	LrgFighterMind        mind;
+	guint                 i;
+
+	/* C does not think, so that the trigger stays pulled */
+	lrg_component_set_enabled (part (world, "C", LRG_TYPE_FIGHTER_COMPONENT), FALSE);
+	run (world, 0.5);
+	lrg_action_read (lrg_firearm_component_get_action (gun), &before);
+	lrg_firearm_component_set_trigger (gun, TRUE);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_world3d_step (world, DT);
+		lrg_fighter_component_get_mind (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &mind);
+		g_assert_false (mind.knows);
+	}
+	lrg_action_read (lrg_firearm_component_get_action (gun), &after);
+	g_assert_cmpuint (after.left, <, before.left);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -578,6 +606,7 @@ main (int   argc,
 	g_test_add_func ("/fighter/tracking", test_tracking);
 	g_test_add_func ("/fighter/state", test_state);
 	g_test_add_func ("/fighter/held", test_held);
+	g_test_add_func ("/fighter/friend", test_friend);
 	g_test_add_func ("/fighter/fight", test_fight);
 	return g_test_run ();
 }
