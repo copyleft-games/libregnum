@@ -822,11 +822,13 @@ shine (FlameLevel *self,
 	{
 		gfloat range = (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0);
 
-		/* the same for how far it reaches: as far as it did, unless that is a lot off */
-		if (self->detail <= SECOND_BELOW)
+		/* The same for how far it reaches, as long as it throws shadows: as far as it did, until
+		 * that is a sixth off.  A little too far as often as too near, or the level would be
+		 * brighter for who plays with less detail. */
+		if (self->detail <= SECOND_BELOW && self->detail > PLAIN_BELOW)
 		{
-			if (range > box->range || range < 0.6f * box->range)
-				box->range = MIN (1.25f * range, 120.0f);
+			if (fabsf (range - box->range) > 0.16f * range)
+				box->range = range;
 			range = box->range;
 		}
 		lrg_light_component_set_range (box->light, range);

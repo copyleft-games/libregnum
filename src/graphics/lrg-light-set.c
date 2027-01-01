@@ -409,7 +409,9 @@ static const gchar light_vs[] =
     "    float k = (r + 1.0) * (r + 1.0) / 8.0;\n" \
     "    float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));\n" \
     "    vec3 F0 = mix(vec3(0.04), albedo, metal);\n" \
-    "    vec3 F = F0 + (1.0 - F0) * pow(max(1.0 - vh, 0.0), 5.0);\n" \
+    "    float f1 = max(1.0 - vh, 0.0);\n" \
+    "    float f2 = f1 * f1;\n" \
+    "    vec3 F = F0 + (1.0 - F0) * (f2 * f2 * f1);\n" \
     "    vec3 spec = D * G * F / (4.0 * nv * nl);\n" \
     "    vec3 kd = (1.0 - F) * (1.0 - metal);\n" \
     "    return (kd * albedo + spec * LRG_PI) * nl;\n" \
@@ -450,7 +452,9 @@ static const gchar light_vs[] =
     "    if (pslot >= 0) sh = lrg_point_shadow(pslot, p, ng);\n" \
     "    int sslot = int(floor(extra.y + 0.5));\n" \
     "    if (sslot >= 0) sh *= lrg_spot_shadow(sslot, p, ng);\n" \
-    "    vec3 rad = lrg_to_linear(c * fd) * sh;\n" \
+    /* as lrg_to_linear(c * fd): the colour is the same for every pixel, and a driver finds that \
+     * out when it is by itself */ \
+    "    vec3 rad = lrg_to_linear(c) * (pow(fd, 2.2) * sh);\n" \
     "    if (lrgTranslucency.w > 0.0) return lrg_thin_direct(n, v, l, albedo, metal, rough, rad);\n" \
     "    if (layers != 0) {\n" \
     "        gLrgIrradiance += rad * nl;\n" \
