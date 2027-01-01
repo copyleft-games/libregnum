@@ -1253,6 +1253,7 @@ draw_dust (LrgGroundSpray *self,
 		self->puff_vbo = rlLoadVertexBuffer (NULL, (gint) (self->puff_vbo_room * sizeof (Puff)), TRUE);
 	}
 	rlUpdateVertexBuffer (self->puff_vbo, self->puffs->data, (gint) (self->puffs->len * sizeof (Puff)), 0);
+	self->scene.only_depth = TRUE;
 	screen[2] = _lrg_scene_copy_take (&self->scene, target, width, height) && self->scene.depth != 0 ? 1.0f : 0.0f;
 	rlEnableFramebuffer (target);
 	rlBindFramebuffer (0x8D40, target);

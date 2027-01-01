@@ -284,6 +284,7 @@ make_ready (SmokeDraw    *self,
 		self->vbo = rlLoadVertexBuffer (NULL, (gint) (self->vbo_room * sizeof (SmokePuff)), TRUE);
 	}
 	rlUpdateVertexBuffer (self->vbo, self->puffs->data, (gint) (cloud->n_puffs * sizeof (SmokePuff)), 0);
+	self->scene.only_depth = TRUE;
 	self->deep = _lrg_scene_copy_take (&self->scene, source, MAX (rlGetFramebufferWidth (), 1), MAX (rlGetFramebufferHeight (), 1)) && self->scene.depth != 0;
 	rlEnableFramebuffer (source);
 	rlBindFramebuffer (0x8D40, source);
