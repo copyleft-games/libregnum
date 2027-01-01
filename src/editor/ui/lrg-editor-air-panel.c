@@ -24,6 +24,7 @@
 #include "lrg-editor-console-panel.h"
 #include "lrg-editor-bench-panel.h"
 #include "../lrg-editor-air-private.h"
+#include "../lrg-editor-blast-private.h"
 #include "../lrg-editor-air-look-private.h"
 #include "../lrg-editor-server-params-private.h"
 #include "../lrg-editor-server-private.h"
@@ -1260,6 +1261,13 @@ typedef struct
 	gboolean            parts;          /* FALSE: only where the level is heard from */
 } Drawing;
 
+/* Parts of the air, and how far explosives get */
+static gboolean
+is_drawn (LrgNode *node)
+{
+	return editor_air_is_part (node) || editor_blast_desc (node, NULL) != NULL;
+}
+
 /* Not by lrg_node_foreach(), which can end but not leave out what is below a node
  * that is hidden. */
 static void
@@ -1271,7 +1279,7 @@ draw_node (LrgNode       *node,
 
 	if (!lrg_node_get_visible (node))
 		return;
-	if ((to->parts && editor_air_is_part (node)) || lrg_node_find_component (node, "audio-listener") != NULL)
+	if ((to->parts && is_drawn (node)) || lrg_node_find_component (node, "audio-listener") != NULL)
 		editor_air_draw_node (node, to->draw, to->selection != NULL && lrg_editor_selection_contains (to->selection, node));
 	for (i = 0; children != NULL && i < children->len; i++)
 		draw_node (g_ptr_array_index (children, i), to);
@@ -1282,7 +1290,7 @@ is_no_part (LrgNode  *node,
             gpointer  data)
 {
 	(void) data;
-	return !editor_air_is_part (node);
+	return !is_drawn (node);
 }
 
 /* Whether the level has a part of the air.  Most have none, and a large one is not

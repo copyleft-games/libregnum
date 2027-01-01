@@ -1,0 +1,58 @@
+# rear-sight-cut.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rear sight, a leaf with an aperture. Its left half.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: union
+      smooth: 0.5
+      children:
+        - {type: box, size: [26, 7, 40], round: 1.5, location: [0, 86.5, -58]}
+        - type: subtract
+          children:
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [29, 54, 4], location: [0, 110, -52]}
+                - type: intersect
+                  smooth: 2
+                  children:
+                    - {type: box, size: [29, 54, 4], location: [0, 110, -52]}
+                    - {type: plane, normal: [0, -1, 0], offset: -87}
+                    - {type: plane, normal: [0.9995, 0.0326, 0], offset: 13.3299}
+                    - {type: plane, normal: [0, 1, 0], offset: 133}
+                    - {type: plane, normal: [-0.9995, 0.0326, 0], offset: 13.3299}
+            - type: intersect
+              children:
+                - {type: box, size: [19.2, 28, 18], location: [0, 106, -52]}
+                - type: intersect
+                  smooth: 1
+                  children:
+                    - {type: box, size: [19.2, 28, 18], location: [0, 106, -52]}
+                    - {type: plane, normal: [0, -1, 0], offset: -96}
+                    - {type: plane, normal: [1, 0, 0], offset: 5.6}
+                    - {type: plane, normal: [0, 1, 0], offset: 116}
+                    - {type: plane, normal: [-1, 0, 0], offset: 5.6}
+            - {type: cylinder, radius: 1.8, height: 18, location: [0, 124, -52], rotation: [1.5708, 0, 0]}
+        - type: mirror
+          axis: x
+          children:
+            - type: intersect
+              smooth: 0.6
+              children:
+                - {type: box, size: [2.6, 24, 28], location: [12.1, 94, -53]}
+                - type: intersect
+                  smooth: 3
+                  children:
+                    - {type: box, size: [2.6, 24, 28], location: [12.1, 94, -53]}
+                    - {type: plane, normal: [0, -1, 0], offset: -86}
+                    - {type: plane, normal: [0, 0.2425, 0.9701], offset: -20.8581}
+                    - {type: plane, normal: [0, 1, 0], offset: 102}
+                    - {type: plane, normal: [0, 0.2983, -0.9545], offset: 85.7839}
+        - {type: cylinder, radius: 4.6, height: 5.5, round: 0.8, location: [15.25, 93, -52], rotation: [0, 0, 1.5708]}
+    - {type: plane, normal: [1, 0, 0], offset: 0}

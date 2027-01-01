@@ -1,0 +1,13 @@
+# thermite-red.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A red tin.
+version: 1
+name: thermite-red
+base_color: [0.38, 0.045, 0.03, 1]
+metallic: 0.2
+roughness: 0.45
+porosity: 0
+rain_drops: 1

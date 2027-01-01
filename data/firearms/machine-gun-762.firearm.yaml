@@ -1,0 +1,58 @@
+# machine-gun-762.firearm.yaml - a belt-fed general purpose machine gun in 7.62x51, worked by gas from an open bolt
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Weight, length of the barrel, muzzle speed and rate of fire are those that armies publish in
+# the manuals and data sheets of guns of this class: some 11 to 12 kg, 630 mm, 840 m/s with
+# ball, 650 to 950 rounds a minute by the setting of the gas. Weight of the bolt, springs and
+# the size of the piston are guesses that give that rate.
+name: Machine gun in 7.62x51, belt-fed
+cartridge: 7-62x51-fmj
+sound: machine-gun-762
+action:
+  kind: gas
+  open-bolt: true
+  belt: true
+  full-auto: true
+  holds-open: false
+  capacity: 100
+  port: 0.36
+  piston: 2.2e-4
+  moving: 1.15
+  locked: 0.010
+  travel: 0.140
+  ejects: 0.082
+  feeds: 0.100
+  spring: 420
+  preload: 60
+  rubs: 5
+  strips: 30
+  pulls: 45
+  closes: 1.0
+  holds: 260
+  hammer: 2.0
+  falls: 0.001
+  hand: 1.0
+barrel: {length: 0.630, width: 0.0275, twist: 0.305, spread: 6.0e-4, free: 0.95}
+# every fifth is a tracer, as belts are made up
+bullet: {tracer: 0.0005, burns: 1.8, dark: 0.08, tracer-every: 5}
+handling: {mass: 11.8, above: 0.03, behind: 0.30, inertia: 1.3, sight: 0.062, zero: 300, hands: 2, stock: true, butt: 0.290}
+parts:
+  - {node: BoltCarrier, motion: slide, move: [0, 0, 0.140], strip: [0, 0.02, 0.45], step: 3}
+  - {node: LockingLever, motion: unlock, turn: [-0.24, 0, 0]}
+  - {node: Trigger, motion: trigger, turn: [-0.14, 0, 0]}
+  - {node: Sear, motion: catch, turn: [-0.10, 0, 0]}
+  - {node: ChargingHandle, motion: handle, move: [0, 0, 0.140]}
+  - {node: TopCover, motion: cover, turn: [-1.15, 0, 0]}
+  - {node: Barrel, motion: barrel, strip: [0, 0.12, -0.25], step: 1}
+  - {node: Butt, motion: barrel, strip: [0, 0, 0.20], step: 2}
+  # only the cutaway has these: the spring closes up from the front
+  - {node: Coil1, motion: slide, move: [0, 0, 0.1400]}
+  - {node: Coil2, motion: slide, move: [0, 0, 0.1225]}
+  - {node: Coil3, motion: slide, move: [0, 0, 0.1050]}
+  - {node: Coil4, motion: slide, move: [0, 0, 0.0875]}
+  - {node: Coil5, motion: slide, move: [0, 0, 0.0700]}
+  - {node: Coil6, motion: slide, move: [0, 0, 0.0525]}
+  - {node: Coil7, motion: slide, move: [0, 0, 0.0350]}
+  - {node: Coil8, motion: slide, move: [0, 0, 0.0175]}

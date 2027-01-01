@@ -30,6 +30,9 @@ G_BEGIN_DECLS
  * @LRG_FIREARM_MOTION_DRUM: turns
  * @LRG_FIREARM_MOTION_MAGAZINE: 0 in, 1 out
  * @LRG_FIREARM_MOTION_CATCH: 1 while it is held open
+ * @LRG_FIREARM_MOTION_HANDLE: 0 forward, 1 pulled back: a handle that only hands move (Since: 0.55)
+ * @LRG_FIREARM_MOTION_COVER: 0 shut, 1 open: the cover over a belt, while hands lay one in or take
+ *   it out (Since: 0.55)
  *
  * What moves a part of a model.
  *
@@ -44,7 +47,9 @@ typedef enum
 	LRG_FIREARM_MOTION_TRIGGER,
 	LRG_FIREARM_MOTION_DRUM,
 	LRG_FIREARM_MOTION_MAGAZINE,
-	LRG_FIREARM_MOTION_CATCH
+	LRG_FIREARM_MOTION_CATCH,
+	LRG_FIREARM_MOTION_HANDLE,
+	LRG_FIREARM_MOTION_COVER
 } LrgFirearmMotion;
 
 LRG_AVAILABLE_IN_ALL
@@ -269,6 +274,34 @@ void lrg_firearm_get_handling (LrgFirearm         *self,
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_firearm_get_sound (LrgFirearm *self);
+
+/**
+ * lrg_firearm_get_tracer_every:
+ * @self: an #LrgFirearm
+ *
+ * Returns: 1 when all of its bullets are alike, 5 when every fifth has the tracer that its file
+ *   gives to bullets
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_firearm_get_tracer_every (LrgFirearm *self);
+
+/**
+ * lrg_firearm_is_tracer:
+ * @self: an #LrgFirearm
+ * @left: how many cartridges come after it
+ *
+ * They are counted from the end of a belt or magazine, so that it is known of each before it
+ * is fired.
+ *
+ * Returns: whether the bullet of that cartridge has a tracer
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_firearm_is_tracer (LrgFirearm *self,
+                                guint       left);
 
 /**
  * lrg_firearm_get_part:

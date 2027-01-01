@@ -93,7 +93,11 @@ static const gchar *march_head =
 	"uniform float jitter;\n"
 	"uniform vec3 fireAt;\n"
 	"uniform vec3 fireColor;\n"
-	"uniform float cell;\n";
+	"uniform float cell;\n"
+	"uniform int shades;\n"
+	"uniform float takes;\n"
+	"uniform float mist;\n"        /* that the unburnt gas stops, by what m.y counts */
+	SMOKE_THREADS_GLSL;
 
 static const gchar *march_body =
 	"vec4 gas(vec3 uvw) { vec4 s = texture(gasMap, uvw); float d = clamp(s.x, 0.11, 1.3); return vec4(293.15 / d - 293.15, s.yzw / d); }\n"
@@ -117,6 +121,18 @@ static const gchar *march_body =
 	"}\n"
 	/* three that have nothing to do with each other */
 	"vec3 noise3(vec3 p) { return vec3(value(p), value(p + vec3(31.7, 11.3, 5.1)), value(p + vec3(7.9, 57.1, 23.3))) * 2.0 - 1.0; }\n"
+	/* what thick smoke leaves of light that comes from @way, by some steps that get longer */
+	"float through(vec3 p, vec3 way) {\n"
+	"    float sum = 0.0, step_ = 1.3 * cell, at = 0.9 * cell;\n"
+	"    for (int i = 0; i < shades; i++) {\n"
+	"        vec3 q = (p + way * at - boxMin) / boxSize;\n"
+	"        if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) break;\n"
+	"        sum += texture(gasMap, q).w * step_;\n"
+	"        at += step_; step_ *= 1.5;\n"
+	"    }\n"
+	/* light that was scattered comes on: it falls slower than by the smoke alone */
+	"    return exp(-takes * 1.2 * 0.22 * sum);\n"
+	"}\n"
 	"void main() {\n"
 	"    vec3 end = world(fragUv, lrg_coarse_depth(depthMap, ivec2(gl_FragCoord.xy), ivec2(scatterSize)));\n"
 	"    vec3 rd = end - eye;\n"
@@ -138,13 +154,14 @@ static const gchar *march_body =
 	"    float ph = 0.25 * mix((1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5), 1.0, 0.5);\n"
 	"    vec3 light = vec3(0.0);\n"
 	"    float left = 1.0;\n"
+	"    int threads = cut_threads(rd);\n"
 	"    for (int i = 0; i < 256; i++) {\n"
 	"        float t = from + (float(i) + grain) * dt;\n"
 	"        if (t >= to || left < 0.004) break;\n"
 	"        vec3 p = eye + rd * t;\n"
 	"        vec3 uvw = (p - boxMin) / boxSize;\n"
 	"        vec4 m = gas(uvw);\n"
-	"        if (m.w < 2e-6 && m.x < 60.0) continue;\n"
+	"        if (m.w < 2e-6 && m.x < 60.0 && m.y * mist < 1e-4) continue;\n"
 	/* finer than the cells: where it is hot the place is moved a little, by what rises */
 	"        if (detail > 0.0 && m.x > 60.0) {\n"
 	"            vec3 q = (p - vec3(0.0, time * 2.2, 0.0)) / cell;\n"
@@ -152,12 +169,22 @@ static const gchar *march_body =
 	"            uvw += detail * off * cell / boxSize;\n"
 	"            m = smooth_gas(uvw);\n"
 	"        }\n"
+	/* a cloud curls everywhere, and slower */
+	"        else if ((shades > 0 && m.w > 0.0) || m.y * mist > 1e-3) {\n"
+	"            vec3 q = (p - vec3(0.0, time * (mist > 0.0 ? 6.0 : 0.25), 0.0)) / cell;\n"
+	"            vec3 off = noise3(q * 0.31) * 1.5 + noise3(q * 0.83 + 7.0) * 0.7 + noise3(q * 2.1 + 19.0) * 0.3;\n"
+	"            uvw += off * cell / boxSize;\n"
+	"            m = smooth_gas(uvw);\n"
+	"        }\n"
 	"        float burns = texture(fireMap, uvw).y;\n"
 	"        vec3 side = min(uvw, 1.0 - uvw) * boxSize;\n"
 	"        float soft = clamp(min(side.x, min(uvw.y > 0.5 ? side.y : 1e3, side.z)) / (18.0 * cell) - 0.06, 0.0, 1.0) * clamp((len - t) / (0.7 * cell), 0.0, 1.0);\n"
 	"        float kelvin = 293.15 + max(m.x, 0.0);\n"
 	"        float dense = 1.2 * 293.15 / kelvin;\n"
-	"        float sigma = 8700.0 * dense * m.w * soft;\n"
+	"        float drops = mist * dense * m.y * soft;\n"
+	"        float sigma = takes * dense * m.w * soft + drops;\n"
+	"        vec3 shade = mix(tint, vec3(0.016, 0.0105, 0.006), drops / max(sigma, 1e-6));\n"
+	"        if (threads > 0) sigma *= clear_thread(threads, rd, t, dt);\n"
 	"        float st = exp(-sigma * dt);\n"
 	/* a cell mixes flame and air: the flame in it is hotter than their mean, and where gas
 	 * burns there is one, however thin */
@@ -171,12 +198,16 @@ static const gchar *march_body =
 	"        vec3 l = body * bright * 0.45 * hot * hot;\n"
 	/* and what is only smoke is lit */
 	"        if (hot < 1.0 && sigma > 1e-4) {\n"
-	"            float vis = lrg_sun_shadow_f(p, vec3(0.0), 0);\n"
+	"            float vis = lrg_sun_shadow_f(p, vec3(0.0), 0), sky = 0.8;\n"
+	"            if (shades > 0) { vis *= through(p, -sunDir); sky = 0.7 + 0.8 * through(p, vec3(0.0, 1.0, 0.0));\n"
+	/* light that is thrown on from grain to grain: four times what comes from one alone, for white ones */
+	"                vis *= 1.0 + 3.2 * dot(tint, vec3(0.33)); }\n"
 	/* and by the fire below it */
 	"            vec3 to_fire = fireAt - p;\n"
 	"            float far = dot(to_fire, to_fire);\n"
-	"            l += (1.0 - hot) * tint * (sunColor * (ph * vis) + ambient * 0.8 + fireColor * (0.030 / (far + 0.12)));\n"
+	"            l += (1.0 - hot) * shade * (sunColor * (ph * vis) + ambient * sky + fireColor * (0.030 / (far + 0.12)));\n"
 	"        }\n"
+	"        if (threads > 0) l *= mix(shade_thread(), 1.0, hot);\n"
 	"        light += left * (1.0 - st) * l;\n"
 	"        vec3 thin = mix(vec3(0.10, 0.28, 1.0), salt * 10.0, clamp(dot(salt, vec3(1.0)), 0.0, 1.0));\n"
 	"        light += left * dt * soft * thin * blueness * min(burns, 12000.0) * 4.0e-4 * clamp(cell / 0.025, 1.0, 3.0) * bright;\n"
@@ -472,6 +503,17 @@ lrg_flame_render (LrgFlame      *self,
 	when = (gfloat) fmod (self->time, 600.0);
 	set_vec (d->march, "time", &when, SHADER_UNIFORM_FLOAT);
 	set_int (d->march, "steps", (gint) self->steps);
+	/* flames have their own light; what is only smoke lives by its shadows */
+	set_int (d->march, "shades", self->fuel.heat > 0.0 && !self->shaded ? 0 : 6);
+	{
+		/* m2 for a kg: soot (Mulholland 2000), and the droplets and dye of smoke that screens (3 to 4: Shettle and Fenn) */
+		const gfloat takes = self->fuel.heat > 0.0 ? 8700.0f : 3500.0f;
+		const gfloat mist = (gfloat) (self->fuel.mist * 3.0e6 / MAX (self->fuel.heat, 1e5));
+
+		set_vec (d->march, "takes", &takes, SHADER_UNIFORM_FLOAT);
+		set_vec (d->march, "mist", &mist, SHADER_UNIFORM_FLOAT);
+	}
+	_lrg_smoke_threads_upload (self->threads, d->march, shift);
 	set_vec (d->march, "jitter", &jitter, SHADER_UNIFORM_FLOAT);
 	set_vec (d->march, "cell", &self->h, SHADER_UNIFORM_FLOAT);
 	half[0] = (gfloat) d->width;

@@ -1,0 +1,13 @@
+# olive.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Paint of things that should not be seen.
+version: 1
+name: olive
+base_color: [0.115, 0.125, 0.065, 1]
+metallic: 0.0
+roughness: 0.55
+porosity: 0
+rain_drops: 1

@@ -14,7 +14,9 @@
 #include "lrg-editor.h"
 #include "lrg-editor-job.h"
 #include "lrg-editor-vehicle-private.h"
+#include "../core/lrg-asset-manager.h"
 #include "../flame/lrg-flame-component.h"
+#include "../level/lrg-level.h"
 
 G_BEGIN_DECLS
 
@@ -104,5 +106,17 @@ G_GNUC_INTERNAL LrgEditorJob *     editor_fire_run      (LrgEditor    *editor,
                                                          GError      **error);
 /* The one that runs, else the last one; NULL for none */
 G_GNUC_INTERNAL LrgEditorJob *     editor_fire_last_run (LrgEditor *editor);
+
+/* What such a run needs, for other benches too.  All of it on the main thread.
+ *
+ * Takes away all components whose types are not in @stay, and what is only heard or seen. */
+G_GNUC_INTERNAL void               editor_fire_strip       (LrgLevel           *level,
+                                                            const gchar *const *stay);
+/* Something that finds files as the engine does, for the thread alone.  (transfer full) */
+G_GNUC_INTERNAL LrgAssetManager *  editor_fire_copy_assets (const gchar *project_dir);
+/* The materials beside the level are to be known before the thread asks for them, for it changes
+ * nothing that counts for all. */
+G_GNUC_INTERNAL void               editor_fire_note_level  (const gchar *dir,
+                                                            const gchar *project_dir);
 
 G_END_DECLS

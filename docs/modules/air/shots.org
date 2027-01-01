@@ -89,7 +89,7 @@ bullet-speed: 750
 blast: 4100        # Pa, 3 m ahead of the muzzle
 #+end_src
 
-Presets (=lrg_shot_profile_list_presets()=, =lrg_shot_profile_new_preset()=): =pistol-9mm=, =pistol-45=, =revolver-357=, =rifle-556=, =rifle-308=, =shotgun-12=, =pistol-9mm-suppressed=, =rifle-556-suppressed=.
+Presets (=lrg_shot_profile_list_presets()=, =lrg_shot_profile_new_preset()=): =pistol-9mm=, =pistol-45=, =revolver-357=, =rifle-556=, =rifle-308=, =shotgun-12=, =pistol-9mm-suppressed=, =rifle-556-suppressed=, =machine-gun-762= (since 0.55).
 
 #+begin_src c :snippet run
 int

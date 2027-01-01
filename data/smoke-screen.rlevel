@@ -1,0 +1,68 @@
+# smoke-screen.rlevel - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A smoke grenade, shots through its smoke and a fragmentation grenade beside it, for examples/smoke-screen.c.
+type: level
+name: smoke-screen
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.16, 0.29, 0.56], horizon: [0.56, 0.64, 0.76], ground: [0.10, 0.11, 0.09]}
+  ambient: {color: [0.44, 0.50, 0.60], intensity: 1.0}
+  render_quality: {level: high}
+materials: {trajectory: on, projectiles: on, breaking: on, flames: on, fragments: on}
+nodes:
+  - name: Sun
+    transform: {rotation: [-0.80, -0.85, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.0, color: [1.0, 0.95, 0.86]}}
+  - name: Wind
+    transform: {location: [0, -0.1, 0]}
+    components:
+      - {type: air-flow3d, props: {size-x: 40, size-y: 16, size-z: 40, cell: 0.5, wind-speed: 0.9, wind-heading: 0, turbulence: 0.5, seed: 9}}
+  - name: Air
+    transform: {location: [0, 6, 0]}
+    components:
+      - {type: air-sound3d, props: {size-x: 40, size-y: 14, size-z: 40, cell: 1, full-scale: 131, ears: speakers}}
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static, friction: 0.8}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 60, half-extent-y: 0.5, half-extent-z: 60}}
+  - name: Land
+    transform: {location: [0, -0.05, 0]}
+    components:
+      - {type: landscape3d, props: {landscape-path: range.landscape.yaml}}
+  - name: Gun
+    transform: {location: [0.4, 0, 5.4]}
+    prefab: {source: firearms/machine-gun-762-tripod.rprefab, storage: reference}
+  - name: SmokeGrenade
+    transform: {location: [-6.4, 1.7, 3.4], rotation: [0.4, 0, 1.1]}
+    prefab: {source: explosives/smoke-grenade.rprefab, storage: reference}
+  - name: FragGrenade
+    transform: {location: [-1.6, 1.7, 5.6], rotation: [0.2, 0, 0.6]}
+    prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
+  - name: Board0
+    transform: {location: [0.4, 1.02, -4.6], rotation: [0, 1.570796, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
+  - name: Stake0a
+    transform: {location: [-0.215, 0.88, -4.600], rotation: [0, 1.570796, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}
+  - name: Stake0b
+    transform: {location: [1.105, 0.88, -4.600], rotation: [0, 1.570796, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}
+  - name: Board1
+    transform: {location: [4.1, 1.02, 2.3], rotation: [0, -0.55, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/board-white.rmat, params: {size_x: 0.018, size_y: 1.7, size_z: 1.5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.009, 0.85, 0.75]}]}
+    components:
+      - {type: failure-panel3d, props: {made-of: plywood, detail: 3, max-pieces: 160, inside-color: "#b08a58"}}
+  - name: Stake1a
+    transform: {location: [4.490, 0.88, 1.737], rotation: [0, -0.55, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}
+  - name: Stake1b
+    transform: {location: [3.800, 0.88, 2.863], rotation: [0, -0.55, 0]}
+    visual: {kind: primitive, primitive: cube, material: explosives/handle-wood.rmat, params: {size_x: 0.05, size_y: 1.8, size_z: 0.05}}

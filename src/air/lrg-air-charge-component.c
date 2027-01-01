@@ -10,6 +10,10 @@
 #include <math.h>
 #include <string.h>
 
+#include "../explosive/lrg-casing-private.h"
+#include "../substance/lrg-substance-parts.h"
+#include "../explosive/lrg-snuff-private.h"
+#include "../flame/lrg-flame-level-private.h"
 #include "lrg-air-charge-component.h"
 #include "lrg-air-flow-component-private.h"
 #include "lrg-air-flow-private.h"
@@ -59,6 +63,9 @@ struct _LrgAirChargeComponent
 	GArray         *panes;           /* Doomed */
 	LrgEntity3D    *flash;
 	gdouble         flash_until;
+	gchar          *casing;
+	gdouble         jet;
+	guint           flame_round;
 };
 
 /* A pane that the wave breaks when it gets there. */
@@ -83,6 +90,8 @@ enum
 	PROP_WALLS,
 	PROP_ECHO,
 	PROP_LIT,
+	PROP_CASING,
+	PROP_JET,
 	N_PROPS
 };
 
@@ -232,6 +241,13 @@ stir (LrgAirChargeComponent *self,
 	                     (gfloat) MIN (343.2 * 5.0 / 7.0 * strength / sqrt (1.0 + 6.0 / 7.0 * strength), 300.0),
 	                     (gfloat) MAX (2.0 * wave.duration, 0.02));
 	_lrg_air_flow_component_burst (air, at, (gfloat) (1.75 * size), NULL, (gfloat) (0.05 * tnt), (gfloat) joules);
+	/* its hot gas pushes smoke away, and draws some of it back as it cools: 22 m3 for a kg, 3 of them
+	 * for good */
+	if (lrg_air_flow_component_get_smoke (air) != NULL && _lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)))))
+	{
+		lrg_air_smoke_burst (lrg_air_flow_component_get_smoke (air), at, (gfloat) (1.2 * size), (gfloat) (22.0 * tnt), 0.08f);
+		lrg_air_smoke_burst (lrg_air_flow_component_get_smoke (air), at, (gfloat) (1.75 * size), (gfloat) (-19.0 * tnt), (gfloat) (1.2 * MAX (size, 0.5)));
+	}
 }
 
 /* What hills and woods far off send back: noise as low as the wave is long, that swells and dies.
@@ -310,7 +326,9 @@ show_flash (LrgAirChargeComponent *self,
 	lrg_air_surface_component_set_solid (surface, FALSE);
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (surface));
 	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (light));
-	lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
+	/* burning gas is drawn as that where the system is on */
+	if (!_lrg_flames_are_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)))))
+		lrg_entity3d_add_component (self->flash, LRG_COMPONENT (fire));
 	lrg_entity3d_set_position (self->flash, at);
 	lrg_world3d_add_entity (world, self->flash);
 	self->flash_until = self->when + 0.05 * MAX (cbrt (tnt), 0.7);
@@ -429,6 +447,29 @@ explode (LrgAirChargeComponent *self,
 	if (!_lrg_air_net_is_guest (world))
 		doom_panes (self, world, at, tnt);
 	stir (self, world, at, tnt);
+	/* the host says which fires go out */
+	(void) _lrg_snuff_level (world, entity, self->field, at, tnt, on_ground ? LRG_BLAST_BURST_GROUND : LRG_BLAST_BURST_AIR, shows, !_lrg_air_net_is_guest (world));
+	if (self->casing != NULL && !_lrg_air_net_is_guest (world) && lrg_substance_part_get_state (G_OBJECT (entity), LRG_EXPLOSIVE_SYSTEM_FRAGMENTS) != LRG_SUBSTANCE_SWITCH_OFF)
+	{
+		LrgCasing casing;
+		gfloat    turn[4];
+
+		(void) lrg_casing_init (&casing, self->casing);
+		lrg_entity3d_get_world_rotation (entity, turn);
+		(void) _lrg_casing_throw (world, &casing, self->explosive, self->mass, at, turn, body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT,
+		                          self->when, (guint64) (self->when * 48000.0) + 77u);
+		if (lrg_component_get_entity (LRG_COMPONENT (self)) != entity || lrg_entity3d_get_world (entity) != world)
+			return;
+	}
+	if (self->jet > 0.0 && !_lrg_air_net_is_guest (world) && lrg_substance_part_get_state (G_OBJECT (entity), LRG_EXPLOSIVE_SYSTEM_FRAGMENTS) != LRG_SUBSTANCE_SWITCH_OFF)
+	{
+		gfloat turn[4];
+
+		lrg_entity3d_get_world_rotation (entity, turn);
+		(void) _lrg_casing_throw_jet (world, self->jet, at, turn, body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT, self->when);
+		if (lrg_component_get_entity (LRG_COMPONENT (self)) != entity || lrg_entity3d_get_world (entity) != world)
+			return;
+	}
 	g_signal_emit (self, signals[SIGNAL_EXPLODED], 0, worth, self->when);
 }
 
@@ -452,6 +493,9 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 	keep_entity = g_object_ref (entity);
 	keep_world = g_object_ref (world);
 	time = lrg_world3d_get_fixed_time (world);
+	/* its ball of fire goes on, also where nothing else burns */
+	if (self->gone && time < self->when + 12.0 && _lrg_flame_level_of (world, FALSE) != NULL)
+		_lrg_flame_level_turn (_lrg_flame_level_of (world, FALSE), &self->flame_round, step);
 	if (!self->started)
 	{
 		gfloat at[3];
@@ -531,6 +575,7 @@ lrg_air_charge_component_finalize (GObject *object)
 	g_clear_pointer (&self->share, _lrg_air_share_leave);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 	g_free (self->explosive);
+	g_free (self->casing);
 	G_OBJECT_CLASS (lrg_air_charge_component_parent_class)->finalize (object);
 }
 
@@ -546,6 +591,8 @@ lrg_air_charge_component_get_property (GObject    *object,
 	{
 	case PROP_MASS:      g_value_set_double (value, self->mass); break;
 	case PROP_EXPLOSIVE: g_value_set_string (value, self->explosive); break;
+	case PROP_CASING:    g_value_set_string (value, self->casing); break;
+	case PROP_JET:       g_value_set_double (value, self->jet); break;
 	case PROP_ON_GROUND: g_value_set_boolean (value, self->on_ground); break;
 	case PROP_FUSE:      g_value_set_double (value, self->fuse); break;
 	case PROP_DAMAGE:    g_value_set_double (value, self->damage); break;
@@ -572,6 +619,17 @@ lrg_air_charge_component_set_property (GObject      *object,
 		g_free (self->explosive);
 		self->explosive = g_value_dup_string (value);
 		break;
+	case PROP_JET:       self->jet = g_value_get_double (value); break;
+	case PROP_CASING:
+	{
+		LrgCasing known;
+
+		if (!lrg_casing_init (&known, g_value_get_string (value)))
+			g_log ("Libregnum-Air", G_LOG_LEVEL_WARNING, "air-charge3d: no casing is called \"%s\"", g_value_get_string (value));
+		g_free (self->casing);
+		self->casing = g_value_dup_string (value);
+		break;
+	}
 	case PROP_ON_GROUND: self->on_ground = g_value_get_boolean (value); break;
 	case PROP_FUSE:
 		self->fuse = g_value_get_double (value);
@@ -614,6 +672,26 @@ lrg_air_charge_component_class_init (LrgAirChargeComponentClass *klass)
 	 */
 	properties[PROP_MASS] = g_param_spec_double ("mass", NULL, "Mass of the explosive, in kg", 1e-6, 1e6, 0.15,
 	                                             G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:casing:
+	 *
+	 * A name of lrg_casing_init(): "hand-grenade", "shell-105".  Its pieces fly, hit and wound as
+	 * bullets do, unless the part `fragments` is off.
+	 *
+	 * Since: 0.55
+	 */
+	properties[PROP_CASING] = g_param_spec_string ("casing", NULL, "What it is in", NULL, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgAirChargeComponent:jet:
+	 *
+	 * A shaped charge: metres of armour steel that its jet goes through, along -Z of its node; 0
+	 * for none.  See lrg_casing_init_jet().  The part `fragments` switches it off.
+	 *
+	 * Since: 0.55
+	 */
+	properties[PROP_JET] = g_param_spec_double ("jet", NULL, "m of armour steel that its jet goes through", 0.0, 2.0, 0.0, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
 	 * LrgAirChargeComponent:explosive:

@@ -1,0 +1,13 @@
+# board-white.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Plywood that was painted.
+version: 1
+name: board-white
+base_color: [0.7, 0.69, 0.64, 1]
+metallic: 0.0
+roughness: 0.72
+porosity: 0
+rain_drops: 1

@@ -1,0 +1,14 @@
+# barrow-wheel.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its wheel.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - {type: torus, radius: 0.150, radius2: 0.046}
+    - {type: cylinder, radius: 0.125, height: 0.020, round: 0.006}
+    - {type: cylinder, radius: 0.030, height: 0.13, round: 0.006}

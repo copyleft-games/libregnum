@@ -29,11 +29,21 @@
 #include "lrg-flame-private.h"
 #include "lrg-flame-sound.h"
 #include "lrg-open-air.h"
+#include "../explosive/lrg-casing.h"
+#include "../explosive/lrg-snuff.h"
 
 #define FLAME_LOG_DOMAIN "Libregnum-Flame"
 #define MOST_BOXES   6u
+/* m that a charge clears of smoke, by the root of its kilograms.  Set by how it should look, 3.5 m
+ * for a hand grenade: its gas alone would push the smoke 1.3 m away.  Nothing published was found. */
+#define CLEARS (6.0f)
+/* and of the smoke that was there a blast leaves so much; the rest is stirred into so much air that
+ * one sees through it.  By its look as well: with all of it a shell would hide the hole. */
+#define KEEPS (0.08f)
+#define MOST_BURSTS  4u          /* balls of fire besides them */
 #define MOST_CELLS   450000.0    /* of one box, unless somebody asks for finer ones */
 #define EMPTY_FOR    6.0         /* s that a box is kept when nothing in it burns any more */
+#define SMOKE_FOR    25.0        /* s, the same for smoke without a fire */
 #define LOOK_EVERY   6u          /* steps between two looks at what is solid there */
 #define PER_GIVER    9u          /* burners that one thing is made of at most */
 
@@ -49,9 +59,19 @@ typedef struct
 	gfloat             shine;
 	gdouble            watts;        /* that it is made for */
 	gdouble            now;          /* that is given in this step */
+	gboolean           burning;      /* somebody who gives to it is lit */
+	gdouble            smokes;       /* kg/s of gas without a fire */
 	gdouble            empty;        /* s that nothing was */
 	gfloat             way[3];       /* m in this step */
 	guint              n_way;
+	gfloat             gust[3];      /* m/s that a blast adds to the wind */
+	gfloat             gust_left;    /* s */
+	gdouble            bursts;       /* kg/s of gas that a charge gives */
+	gfloat             burst_left;   /* s */
+	gfloat             age;          /* s, of a burst */
+	gfloat             burst_at[3];
+	gfloat             burst_wide;
+	gboolean           is_burst;
 	gfloat             goes[3];      /* m that what burns in it went since the box went after it */
 	guint              number;       /* of its plume */
 	guint              n_burners;    /* of the step before, and of this one */
@@ -151,6 +171,8 @@ _lrg_flame_systems_know (void)
 {
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_FLAMES, "what burns in a fire3d is burning gas that sways, puffs, leans in the wind and smokes; off: small pictures of flames");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_FLAMES, "4 to 40 ms of the graphics card a step for each fire, by its cells");
+	lrg_substance_part_register (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "the casing of a charge or grenade breaks into pieces that fly and hit as bullets do; off: blast only");
+	lrg_substance_part_set_cost (LRG_EXPLOSIVE_SYSTEM_FRAGMENTS, "some 2 ms once, for 260 pieces");
 	lrg_substance_part_register (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "fires and charges use up the oxygen of the open air, and the wind brings more; off: outside of rooms there is always enough");
 	lrg_substance_part_set_cost (LRG_FLAME_SYSTEM_AIR_OUTDOORS, "1 us a step for 64 clouds");
 }
@@ -183,7 +205,7 @@ is_same_fuel (const LrgFlameFuel *a,
 {
 	guint k;
 
-	if (a->heat != b->heat || a->smoke != b->smoke || a->glow != b->glow)
+	if (a->heat != b->heat || a->smoke != b->smoke || a->glow != b->glow || a->mist != b->mist)
 		return FALSE;
 	for (k = 0; k < 3; k++)
 		if (a->color[k] != b->color[k] || a->smoke_color[k] != b->smoke_color[k])
@@ -230,6 +252,7 @@ make_box (FlameLevel   *self,
           const gfloat *wind)
 {
 	const FlameGiver *one = &g_array_index (self->givers, FlameGiver, first);
+	const gboolean    smokes = one->own && !(one->fuel.heat > 0.0);
 	g_autoptr(GError) error = NULL;
 	FlameBox         *box;
 	gfloat            low[3], high[3], size[3], corner[3];
@@ -308,6 +331,20 @@ make_box (FlameLevel   *self,
 			corner[k] -= off;
 		}
 	}
+	if (smokes || one->span[1] > 0.0f)
+	{
+		/* a cloud is as large as it is told to be, with more of it where the wind goes */
+		static const gfloat usual[3] = { 10.0f, 4.0f, 10.0f };
+
+		for (k = 0; k < 3; k++)
+		{
+			size[k] = MAX (one->span[k] > 0.0f ? one->span[k] : usual[k], 0.5f);
+			corner[k] = k == 1 ? low[1] : 0.5f * (low[k] + high[k]) - 0.5f * size[k] + (one->blows ? CLAMP (0.04f * wind[k], -0.25f, 0.25f) : CLAMP (0.35f * wind[k], -0.35f, 0.35f)) * size[k];
+		}
+		wide = (gdouble) size[0] / 6.0;
+		height = (gdouble) size[1];
+		thin = 1.0f;
+	}
 	cells = (gdouble) size[0] * (gdouble) size[1] * (gdouble) size[2];
 	if (!(cell > 0.0f))
 	{
@@ -327,6 +364,7 @@ make_box (FlameLevel   *self,
 	lrg_flame_get_box (box->flame, box->low, box->high, &box->cell);
 	/* it was made up to whole blocks: on all sides alike */
 	box->kind = one->kind;
+	memcpy (box->middle, one->at, sizeof box->middle);
 	box->number = self->round % 8u;
 	box->watts = watts;
 	box->bright = one->bright;
@@ -339,9 +377,140 @@ make_box (FlameLevel   *self,
 	box->fuel = one->fuel;
 	lrg_flame_set_fuel (box->flame, &one->fuel);
 	lrg_flame_set_look (box->flame, one->bright, 0.7f, 96);
+	box->flame->shaded = one->blows;
 	lrg_flame_set_wind (box->flame, wind);
 	g_ptr_array_add (self->boxes, box);
 	return box;
+}
+
+/* The ball of fire of a charge has a box of its own. */
+static void
+add_ball (FlameLevel   *self,
+          const gfloat *at,
+          gdouble       tnt)
+{
+	const gfloat      ball = (gfloat) (1.75 * cbrt (tnt));
+	const gfloat      size[3] = { 5.6f * ball, 6.4f * ball, 5.6f * ball };
+	const gfloat      cell = CLAMP (ball / 10.0f, 0.02f, 0.8f);
+	const gfloat      corner[3] = { at[0] - 2.8f * ball, at[1] - MAX (0.25f * ball, 1.6f * cell), at[2] - 2.8f * ball };
+	g_autoptr(GError) error = NULL;
+	FlameBox         *box;
+	guint             i, n = 0;
+
+	for (i = 0; i < self->boxes->len; i++)
+		n += ((FlameBox *) g_ptr_array_index (self->boxes, i))->is_burst ? 1u : 0u;
+	if (n >= MOST_BURSTS)
+		return;
+	box = g_new0 (FlameBox, 1);
+	box->flame = lrg_flame_new (corner, size, cell, self->compute, &error);
+	if (box->flame == NULL)
+	{
+		g_message ("flames: %s", error->message);
+		g_free (box);
+		return;
+	}
+	lrg_flame_get_box (box->flame, box->low, box->high, &box->cell);
+	/* carbon and carbon monoxide that burn with the air: TNT has too little oxygen for them, and
+	 * its smoke is black (10 MJ/kg: Cooper 1996); how much it glows is a guess */
+	box->kind = LRG_FLAME_KIND_OIL;
+	lrg_flame_fuel_init (&box->fuel, box->kind);
+	box->fuel.heat = 1.0e7;
+	box->fuel.smoke = 0.10;
+	box->fuel.glow = 1.0;
+	box->fuel.smoke_color[0] = box->fuel.smoke_color[1] = box->fuel.smoke_color[2] = 0.13f;
+	box->is_burst = TRUE;
+	box->bright = 1.0f;
+	box->shine = 0.12f;       /* its walls are thick: most of its light stays within (a guess) */
+	box->rng = (guint64) (self->round * 7919u + self->boxes->len + 1u);
+	box->keys = g_ptr_array_new ();
+	box->number = self->round % 8u;
+	box->burst_left = 0.07f;
+	/* a third of it: the rest burns while the wave still runs through it (a guess, after the 0.45 s
+	 * that the ball of 1 kg is seen) */
+	box->bursts = 0.33 * tnt / (gdouble) box->burst_left;
+	box->watts = 1.0e7 * box->bursts;
+	memcpy (box->burst_at, at, sizeof box->burst_at);
+	memcpy (box->middle, at, sizeof box->middle);
+	box->burst_wide = 0.55f * ball;
+	lrg_flame_set_offline (box->flame, self->offline);
+	lrg_flame_set_fuel (box->flame, &box->fuel);
+	lrg_flame_set_look (box->flame, 1.0f, 0.7f, 96);
+	box->flame->shaded = TRUE;
+	/* what its products are hot with at once: half of the 4.6 MJ/kg goes into the wave (a guess) */
+	lrg_flame_push (box->flame, at, 0.6f * ball, 60.0f, 2.3e6 * tnt);
+	g_ptr_array_add (self->boxes, box);
+}
+
+void
+_lrg_flame_level_burst (FlameLevel   *self,
+                        const gfloat *at,
+                        gdouble       tnt,
+                        gdouble       shows)
+{
+	const gfloat ball = (gfloat) cbrt (tnt);
+	guint        b, k;
+
+	if (!(tnt > 0.0) || !_lrg_flame_level_works (self))
+		return;
+	for (b = 0; b < self->boxes->len; b++)
+	{
+		FlameBox    *box = g_ptr_array_index (self->boxes, b);
+		LrgSnuffFire fire;
+		LrgSnuffing  what;
+		gfloat       way[3], far = 0.0f, goes;
+
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = 0.5f * (box->low[k] + box->high[k]) - at[k];
+			far += way[k] * way[k];
+		}
+		far = sqrtf (far);
+		lrg_snuff_fire_init (&fire, box->watts, 0.0);
+		(void) lrg_snuff_blast (&fire, tnt, (gdouble) far, LRG_BLAST_BURST_GROUND, &what);
+		goes = (gfloat) what.way;
+		if (at[0] > box->low[0] - ball && at[0] < box->high[0] + ball && at[1] > box->low[1] - ball && at[1] < box->high[1] && at[2] > box->low[2] - ball && at[2] < box->high[2] + ball)
+		{
+			/* within it hot gas swells and pushes all to its sides */
+			lrg_flame_push (box->flame, at, 1.05f * ball, 60.0f, 2.3e6 * tnt * MIN (shows, 1.0));
+		}
+		/* smoke without a fire is thrown aside, from boxes beside it as well */
+		if (!(box->fuel.heat > 0.0))
+		{
+			const gfloat hole = CLEARS * ball;
+			gfloat       off = 0.0f;
+
+			for (k = 0; k < 3; k++)
+			{
+				const gfloat beside = MAX (MAX (box->low[k] - at[k], at[k] - box->high[k]), 0.0f);
+
+				off += beside * beside;
+			}
+			if (off < hole * hole)
+				lrg_flame_clear (box->flame, at, hole, 0.035f * hole, KEEPS);
+			continue;
+		}
+		/* less than a tenth of a metre is not seen; the gas goes that far, but slower than it did:
+		 * the front is over before a step is */
+		if (goes < 0.1f || far < 0.05f)
+			continue;
+		box->gust_left = CLAMP (goes / 45.0f, 0.05f, 0.4f);
+		for (k = 0; k < 3; k++)
+			box->gust[k] = MIN (goes / box->gust_left, 50.0f) * way[k] / far;
+	}
+	if (shows > 0.1)
+		add_ball (self, at, tnt * MIN (shows, 1.0));
+}
+
+void
+_lrg_flame_level_thread (FlameLevel   *self,
+                         const gfloat *from,
+                         const gfloat *to,
+                         gfloat        radius)
+{
+	guint b;
+
+	for (b = 0; b < self->boxes->len; b++)
+		lrg_flame_wake (((FlameBox *) g_ptr_array_index (self->boxes, b))->flame, from, to, radius);
 }
 
 /* The burners that @giver is made of. */
@@ -374,10 +543,12 @@ give_to (FlameBox         *box,
 		/* on the floor of its box, not in it */
 		at[1] = MAX (at[1], box->low[1] + 1.6f * box->cell);
 		memcpy (box->spots[box->fresh_burners], at, sizeof at);
-		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, at, line ? giver->radius + 0.8f * box->cell : n == 1u ? giver->radius : 0.42f * giver->radius, NULL, giver->watts / fuel->heat / n);
+		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, at, line ? giver->radius + 0.8f * box->cell : n == 1u ? giver->radius : 0.42f * giver->radius, giver->blows ? giver->velocity : NULL, (fuel->heat > 0.0 ? giver->watts / fuel->heat : giver->rate) / n);
 	}
 	g_ptr_array_add (box->keys, (gpointer) giver->key);
 	box->now += giver->watts;
+	box->burning = box->burning || !giver->unlit;
+	box->smokes += giver->rate;
 }
 
 /* How far @giver went since the step before: its box goes after it. */
@@ -609,7 +780,9 @@ shine (FlameLevel *self,
 	lrg_entity3d_set_position (box->entity, at);
 	kilowatts = 1e-3 * gather_light (self, box);
 	lrg_entity3d_set_active (box->entity, kilowatts > 0.0);
-	lrg_light_component_set_intensity (box->light, box->shine * _lrg_flame_get_lamp (1e3 * kilowatts));
+	/* a lamp of the engine does not get weaker by the square of the way: a house that burns lights all
+	 * that is near it as much as anything can */
+	lrg_light_component_set_intensity (box->light, box->shine * MIN (_lrg_flame_get_lamp (1e3 * kilowatts), 14.0f));
 	lrg_light_component_set_range (box->light, (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0));
 }
 
@@ -689,7 +862,7 @@ crackle (FlameLevel   *self,
 		while (box->next_roar < now + (gdouble) dt)
 		{
 			guint              n;
-			g_autofree gfloat *samples = lrg_flame_sound_make_roar (box->lit > 0.0 ? box->lit : box->now, (gdouble) (box->high[0] - box->low[0]) * 0.4, box->rng + box->roars++, &n);
+			g_autofree gfloat *samples = lrg_flame_sound_make_roar (!box->burning ? 0.04 * box->now : box->lit > 0.0 ? box->lit : box->now, box->burning ? (gdouble) (box->high[0] - box->low[0]) * 0.4 : 0.25, box->rng + box->roars++, &n);
 
 			say (self, box->middle, samples, n, box->loud, box->next_roar);
 			box->next_roar += 0.25;
@@ -726,9 +899,13 @@ fume (FlameLevel          *self,
 	}
 	goes = MAX (out.at[1] - box->low[1], 0.0f) / MAX (out.up, 0.3f);
 	out.radius = 0.09f * (out.at[1] - box->low[1]) + 0.05f * blows * goes + 0.15f * (gfloat) sqrt (MAX (box->now, 0.0) / 1e6) + 0.05f;
-	out.smoke = state->smoke;
-	out.watts = MIN (state->out_watts, 0.7 * box->now);
+	if (box->is_burst)
+		out.radius = MAX (out.radius, 1.5f * box->burst_wide);
+	/* the plume counts all as soot */
+	out.smoke = state->smoke * (box->fuel.heat > 0.0 ? 1.0 : 0.4);
+	out.watts = box->is_burst ? state->out_watts : MIN (state->out_watts, 0.7 * box->now);
 	memcpy (out.color, box->fuel.smoke_color, sizeof out.color);
+	out.pale = !(box->fuel.heat > 0.0);
 	if (self->plume == NULL)
 	{
 		self->plume = _lrg_flame_plume_new ();
@@ -880,6 +1057,16 @@ give_openings (FlameLevel *self,
 	}
 }
 
+static guint
+n_fires (FlameLevel *self)
+{
+	guint i, n = 0;
+
+	for (i = 0; i < self->boxes->len; i++)
+		n += ((FlameBox *) g_ptr_array_index (self->boxes, i))->is_burst ? 0u : 1u;
+	return n;
+}
+
 void
 _lrg_flame_level_step (FlameLevel *self,
                        gfloat      dt)
@@ -905,7 +1092,19 @@ _lrg_flame_level_step (FlameLevel *self,
 
 		box->fresh_burners = 0;
 		box->now = 0.0;
+		box->smokes = 0.0;
+		box->burning = FALSE;
 		g_ptr_array_set_size (box->keys, 0);
+	}
+	for (b = 0; b < self->boxes->len; b++)
+	{
+		FlameBox *box = g_ptr_array_index (self->boxes, b);
+
+		if (!(box->burst_left > 0.0f))
+			continue;
+		(void) lrg_flame_set_burner (box->flame, box->fresh_burners++, box->burst_at, box->burst_wide, NULL, box->bursts);
+		box->now = box->bursts * box->fuel.heat;
+		box->burst_left -= dt;
 	}
 	for (i = 0; i < self->givers->len; i++)
 	{
@@ -916,10 +1115,10 @@ _lrg_flame_level_step (FlameLevel *self,
 		{
 			FlameBox *box = g_ptr_array_index (self->boxes, b);
 
-			if (box->kind == giver->kind && is_same_fuel (&box->fuel, &giver->fuel) && box->now + giver->watts <= 2.5 * box->watts && is_within (box, giver->at, 2.0f * box->cell + 0.5f * giver->radius))
+			if (!box->is_burst && box->kind == giver->kind && is_same_fuel (&box->fuel, &giver->fuel) && box->now + giver->watts <= 2.5 * box->watts && is_within (box, giver->at, 2.0f * box->cell + 0.5f * giver->radius))
 				in = box;
 		}
-		if (in == NULL && giver->watts > 0.0 && self->boxes->len < MOST_BOXES)
+		if (in == NULL && (giver->watts > 0.0 || giver->rate > 0.0) && n_fires (self) < MOST_BOXES)
 		{
 			gfloat wind[3] = { 0.0f, 0.0f, 0.0f };
 			gfloat above[3] = { giver->at[0], giver->at[1] + 2.0f, giver->at[2] };
@@ -932,7 +1131,7 @@ _lrg_flame_level_step (FlameLevel *self,
 			continue;
 		taken[i] = 1;
 		note_way (self, in, giver);
-		if (giver->watts > 0.0)
+		if (giver->watts > 0.0 || giver->rate > 0.0)
 			give_to (in, giver, &giver->fuel);
 	}
 	g_array_set_size (self->givers, 0);
@@ -944,8 +1143,9 @@ _lrg_flame_level_step (FlameLevel *self,
 		for (i = box->fresh_burners; i < box->n_burners; i++)
 			(void) lrg_flame_set_burner (box->flame, i, box->low, 0.0f, NULL, 0.0);
 		box->n_burners = box->fresh_burners;
-		box->empty = box->now > 0.0 ? 0.0 : box->empty + (gdouble) dt;
-		if (box->empty > EMPTY_FOR)
+		box->empty = box->now > 0.0 || box->smokes > 0.0 ? 0.0 : box->empty + (gdouble) dt;
+		/* a cloud stays for a while when its tin is empty */
+		if (box->empty > (box->fuel.heat > 0.0 ? EMPTY_FOR : SMOKE_FOR))
 		{
 			g_ptr_array_remove_index (self->boxes, b - 1u);
 			continue;
@@ -961,7 +1161,25 @@ _lrg_flame_level_step (FlameLevel *self,
 
 			lrg_air_flow_get_velocity (at, wind, flow);
 			wind[1] = 0.0f;
-			lrg_flame_set_wind (box->flame, wind);
+		}
+		if (flow != NULL || box->gust_left > -1.0f)
+		{
+			gfloat all[3];
+
+			for (i = 0; i < 3; i++)
+				all[i] = wind[i] + (box->gust_left > 0.0f ? box->gust[i] : 0.0f);
+			lrg_flame_set_wind (box->flame, all);
+			box->gust_left = MAX (box->gust_left - dt, -2.0f);
+		}
+		if (box->now > 0.0)
+			lrg_flame_set_lit (box->flame, box->burning || box->is_burst);
+		if (box->is_burst)
+		{
+			/* What a charge leaves starts at 3000 K and more, but a cell holds 2100 at the most.
+			 * So a young ball is drawn as much brighter as eyes would see it, which is white; it
+			 * is as cool as its cells after a tenth of a second (a guess). */
+			box->age += dt;
+			lrg_flame_set_look (box->flame, 1.0f + 14.0f * expf (-box->age / 0.035f), 0.7f, 96);
 		}
 		lrg_flame_step (box->flame, dt);
 		shine (self, box, dt);
@@ -1088,15 +1306,15 @@ _lrg_flame_level_render (FlameLevel    *self,
                          const gfloat  *ambient,
                          GError       **error)
 {
-	gboolean done[MOST_BOXES] = { FALSE };
+	gboolean done[MOST_BOXES + MOST_BURSTS] = { FALSE };
 	guint    i, b;
 
-	for (i = 0; i < MIN (self->boxes->len, MOST_BOXES); i++)
+	for (i = 0; i < MIN (self->boxes->len, G_N_ELEMENTS (done)); i++)
 	{
 		gfloat farthest = -1.0f;
 		guint  which = 0;
 
-		for (b = 0; b < MIN (self->boxes->len, MOST_BOXES); b++)
+		for (b = 0; b < MIN (self->boxes->len, G_N_ELEMENTS (done)); b++)
 			if (!done[b] && far_from (g_ptr_array_index (self->boxes, b), eye) > farthest)
 			{
 				farthest = far_from (g_ptr_array_index (self->boxes, b), eye);

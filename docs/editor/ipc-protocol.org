@@ -1439,6 +1439,24 @@ What burns, and what happens when it is lit ([[file:fire.org][Fire]]). Since 0.5
 
 TIMELINE is ={seconds, every, light?, fires: [{node, name, phase, caught?, peak_watts, peak_at?, starved?, burnt_out?, burnt_kg}], panes: [{node, name, broke?}], flashover?, flashover_on?, no_flashover?, rooms: [{room, name, volume}], events: [{time, kind, text, node?}], samples: [{time, watts, rooms: [{room, high, low, oxygen}]}], took}=. Times are seconds since it was lit, =high= and =low= the hottest and the coldest layer in °C, =oxygen= percent of the air 1.5 m over the floor. =no_flashover= says in words why there was none. =kind= is =lit=, =caught=, =starved=, =flared= (it has air again), =burnt-out=, =broke= or =flashover=; at most 400 events are kept. =phase= is =cold=, =burning=, =starved= or =out=. =took= is how long the work was.
 
+** Blast methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-blast
+:END:
+What explodes, smokes or gushes, and what happens when it is set off ([[file:explosives.org][Explosives]]). Since 0.55. A node may be left out when it is selected or the only one, and may be what the thing is in. Numbers that there are none of are left out.
+
+| Method | Parameters | Result |
+|--------+------------+--------|
+| =blast.list= |  | ={in_level: [{node, name, type, what, kind?, tnt?, fuse?, rate?, lit?}], things: [NAME]}=; =type= is =air-charge3d=, =grenade3d=, =smoke3d= or =blowout3d=, =what= says it in words, =tnt= is kg that are worth as much |
+| =blast.info= | =node?=, or =mass?= kg alone; =mass?=, =explosive?= (=tnt=, =c4=, =petn=, =comp-b=, =anfo=, =black-powder=), =casing?= (=none=, =hand-grenade=, =shell-105=), =on_ground?=, each over what the node says | ={node?, name?, type, what, kind?, fuse?}= with, for what explodes, ={mass, explosive, tnt, on_ground, ball, windows, eardrums, lungs, effects: [{name, kpa, to?, text}], pieces?: {casing, count, followed, speed, heaviest_g, likely_to, harms_to}, fires: [FIRE]}=; for a flash ={blinds_to, deafens_to}=; for smoke ={rate, lasts?}=; for a well ={lit, oil_kg_s, gas_kg_s, speed, height, flames, mist, megawatts, hot_after?, cools_in, tnt_from_3m?}= |
+| =blast.give= | =thing= (=frag=, =smoke=, =smoke-red=, =smoke-green=, =flash=, =thermite=, =incendiary=, =charge-1kg=, =charge-10kg=, =charge-100kg=, =well=), =node?= | ={node, thing}=; a grenade gets a body when there is none; one undo step |
+| =blast.run= | =node?=, =throw?= ([x, y, z] m/s, 100 at most, for grenades), =burns?= s for which all fires are lit before (0 to 900, 0), =seconds?= (0.1 to 300; 10, or 6 more than a fuse) | a [[#ipc-studio][job]]; changes nothing. Its result is the OUTCOME |
+| =blast.problems= | =node?= (without it all) | ={findings: [{severity, kind, text, node}]}=, the worst first |
+
+Lengths are metres, times seconds, speeds m/s. =ball= to =lungs= and =to= are radii in the open; =windows= is where half of all panes of 1 m2 break. FIRE is ={node, name, type, lit, distance, out, speed, needs_speed, way, needs_way, needs_tnt?, spare_tnt?, again_after?}=, the nearest first: =spare_tnt= below 0 is what it lacks, both are missing when 10 t would not do, and =again_after= is the fire after which the steel of a well lights it again. Walls are left out.
+
+OUTCOME is ={node, seconds, burns, went_off: [{node, name, time, tnt?}], panes: [{node, name, broke?}], struck: [{node, name, hits, through, first?}], fires: [{node, name, burnt, burns, out?, again?}], thrown: [{node, name, time, speed}], debris, events: [{time, kind, text, node?}], took}=. Times are seconds since it was set off, below 0 while fires burn before. =struck= has every panel that breaks, also those that nothing hit; =burnt= is whether a fire burnt when it was set off, =burns= whether it does at the end; =debris= counts pieces of what is destructible. =kind= is =armed=, =goes-off=, =exploded=, =ended= (smoke), =broke=, =struck=, =out=, =again=, =caught=, =starved=, =burnt-out=, =cells= (of a =fire3d=), =thrown= or =debris=; at most 400 events are kept.
+
 ** Foot methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-foot

@@ -223,6 +223,7 @@ test-cartridge /cartridge/barrels
 test-trajectory /trajectory/table
 test-trajectory /trajectory/wind
 test-action /action/pistol
+test-action-belt /action-belt/burst
 test-barrel /barrel/heat
 test-aim /aim/recoil
 test-tire /tire/published
@@ -559,6 +560,11 @@ test-terminal /terminal/gelatine
 test-terminal /terminal/armour
 test-flame-room /flame-room/burn
 test-flame-room /flame-room/flashover
+test-snuff /snuff/charge
+test-explosives /explosives/casing
+test-explosives /explosives/blowout
+test-quench /quench/cribs
+test-quench /quench/liquids
 test-wound /wound/gelatine
 test-wound /wound/before
 test-blood /blood/drops

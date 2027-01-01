@@ -1,0 +1,13 @@
+# bottle-brown.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Brown glass.
+version: 1
+name: bottle-brown
+base_color: [0.09, 0.035, 0.01, 1]
+metallic: 0.0
+roughness: 0.12
+porosity: 0
+rain_drops: 1

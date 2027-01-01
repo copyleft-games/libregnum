@@ -109,6 +109,7 @@ libregnum/
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet; HairStyle (.hair.yaml), GroomMotion (hair that swings), coat-water3d
 │   ├── soft/                 # SoftWorld: SoftRods, SoftBody, SoftSpring, SoftFilling, SoftFluff, SoftNet; rod3d, spring3d, softbody3d, cushion3d, inflatable3d
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
+│   ├── explosive/            # LrgSnuffFire (blasts that blow fires out), LrgCasing (fragments), grenade3d, smoke3d, LrgBlowoutSpec + blowout3d (burning wells), fire fighting
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
 │   ├── mod/                  # ModManifest, Mod, ModLoader, Modable interface, Providers
 │   ├── debug/                # Profiler, DebugConsole, DebugOverlay, Inspector
@@ -669,11 +670,24 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - Editor: `src/editor/lrg-editor-fire.c`, `-fire-run.c` (a job that steps a copy of the level on its thread, made with `_lrg_level_instantiate_3d_aside()`; a component that a fire needs goes into `stay[]` there), panel `src/editor/ui/lrg-editor-fire-panel.c`, test `test-editor-app-fire`.
 - `--mute` and `--self-test` of an example take the entity called `Air` away (it carries sound): never put an `air-flow3d` on it.
 
+### Explosives and Fire Fighting (0.55)
+
+`src/explosive/`; docs: `docs/modules/explosive/`, `docs/guides/grenades.org`; tests `test-snuff`, `test-explosives`, `test-quench`; examples `smoke-screen`, `oil-well` (`data/make-explosives.py --check` must be clean).
+
+- Scope: effects and published numbers for a game. Never add how such things are made.
+- Whether a fire goes out is asked of `lrg_snuff_blast()` only; `_lrg_flame_level_burst()` is the picture of it and decides nothing.
+- A fire that only smokes has `LrgFlameFuel.heat` 0; unburnt oil that is seen has `mist`. `lrg_flame_set_lit()` keeps gas from burning: a snuffed well feeds hot remains with new gas otherwise.
+- Threads of bullets are drawn into smoke by `lrg-smoke-threads.c`, for both solvers. A hole in thick smoke is seen only because its inside is shaded.
+- Lamps of the engine do not fall off by the square: `shine` of large fires by day is 0.1.
+- A test level needs `shapes` on its floor (grenades), and a floor at all (else waves go under walls).
+- Editor: `src/editor/lrg-editor-blast.c`, `-blast-run.c` (a job, as that of fire: what a blast needs goes into `stays[]` there), panel `src/editor/ui/lrg-editor-explosives-panel.c`, test `test-editor-app-blast`. What a `grenade3d` puts on its entity is written down again in `fill_grenade()`; the rings are in `draw_blast()` of `lrg-editor-air.c`.
+
 ### Firearms (0.52)
 
 `src/firearm/`; docs: `docs/modules/firearm/`; guns: `data/firearms/` (generators `make-*.py`, `--check` must be clean); examples `examples/brass.c`, `examples/dirty-gun.c`; loads: `data/cartridges/`, `data/projectiles/`.
 
 - `firearm3d` drives the `air-gun3d` on an entity below it (`src/air/lrg-air-gun-component-private.h`); an `air-gun3d` alone must stay as before 0.52, to the bit.
+- A belt (0.55, `src/firearm/lrg-firearm-belt.c`) is only seen; the action knows its state (`LrgActionReading.belt`, `link`). `/action-belt/unchanged` holds hashes of all older guns: they must not change.
 - What moves in a model is where the masses of `LrgAction` are. Never pose a part by hand: name it under `parts:` in the `*.firearm.yaml`.
 - `let_fly()` marks a shot as ended at its start and says otherwise only at its end: every early return means that something stopped it.
 - The gun is placed first (sights between eye and target, butt in the shoulder), then the hands go to `GripRight`, `GripLeft`, `GripSlide`, `GripMagazine`; look at a new gun with `shooter3d` before calling it done.

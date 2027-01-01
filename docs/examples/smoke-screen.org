@@ -1,0 +1,41 @@
+#+title: Smoke Screen
+#+description: examples/smoke-screen.c: a smoke grenade, a belt-fed gun through its smoke, and a hand grenade in it
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Smoke Screen
+:PROPERTIES:
+:CUSTOM_ID: smoke-screen
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Smoke Screen
+#+end_quote
+
+A tin is thrown and smokes. A belt-fed gun in 7.62 mm swings across the cloud at 800 rounds a minute: each bullet punches a hole that one sees through, and that widens, twists and closes. Then a hand grenade goes off in the smoke and opens a clearing, which the smoke of the tin fills again.
+
+[[file:images/smoke-screen.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: smoke-screen-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/smoke-screen
+build/release/examples/smoke-screen --film smoke-screen.mp4
+build/release/examples/smoke-screen --self-test
+#+end_src
+
+** What to look at
+:PROPERTIES:
+:CUSTOM_ID: smoke-screen-look
+:END:
+- =data/smoke-screen.rlevel=, written by =data/make-explosives.py=, with the prefabs of =data/explosives/=.
+- =step_screen()=: throws two =grenade3d=, holds the trigger of a =firearm3d= (=machine-gun-762= on its tripod) for three bursts and swings it; time is ten times slower while there is something to see.
+- =check_screen()=: the shots went through the board behind the smoke, and pieces of the grenade through the one beside it.
+
+See [[file:../modules/explosive/smoke.org][Smoke]] and [[file:../modules/explosive/grenades.org][Grenades]].

@@ -1,0 +1,10 @@
+# water-cannon.mesh.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# See water-cannon.shape.yaml.
+shape: water-cannon.shape.yaml
+cell-size: 0.007
+simplify: 0.000280
+simplify-shading: 12

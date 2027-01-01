@@ -17,10 +17,11 @@
 A shot is worked out once, and everything else follows from it: how fast the bullet leaves, how far the slide goes, whether the next cartridge comes up, how hard the hands are pushed.
 
 - [[file:cartridge.org][Cartridges]]: =LrgCartridge=, pressure and speed by the length of the barrel
-- [[file:action.org][Actions]]: =LrgAction=, slides, bolts and drums as masses on springs, and how they jam
+- [[file:action.org][Actions]]: =LrgAction=, slides, bolts, drums and belts as masses on springs, and how they jam
 - [[file:barrel.org][Heat, dirt and wear]]: =LrgBarrelHeat= and =LrgFirearmDirt=
 - [[file:trajectory.org][Trajectories]]: drag, drop, wind and tracers
 - [[file:firearm.org][Guns in files and levels]]: =*.firearm.yaml= and =firearm3d=
+- [[file:firearm.org::#firearm-file-machine-gun][The machine gun]]: a belt, links and an open bolt
 - [[file:shooter.org][Shooters]]: =shooter3d=, hands on the gun, recoil and sway, and =LrgAim=
 - [[file:projectiles.org][What a bullet is made of]]: cores, hollow noses, incendiaries; steel, stone, water, sand
 - [[file:systems.org][What can be switched off]]: five switches, and what takes their place

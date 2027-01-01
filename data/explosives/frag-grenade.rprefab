@@ -1,0 +1,15 @@
+# frag-grenade.rprefab - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A round hand grenade. Give it a speed with lrg_grenade_component_throw().
+type: prefab
+name: frag-grenade
+nodes:
+  - name: FragGrenade
+    visual: {kind: mesh_asset, asset: explosives/frag-grenade.mesh.yaml, material: explosives/olive.rmat}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.4, friction: 0.6, restitution: 0.25, linear-damping: 0.05, angular-damping: 1.8}}
+      - {type: collider3d, props: {kind: capsule, radius: 0.032, half-height: 0.006}}
+      - {type: grenade3d, props: {kind: fragmentation}}

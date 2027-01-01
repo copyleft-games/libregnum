@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum firearm
 #+created: 2026-12-31T02:00:00-05:00
-#+updated: 2026-12-31T02:00:00-05:00
-#+version: 0.52
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.55
 
 * Slides, bolts and jams
 :PROPERTIES:
@@ -82,6 +82,41 @@ main (void)
 
 A slide that gets back to the ejector and not behind the magazine closes on an empty chamber: that is no jam, only a click.
 
+** Belts and open bolts
+:PROPERTIES:
+:CUSTOM_ID: firearm-action-belt
+:END:
+Since 0.55, for guns that a shot works (=blowback=, =recoil=, =gas=). Both are off unless a file or a spec says so, and guns without them do what they did, to the bit.
+
+| =LrgActionSpec= | |
+|-----------------+-|
+| =open_bolt= | the bolt waits at the back with an empty chamber. The trigger lets it go: it feeds, locks and fires at once. Let go of the trigger, and it is caught at the back again, after the shot that it was on its way to |
+| =belt= | cartridges hang in a belt of =capacity=, 200 at the most. The bolt pulls it on by one each time it goes back |
+| =pulls= | N that the belt hangs with; that much work for each cartridge comes from the bolt |
+
+#+begin_src c
+/* fires some cartridges out of a belt, and tells how many links have fallen */
+static guint
+fire_burst (LrgAction *gun,
+            gdouble    seconds)
+{
+	guint links = 0;
+	guint i;
+
+	lrg_action_set_trigger (gun, TRUE);
+	for (i = 0; i < (guint) (seconds * 1000.0); i++)
+		if (lrg_action_step (gun, 1e-3) & LRG_ACTION_EVENT_LINK)
+			links++;
+	lrg_action_set_trigger (gun, FALSE);
+	return links;
+}
+#+end_src
+
+- =LrgActionReading= has =belt=, how far the next cartridge is from where it is taken out (1 for all of the way, 0 for there), and =link=, whether an empty link lies in the tray. The next cartridge pushes that out: =LRG_ACTION_EVENT_LINK=. The last one goes when a new belt is laid in.
+- =left= is what still hangs in the belt. At its end the bolt closes on nothing: =LRG_ACTION_EVENT_CLICK=. =lrg_action_get_remedy()= then says =insert= (4 s with a belt) and =rack=. There is nothing to drop.
+- No cartridge lies in a hot chamber, so none goes off by itself between bursts.
+- It jams by the same causes. Too little gas, dirt or a belt that hangs too heavily: the bolt does not get behind the next one and closes on nothing. =not-closed= is put right by =rack= here, for whoever pushed the bolt shut would fire it.
+
 ** How it is just now
 :PROPERTIES:
 :CUSTOM_ID: firearm-action-state
@@ -102,6 +137,7 @@ A slide that gets back to the ejector and not behind the magazine closes on an e
 - Weights, ways and springs are those of common guns, as makers of parts sell them.
 - A slide in .45 goes 6.6 m/s; 6 to 7.6 are measured.
 - The forces to strip and to close, the energy of the hammer, how an ejector throws, and how fast cartridges come up are guesses.
+- At a quarter of the way to =feeds= the bolt takes the belt along, and cartridges in it are 1.22 widths of a case apart: guesses.
 - Steps inside are 50 us, so the size of yours changes nothing. It is an =LrgSimStateful=, 0.02 ms a step while it moves and nothing at rest.
 
 ** More functions

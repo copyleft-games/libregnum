@@ -1,0 +1,36 @@
+# crate.shape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A wooden box with a lid.
+version: 1
+shape:
+  type: union
+  smooth: 0.0015
+  children:
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, -0.0975, 0.139]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, -0.0975, -0.139]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [0.209, -0.0975, 0]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [-0.209, -0.0975, 0]}
+    - {type: box, size: [0.44, 0.020, 0.066], round: 0.002, location: [0, 0.140, -0.1050]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, -0.0325, 0.139]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, -0.0325, -0.139]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [0.209, -0.0325, 0]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [-0.209, -0.0325, 0]}
+    - {type: box, size: [0.44, 0.020, 0.066], round: 0.002, location: [0, 0.140, -0.0350]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, 0.0325, 0.139]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, 0.0325, -0.139]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [0.209, 0.0325, 0]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [-0.209, 0.0325, 0]}
+    - {type: box, size: [0.44, 0.020, 0.066], round: 0.002, location: [0, 0.140, 0.0350]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, 0.0975, 0.139]}
+    - {type: box, size: [0.44, 0.059, 0.022], round: 0.002, location: [0, 0.0975, -0.139]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [0.209, 0.0975, 0]}
+    - {type: box, size: [0.022, 0.059, 0.256], round: 0.002, location: [-0.209, 0.0975, 0]}
+    - {type: box, size: [0.44, 0.020, 0.066], round: 0.002, location: [0, 0.140, 0.1050]}
+    - {type: box, size: [0.050, 0.262, 0.018], round: 0.002, location: [-0.17, 0, -0.156]}
+    - {type: box, size: [0.050, 0.262, 0.018], round: 0.002, location: [-0.17, 0, 0.156]}
+    - {type: box, size: [0.050, 0.262, 0.018], round: 0.002, location: [0.17, 0, -0.156]}
+    - {type: box, size: [0.050, 0.262, 0.018], round: 0.002, location: [0.17, 0, 0.156]}
+    - {type: box, size: [0.40, 0.24, 0.25], location: [0, -0.01, 0]}

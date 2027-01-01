@@ -11,6 +11,7 @@
 
 #include <math.h>
 
+#include "../air/lrg-smoke-threads-private.h"
 #include "lrg-flame.h"
 
 G_BEGIN_DECLS
@@ -49,6 +50,15 @@ typedef struct
 	gdouble joules;
 } FlamePush;
 
+typedef struct
+{
+	gfloat point[3];
+	gfloat radius;
+	gfloat lasts;       /* s until it is so wide */
+	gfloat keeps;       /* the share of what was in it that is still seen */
+	gfloat age;
+} FlameHole;
+
 /* What all flames of one card share */
 typedef struct
 {
@@ -78,12 +88,17 @@ struct _LrgFlame
 	GArray          *burners;        /* FlameBurner */
 	GArray          *solids;         /* FlameSolid */
 	GArray          *pushes;         /* FlamePush */
+	GArray          *holes;          /* FlameHole */
+	GArray          *threads;        /* SmokeThread */
 	gboolean         solids_new;
 	guint8          *shut;           /* of each cell: 0 for air */
 	gfloat           wind[3];
 	gfloat           wind_was[3];
 	gboolean         fresh;          /* nothing was in it yet */
 	gboolean         offline;
+	gboolean         unlit;
+	gboolean         shaded;         /* its smoke throws shadows on itself: large clouds by day */
+	gfloat           spreads;        /* s that the flame still runs through what was there */
 
 	LrgGpuTexture3D *v;              /* through the lower faces of each cell, m/s */
 	LrgGpuTexture3D *w;

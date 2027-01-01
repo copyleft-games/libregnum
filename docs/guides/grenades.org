@@ -1,0 +1,83 @@
+#+title: Grenades, Smoke and a Burning Well
+#+description: From a thrown tin to a wheelbarrow of TNT
+#+authors: Zach Podbielniak
+#+categories: libregnum guide
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Grenades, Smoke and a Burning Well
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *Guides* > Grenades
+#+end_quote
+
+Each step is a level or some lines of code. The pages of the [[file:../modules/explosive/index.org][module]] have the laws and the limits. The [[file:../editor/explosives.org][panel Explosives]] of the editor makes a node such a thing, says how far it gets, and works out what happens when it goes off.
+
+** 1. Throw one
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades-throw
+:END:
+#+begin_src yaml
+materials: {breaking: on, flames: on}
+nodes:
+  - name: Floor
+    transform: {location: [0, -0.5, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 60, size_y: 1, size_z: 60}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [30, 0.5, 30]}]}
+  - name: Grenade
+    transform: {location: [0, 1.7, 0]}
+    prefab: {source: explosives/frag-grenade.rprefab, storage: reference}
+#+end_src
+
+A floor needs a shape, or the grenade falls through it. =lrg_grenade_component_throw()= with 12 to 18 m/s is a throw.
+
+** 2. Give it something to hit
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades-board
+:END:
+A board with =failure-panel3d= has holes where pieces went through; its signal =struck= tells each. People with =wounds3d= are hit as by bullets.
+
+** 3. Hide
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades-smoke
+:END:
+=explosives/smoke-grenade.rprefab=, and an =air-flow3d= for a wind. Shoot through it: with =flames= on every bullet leaves a thread.
+
+** 4. Burn something, and blow it out
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades-out
+:END:
+#+begin_src yaml
+- name: Pool
+  transform: {location: [0, 0.05, 0]}
+  components:
+    - {type: flame3d, props: {kind: petrol, watts: 200000, radius: 0.35}}
+- name: Charge
+  transform: {location: [2, 0.2, 0]}
+  components:
+    - {type: air-charge3d, props: {mass: 3, fuse: 5, on-ground: true}}
+#+end_src
+
+Try 0.3 kg: the flames duck and come back. =lrg_snuff_get_charge()= says what it takes.
+
+** 5. The well
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades-well
+:END:
+=blowout3d= with =lit: true=, some minutes of fire, then a charge: it goes out and lights again, for its steel glows. Cool it with =lrg_blowout_component_cool()= or a [[file:../modules/explosive/firefighting.org][hose]] first. That is [[file:../examples/oil-well.org][examples/oil-well.c]].
+
+** When something does not work
+:PROPERTIES:
+:CUSTOM_ID: guide-grenades-trouble
+:END:
+| What | Why |
+|------+-----|
+| the grenade falls for ever | =physics: {body: static}= of the floor has no =shapes= |
+| no pieces | =fragments: off=, or the charge names no =casing= |
+| the ball of fire is a plain sphere | =flames= is not on, or the card cannot compute |
+| a wall does not shield | the wave goes under it where there is no floor, or =walls= of the charge is 0 |
+| the fire burns on | too little: ask =lrg_snuff_blast()= for =way= and =needs_way= |
+| it is out and burns again | something hot: =LrgSnuffing.again=, or a fire beside it |

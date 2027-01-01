@@ -42,6 +42,8 @@ G_GNUC_INTERNAL void editor_server_register_foot (LrgEditorServer *self);
 G_GNUC_INTERNAL void editor_server_register_firearm (LrgEditorServer *self);
 /* lrg-editor-fire.c: fire.*. */
 G_GNUC_INTERNAL void editor_server_register_fire (LrgEditorServer *self);
+/* lrg-editor-blast.c: blast.*. */
+G_GNUC_INTERNAL void editor_server_register_blast (LrgEditorServer *self);
 /* lrg-editor-server-bench.c: substance.*. */
 G_GNUC_INTERNAL void editor_server_register_bench (LrgEditorServer *self);
 G_GNUC_INTERNAL void editor_server_register_hair (LrgEditorServer *self);

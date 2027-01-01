@@ -2542,6 +2542,7 @@ register_builtin (LrgEditorServer *self)
 	editor_server_register_foot (self);
 	editor_server_register_firearm (self);
 	editor_server_register_fire (self);
+	editor_server_register_blast (self);
 	editor_server_register_bench (self);
 	editor_server_register_hair (self);
 }

@@ -791,6 +791,14 @@ PUBLIC_HEADERS := \
 	src/flame/lrg-open-air.h \
 	src/flame/lrg-shimmer-component.h \
 	src/flame/lrg-wisp-component.h \
+	src/explosive/lrg-snuff.h \
+	src/explosive/lrg-casing.h \
+	src/explosive/lrg-blowout.h \
+	src/explosive/lrg-smoke-component.h \
+	src/explosive/lrg-grenade-component.h \
+	src/explosive/lrg-blowout-component.h \
+	src/explosive/lrg-quench.h \
+	src/explosive/lrg-sprayer-component.h \
 	src/flame/lrg-flame-sound.h \
 	src/firearm/lrg-cartridge.h \
 	src/firearm/lrg-trajectory.h \
@@ -2102,6 +2110,7 @@ SOURCES := \
 	src/air/lrg-air-smoke.c \
 	src/air/lrg-air-smoke-gpu.c \
 	src/air/lrg-air-smoke-draw.c \
+	src/air/lrg-smoke-threads.c \
 	src/air/lrg-air-flow-component.c \
 	src/air/lrg-air-smoke-component.c \
 	src/air/lrg-air-pane-component.c \
@@ -2260,6 +2269,16 @@ SOURCES := \
 	src/flame/lrg-shimmer-component.c \
 	src/flame/lrg-wisp-component.c \
 	src/flame/lrg-flame-plume.c \
+	src/explosive/lrg-snuff.c \
+	src/explosive/lrg-casing.c \
+	src/explosive/lrg-blowout.c \
+	src/explosive/lrg-snuff-level.c \
+	src/explosive/lrg-smoke-component.c \
+	src/explosive/lrg-casing-level.c \
+	src/explosive/lrg-grenade-component.c \
+	src/explosive/lrg-blowout-component.c \
+	src/explosive/lrg-quench.c \
+	src/explosive/lrg-sprayer-component.c \
 	src/flame/lrg-flame-sound.c \
 	src/firearm/lrg-cartridge.c \
 	src/firearm/lrg-cartridge-mesh.c \
@@ -2269,6 +2288,7 @@ SOURCES := \
 	src/firearm/lrg-firearm.c \
 	src/firearm/lrg-muzzle-flash.c \
 	src/firearm/lrg-firearm-look.c \
+	src/firearm/lrg-firearm-belt.c \
 	src/firearm/lrg-firearm-systems.c \
 	src/firearm/lrg-aim.c \
 	src/firearm/lrg-firearm-component.c \
@@ -3192,6 +3212,8 @@ SOURCES += \
 	src/editor/lrg-editor-firearm.c \
 	src/editor/lrg-editor-fire.c \
 	src/editor/lrg-editor-fire-run.c \
+	src/editor/lrg-editor-blast.c \
+	src/editor/lrg-editor-blast-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
@@ -3296,6 +3318,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-firearm-panel.h \
 	src/editor/ui/lrg-editor-fire-panel.h \
+	src/editor/ui/lrg-editor-explosives-panel.h \
 	src/editor/ui/lrg-editor-foot-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-hair-panel.h \
@@ -3376,6 +3399,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \
 	src/editor/ui/lrg-editor-fire-panel.c \
+	src/editor/ui/lrg-editor-explosives-panel.c \
 	src/editor/ui/lrg-editor-foot-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
 	src/editor/ui/lrg-editor-hair-panel.c \
@@ -4619,7 +4643,7 @@ endif
 		$(INSTALL_DATA) data/vehicles/$$d/* $(DESTDIR)$(DATADIR)/libregnum/vehicles/$$d/ || exit 1; \
 	done
 	# Guns, each with a folder of its meshes, and what they are loaded with
-	for d in common pistol-1911 pistol-9mm revolver-357 rifle-308 rifle-50 rifle-556 shotgun-12; do \
+	for d in common machine-gun-762 pistol-1911 pistol-9mm revolver-357 rifle-308 rifle-50 rifle-556 shotgun-12; do \
 		$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d; \
 		$(INSTALL_DATA) data/firearms/$$d/* $(DESTDIR)$(DATADIR)/libregnum/firearms/$$d/ || exit 1; \
 	done

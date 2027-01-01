@@ -793,6 +793,9 @@ outflow_rows (guint    first,
 					if (c[k] > 0)
 						sum -= self->g[k][i - s[k]] * self->u[k][i - s[k]];
 				}
+				for (k = 0; k < job->n_balls; k++)
+					if (job->balls[k].swells != 0.0f)
+						sum -= self->volume[i] * self->h * job->balls[k].swells * in_ball (&job->balls[k], (gfloat) c[0] + 0.5f, (gfloat) c[1] + 0.5f, (gfloat) c[2] + 0.5f);
 				self->rhs[i] = self->volume[i] > 0.0f ? sum : 0.0f;
 			}
 }
@@ -1408,7 +1411,8 @@ add_ball (LrgAirSmoke *self,
           const gfloat *velocity,
           gfloat       blend,
           gfloat       smoke,
-          gfloat       joules)
+          gfloat       joules,
+          gfloat       volume)
 {
 	SmokeBall ball;
 	gfloat    origin[3];
@@ -1447,6 +1451,7 @@ add_ball (LrgAirSmoke *self,
 	/* a grain of soot in each cubic centimetre is black enough */
 	ball.smoke = CLAMP (smoke / sum, -100.0f, 100.0f);
 	ball.heat = CLAMP (joules / (1.2f * 1005.0f * sum), -200.0f, SMOKE_HOTTEST);
+	ball.swells = CLAMP (volume / sum, -120.0f, 400.0f);
 	g_array_append_val (balls, ball);
 	return TRUE;
 }
@@ -1490,7 +1495,7 @@ burn_cell (const gdouble *position,
 		return;
 	/* how many are taken in this step stands for all */
 	share = job->dt * (gfloat) job->n / (gfloat) ((job->n + job->stride - 1u - (job->stride - job->self->turn % job->stride) % job->stride) / job->stride);
-	(void) add_ball (job->self, job->balls, at, 0.45f, NULL, 0.0f, job->self->fire_smoke * share, job->self->fire_watts * share);
+	(void) add_ball (job->self, job->balls, at, 0.45f, NULL, 0.0f, job->self->fire_smoke * share, job->self->fire_watts * share, 0.0f);
 }
 
 static gboolean
@@ -1530,6 +1535,106 @@ find_room (LrgAirSmoke  *self,
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* What swells in this step. */
+static void
+add_bursts (LrgAirSmoke *self,
+            GArray      *balls,
+            gfloat       dt)
+{
+	guint i;
+
+	for (i = self->bursts->len; i > 0; i--)
+	{
+		SmokeBurst  *burst = &g_array_index (self->bursts, SmokeBurst, i - 1u);
+		const gfloat now = burst->left > dt ? burst->volume * dt / burst->left : burst->volume;
+
+		(void) add_ball (self, balls, burst->point, burst->radius, NULL, 0.0f, 0.0f, 0.0f, now / dt);
+		/* as fast as it comes out of the ball: the passes of the smoke go by it */
+		self->fastest = MAX (self->fastest, 1.5f * fabsf (now) / dt / (4.0f * (gfloat) G_PI * burst->radius * burst->radius));
+		burst->volume -= now;
+		burst->left -= dt;
+		if (!(burst->left > 0.0f))
+			g_array_remove_index (self->bursts, i - 1u);
+	}
+}
+
+/* The threads get older; a new one takes air along, once. */
+static void
+add_wakes (LrgAirSmoke *self,
+           GArray      *balls,
+           gfloat       dt)
+{
+	guint i, j, k;
+
+	_lrg_smoke_threads_step (self->wakes, NULL, dt);
+	for (i = self->wakes->len; i > 0; i--)
+	{
+		SmokeThread *wake = &g_array_index (self->wakes, SmokeThread, i - 1u);
+
+		if (wake->dragged)
+			continue;
+		wake->dragged = TRUE;
+		/* what the drag leaves in the air: half rho A Cd v for each metre, shared by the air of
+		 * a cell across; 0.3 and 700 m/s stand for all bullets */
+		for (j = 0; j < 8u && balls->len + 12u < SMOKE_SOURCES; j++)
+		{
+			gfloat       at[3], goes[3], length = 0.0f;
+			const gfloat much = MIN (0.5f * 0.3f * (gfloat) G_PI * wake->radius * wake->radius * 700.0f / (self->h * self->h), 3.0f);
+
+			for (k = 0; k < 3; k++)
+			{
+				goes[k] = wake->to[k] - wake->from[k];
+				length += goes[k] * goes[k];
+				at[k] = wake->from[k] + goes[k] * ((gfloat) j + 0.5f) / 8.0f;
+			}
+			for (k = 0; k < 3; k++)
+				goes[k] *= much / sqrtf (MAX (length, 1e-6f));
+			(void) add_ball (self, balls, at, 1.2f * self->h, goes, 0.5f, 0.0f, 0.0f, 0.0f);
+		}
+	}
+}
+
+void
+lrg_air_smoke_burst (LrgAirSmoke  *self,
+                     const gfloat *point,
+                     gfloat        radius,
+                     gfloat        volume,
+                     gfloat        seconds)
+{
+	SmokeBurst burst;
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self));
+	g_return_if_fail (point != NULL);
+	if (!are_numbers (point) || !(radius > 0.0f) || !isfinite (radius) || !isfinite (volume) || !(seconds > 0.0f) || !isfinite (seconds) || self->bursts->len >= 16u)
+		return;
+	memcpy (burst.point, point, sizeof burst.point);
+	burst.radius = radius;
+	burst.volume = volume;
+	burst.left = seconds;
+	g_array_append_val (self->bursts, burst);
+}
+
+void
+lrg_air_smoke_wake (LrgAirSmoke  *self,
+                    const gfloat *from,
+                    const gfloat *to,
+                    gfloat        radius)
+{
+	gfloat low[3], high[3];
+
+	g_return_if_fail (LRG_IS_AIR_SMOKE (self));
+	g_return_if_fail (from != NULL && to != NULL);
+	lrg_air_smoke_get_box (self, low, high, NULL);
+	_lrg_smoke_threads_add (self->wakes, low, high, from, to, radius);
+}
+
+guint
+lrg_air_smoke_get_n_wakes (LrgAirSmoke *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_SMOKE (self), 0);
+	return self->wakes->len;
 }
 
 void
@@ -1577,7 +1682,7 @@ lrg_air_smoke_step (LrgAirSmoke *self,
 		if (source->id == 0 && self->moving != NULL && !is_inside (self, source->point))
 			continue;
 		if (!add_ball (self, balls, source->point, source->radius, source->velocity, source->blows ? 1.0f : 0.0f,
-		               source->owed_smoke, source->owed_heat))
+		               source->owed_smoke, source->owed_heat, 0.0f))
 			break;
 		/* the room gets it too */
 		if (!source->seen && find_room (self, state, source->point, &air) && !air.outside)
@@ -1632,8 +1737,10 @@ lrg_air_smoke_step (LrgAirSmoke *self,
 		gfloat radius = _lrg_air_state_get_mover (state, i, center, velocity);
 
 		if (radius > 0.5f * self->h)
-			(void) add_ball (self, balls, center, radius, velocity, 1.0f, 0.0f, 0.0f);
+			(void) add_ball (self, balls, center, radius, velocity, 1.0f, 0.0f, 0.0f, 0.0f);
 	}
+	add_bursts (self, balls, dt);
+	add_wakes (self, balls, dt);
 	if (self->backend == LRG_AIR_BACKEND_GPU)
 		_lrg_air_smoke_gpu_step (self, dt, (const SmokeBall *) (gpointer) balls->data, balls->len);
 	else
@@ -2310,6 +2417,8 @@ lrg_air_smoke_finalize (GObject *object)
 	g_array_unref (self->patches);
 	g_array_unref (self->openings);
 	g_array_unref (self->sources);
+	g_array_unref (self->bursts);
+	g_array_unref (self->wakes);
 	G_OBJECT_CLASS (lrg_air_smoke_parent_class)->finalize (object);
 }
 
@@ -2422,6 +2531,8 @@ lrg_air_smoke_init (LrgAirSmoke *self)
 	self->patches = g_array_new (FALSE, FALSE, sizeof (SmokeEdge));
 	self->openings = g_array_new (FALSE, FALSE, sizeof (guint32));
 	self->sources = g_array_new (FALSE, FALSE, sizeof (SmokeSource));
+	self->bursts = g_array_new (FALSE, FALSE, sizeof (SmokeBurst));
+	self->wakes = _lrg_smoke_threads_new ();
 	self->swirl = 0.15f;
 	self->mixing = 0.2f;
 	self->cooling = 0.3f;

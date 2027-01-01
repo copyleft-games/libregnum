@@ -29,6 +29,7 @@
 #include "../core/lrg-math3d.h"
 #include "../firearm/lrg-muzzle-flash-private.h"
 #include "lrg-air-gun-burst-private.h"
+#include "../flame/lrg-flame-level-private.h"
 #include "../flame/lrg-wisp-component.h"
 #include "lrg-air-gun-component-private.h"
 #include "lrg-air-sound-bus-private.h"
@@ -59,6 +60,7 @@ typedef struct
 	guint        body;         /* its body, once the contact sounds know it */
 	gboolean     known;
 	gboolean     rested;       /* has been on something */
+	gfloat       link[2];      /* m, width and length of a link; 0 for a case */
 } Casing;
 
 struct _LrgAirGunComponent
@@ -806,6 +808,33 @@ find_ground (LrgWorld3D   *world,
 	return NULL;
 }
 
+/* A bullet leaves a thread in the smoke of the level, where the system `flames` is on. */
+static void
+draw_thread (LrgAirGunComponent *self,
+             LrgWorld3D         *world,
+             const gfloat       *from,
+             const gfloat       *d,
+             gdouble             length,
+             gdouble             diameter)
+{
+	const gboolean       on = _lrg_flames_are_on (G_OBJECT (world));
+	LrgAirFlowComponent *air = on ? lrg_air_flow_component_find (world) : NULL;
+	FlameLevel          *flames = on ? _lrg_flame_level_of (world, FALSE) : NULL;
+	LrgAirSmoke         *smoke = air != NULL ? lrg_air_flow_component_get_smoke (air) : NULL;
+	gfloat               to[3];
+	guint                k;
+
+	(void) self;
+	if ((smoke == NULL && flames == NULL) || !(length > 0.0))
+		return;
+	for (k = 0; k < 3; k++)
+		to[k] = from[k] + d[k] * (gfloat) length;
+	if (smoke != NULL)
+		lrg_air_smoke_wake (smoke, from, to, 0.5f * (gfloat) MAX (diameter, 1e-3));
+	if (flames != NULL)
+		_lrg_flame_level_thread (flames, from, to, 0.5f * (gfloat) MAX (diameter, 1e-3));
+}
+
 /* From where it is to where it stops.  @first: m to the first thing; whether the level, and
  * the gun in it, are still there. */
 static gboolean
@@ -915,6 +944,7 @@ let_fly (LrgAirGunComponent  *self,
 				const gdouble to = CLAMP (along - radius, 0.0, MIN (length, wet));
 				const gdouble through = MIN (MAX (along + radius - to, 0.0), MIN (length, wet) - to) + 1e-4;
 
+				draw_thread (self, world, shot.from, d, to + through, shot.flight.load.diameter);
 				g_signal_emit (self, signals[SIGNAL_FLIES], 0, &shot.flight, shot.from, to + through, shot.time);
 				if (!still_there (self, world, entity))
 					return FALSE;
@@ -948,6 +978,7 @@ let_fly (LrgAirGunComponent  *self,
 				shot.left -= through;
 				continue;
 			}
+			draw_thread (self, world, shot.from, d, MIN (length, wet), shot.flight.load.diameter);
 			g_signal_emit (self, signals[SIGNAL_FLIES], 0, &shot.flight, shot.from, MIN (length, wet), shot.time);
 			if (!still_there (self, world, entity))
 				return FALSE;
@@ -1494,6 +1525,7 @@ fly (LrgAirGunComponent *self,
 		if (!(left > 1e-3))
 			break;
 		met = cast (world, physics, from, d, left, bounce == 0 ? shooter : G_MAXUINT, &hit);
+		draw_thread (self, world, from, d, met ? (gdouble) hit.fraction : left, load.diameter);
 		if (_lrg_wound_world_peek (world) != NULL && !_lrg_air_net_is_guest (world))
 		{
 			load.speed = v;
@@ -1944,6 +1976,13 @@ introduce_casings (LrgAirGunComponent *self,
 		as.size = lrg_shot_profile_get (self->profile, "casing-diameter") * 1e-3;
 		as.length = lrg_shot_profile_get (self->profile, "casing-length") * 1e-3;
 		as.wall = lrg_shot_profile_get (self->profile, "casing-wall") * 1e-3;
+		if (casing->link[0] > 0.0f)
+		{
+			lrg_impact_init (&as, LRG_IMPACT_BODY_CASING, LRG_IMPACT_MATERIAL_METAL, LRG_IMPACT_MATERIAL_CONCRETE);
+			as.size = (gdouble) casing->link[0];
+			as.length = (gdouble) casing->link[1];
+			as.wall = 0.6e-3;
+		}
 		lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), casing->body, &as);
 	}
 }
@@ -2848,6 +2887,32 @@ _lrg_air_gun_component_shoot (LrgAirGunComponent *self,
 	return still_there (self, world, entity);
 }
 
+gboolean
+_lrg_air_gun_component_fragment (LrgAirGunComponent *self,
+                                 const LrgLoad      *load,
+                                 gdouble             reach,
+                                 const gfloat       *from,
+                                 const gfloat       *way,
+                                 guint               shooter,
+                                 gdouble             time,
+                                 gboolean            heard)
+{
+	LrgEntity3D                  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D                   *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	g_autoptr(LrgAirGunComponent) keep = g_object_ref (self);
+	g_autoptr(LrgEntity3D)        keep_entity = NULL;
+	g_autoptr(LrgWorld3D)         keep_world = NULL;
+
+	if (world == NULL)
+		return FALSE;
+	keep_entity = g_object_ref (entity);
+	keep_world = g_object_ref (world);
+	load_profile (self);
+	lrg_shot_profile_set (self->profile, "bullet-reach", reach);
+	(void) fly_balanced (self, world, entity, lrg_air_sound_bus_get (world), rules_anyway (self, world), load, from, way, time, shooter, heard);
+	return still_there (self, world, entity);
+}
+
 guint
 _lrg_air_gun_component_get_flying (LrgAirGunComponent *self,
                                    guint               index,
@@ -2895,7 +2960,12 @@ _lrg_air_gun_component_throw (LrgAirGunComponent *self,
 	for (k = 0; k < 3; k++)
 		at[k] = what->at[k] - 0.5f * what->length * m[8 + k];
 	casing = g_new0 (Casing, 1);
-	casing->entity = lrg_entity3d_new_with_name ("Casing");
+	casing->entity = lrg_entity3d_new_with_name (what->link ? "Link" : "Casing");
+	if (what->link)
+	{
+		casing->link[0] = 2.0f * what->radius;
+		casing->link[1] = what->length;
+	}
 	lrg_entity3d_set_position (casing->entity, at);
 	lrg_entity3d_set_rotation (casing->entity, turn);
 	lrg_entity3d_set_position (what->look, middle);

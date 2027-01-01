@@ -1,0 +1,13 @@
+# barrow-green.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Paint of a wheelbarrow.
+version: 1
+name: barrow-green
+base_color: [0.045, 0.16, 0.075, 1]
+metallic: 0.15
+roughness: 0.42
+porosity: 0
+rain_drops: 1

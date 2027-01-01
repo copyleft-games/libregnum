@@ -1,0 +1,96 @@
+#+title: Explosives from Scripts
+#+description: Python, JavaScript and Lua
+#+authors: Zach Podbielniak
+#+categories: libregnum explosive
+#+created: 2026-12-31T16:00:00-05:00
+#+updated: 2026-12-31T16:00:00-05:00
+#+version: 0.55
+
+* Explosives from Scripts
+:PROPERTIES:
+:CUSTOM_ID: explosive-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Explosives]]* > Scripts
+#+end_quote
+
+The components are GObjects as all others: their properties, signals and methods are there in every language of the engine. What is shown here are parts of =tests/fixtures/boom.*=, which a test runs.
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: explosive-scripting-python
+:END:
+#+begin_src python
+# -- throw it, and wait until it goes off
+grenade = world.find_by_name("Grenade").get_component(Lrg.GrenadeComponent.__gtype__)
+seconds = []
+grenade.connect("goes-off", lambda who: seconds.append(world.get_fixed_time()))
+assert grenade.throw([6.0, 4.0, 0.0])
+for _ in range(120):
+    world.step(STEP)
+assert seconds and grenade.has_gone_off()
+#+end_src
+
+#+begin_src python
+# -- light the well, and ask what it takes to blow it out
+well = world.find_by_name("Well").get_component(Lrg.BlowoutComponent.__gtype__)
+assert well.light()
+jet = Lrg.blowout_get_jet(well.get_spec(), well.get_state())
+fire = Lrg.snuff_fire_init(jet.watts, 0.18)
+near = Lrg.snuff_get_charge(fire, 3.0, Lrg.BlastBurst.GROUND)
+far = Lrg.snuff_get_charge(fire, 10.0, Lrg.BlastBurst.GROUND)
+assert 20.0 < near < far
+#+end_src
+
+#+begin_src python
+# -- how fast the pieces of a casing are
+known, casing = Lrg.casing_init("hand-grenade")
+assert known and 1500.0 < casing.get_speed("comp-b", 0.18) < 2500.0
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: explosive-scripting-js
+:END:
+#+begin_src js
+// -- a well that burns, and water on its steel
+const well = world.find_by_name('Well').get_component(Lrg.BlowoutComponent.$gtype);
+let by_steel = null;
+well.connect('caught', (who, again) => { by_steel = again; });
+check(well.light(), 'it does not light');
+well.cool(15);
+for (let i = 0; i < 60; i++)
+    world.step(STEP);
+check(by_steel === false && well.lit, 'it does not burn');
+#+end_src
+
+#+begin_src js
+// -- the flames are gone, the oil still comes
+well.put_out();
+check(!well.lit && well.get_state().out > 0, 'nothing came');
+#+end_src
+
+#+begin_src js
+// -- how long a flash blinds
+const [blind, deaf] = Lrg.grenade_get_flash(3, 0);
+check(blind > 1 && deaf > 1, `${blind} s`);
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: explosive-scripting-lua
+:END:
+Lua sets properties: =armed= of a =grenade3d= lights its fuse, =smoking= of a =smoke3d= starts it, =lit= of a =blowout3d= lights it.
+
+#+begin_src lua
+local time = 0
+
+function update(delta)
+  time = time + delta
+  if time > 0.5 then
+    tin.smoking = false          -- no more comes
+    well.lit = true              -- somebody dropped a match
+    boom_done = true
+  end
+end
+#+end_src

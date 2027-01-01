@@ -1,0 +1,23 @@
+# sand.texture.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: desert-sand
+seed: 12
+plane_size: 4.0
+height_scale: 0.030
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: here.position, scale: 1.1}}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 8}, inputs: {position: here.position, scale: 14}}
+  - {id: stones, type: cellular, params: {seed: 5}, inputs: {position: here.position, scale: 9, jitter: 0.95}}
+  - {id: is_stone, type: smoothstep, inputs: {edge0: 0.24, edge1: 0.14, x: stones.f1}}
+  - {id: some, type: smoothstep, inputs: {edge0: 0.50, edge1: 0.62, x: broad.out}}
+  - {id: stone, type: mul, inputs: {a: is_stone.out, b: some.out}}
+  - {id: sand, type: blend, inputs: {a: "#9a7a52", b: "#c4a478", t: fine.out}}
+  - {id: shade, type: blend, inputs: {a: sand.out, b: "#8a7050", t: broad.out}}
+  - {id: tone, type: blend, inputs: {a: shade.out, b: "#6e5f4c", t: stone.out}}
+  - {id: up, type: blend, inputs: {a: fine.out, b: "#ffffff", t: stone.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.93, metallic: 0.0, height: fine.out}}

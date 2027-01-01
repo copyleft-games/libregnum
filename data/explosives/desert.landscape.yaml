@@ -1,0 +1,26 @@
+# desert.landscape.yaml - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Stony desert with hills far off, for oil-well.rlevel.
+type: landscape
+name: desert
+seed: 23
+cells: 768
+cell-size: 1
+hills: 24
+hill-size: 420
+rim: 22
+calm: 60
+calm-border: 90
+clearing: 60
+field-size: 0
+woods: 0
+grass: 0
+wetness: 0
+grounds:
+  - {kind: grass, texture: sand.texture.yaml, size: 4.0}
+  - {kind: earth, texture: sand.texture.yaml, size: 4.0}
+  - {kind: gravel, texture: ../../examples/data/photoreal-game/gravel.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../../examples/data/photoreal-game/rock.texture.yaml, size: 6.0}

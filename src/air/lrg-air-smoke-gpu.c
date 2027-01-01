@@ -283,7 +283,8 @@ static const gchar *push_source =
 	"}\n";
 
 static const gchar *outflow_source =
-	HEAD V_IN C_IN
+	HEAD V_IN C_IN BALLS
+	"uniform float u_h;\n"
 	"layout(std430, binding = 1) writeonly buffer BB { float B[]; };\n"
 	"void main () {\n"
 	"	ivec3 c = ivec3 (gl_GlobalInvocationID);\n"
@@ -294,6 +295,8 @@ static const gchar *outflow_source =
 	"		int s[3] = int[3] (1, u_n.x, u_n.x * u_n.y);\n"
 	"		sum = dot (C[i].xyz, V[i].xyz);\n"
 	"		for (int k = 0; k < 3; k++) sum -= C[i - s[k]][k] * V[i - s[k]][k];\n"
+	"		for (int b = 0; b < u_balls; b++)\n"
+	"			if (balls[b].give.z != 0.0) sum -= C[i].w * u_h * balls[b].give.z * in_ball (b, vec3 (c) + 0.5);\n"
 	"	}\n"
 	"	B[i] = sum;\n"
 	"}\n";
@@ -982,6 +985,9 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 	for (i = 0; i < n_balls; i++)
 		if (balls[i].blend > 0.0f && cells * (fabsf (balls[i].velocity[0]) + fabsf (balls[i].velocity[1]) + fabsf (balls[i].velocity[2])) > 2.0f)
 			g->more = TRUE;
+	for (i = 0; i < n_balls; i++)
+		if (balls[i].swells != 0.0f)
+			g->more = TRUE;
 	if (n_balls > 0)
 	{
 		gfloat packed[SMOKE_SOURCES][12];
@@ -990,7 +996,7 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 		{
 			const gfloat b[12] = { balls[i].center[0], balls[i].center[1], balls[i].center[2], balls[i].radius,
 				                   balls[i].velocity[0], balls[i].velocity[1], balls[i].velocity[2], balls[i].blend,
-				                   balls[i].smoke, balls[i].heat, 0.0f, 0.0f };
+				                   balls[i].smoke, balls[i].heat, balls[i].swells, 0.0f };
 
 			memcpy (packed[i], b, sizeof b);
 		}
@@ -1021,6 +1027,8 @@ _lrg_air_smoke_gpu_step (LrgAirSmoke     *self,
 	lrg_gpu_program_set_int (g->program[P_PUSH], "u_balls", (gint) n_balls);
 	dispatch (self, P_PUSH, self->n);
 	lrg_gpu_buffer_bind (g->b, 1);
+	lrg_gpu_program_set_float (g->program[P_OUTFLOW], "u_h", self->h);
+	lrg_gpu_program_set_int (g->program[P_OUTFLOW], "u_balls", (gint) n_balls);
 	dispatch (self, P_OUTFLOW, self->n);
 	solve_pressure (self);
 	BIND_ALL

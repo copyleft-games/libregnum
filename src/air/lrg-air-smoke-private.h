@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "lrg-smoke-threads-private.h"
 #include "lrg-air-smoke.h"
 #include "lrg-air-flow-private.h"
 #include "lrg-air-poisson-private.h"
@@ -30,8 +31,18 @@ typedef struct
 	gfloat blend;                /* of the velocity, 0 .. 1 */
 	gfloat smoke;                /* kg/m3 that is added at its middle */
 	gfloat heat;                 /* K */
-	gfloat pad[2];
+	gfloat swells;               /* 1/s at its middle */
+	gfloat pad;
 } SmokeBall;
+
+/* Gas that swells, or draws together. */
+typedef struct
+{
+	gfloat point[3];
+	gfloat radius;
+	gfloat volume;               /* m3 that are still to come */
+	gfloat left;                 /* s */
+} SmokeBurst;
 
 /* What the air round the box says about a cell. */
 typedef struct
@@ -108,6 +119,8 @@ struct _LrgAirSmoke
 	GArray          *sources;        /* SmokeSource */
 	guint            next_id;
 	guint            next_source;    /* whose turn it is */
+	GArray          *bursts;         /* SmokeBurst */
+	GArray          *wakes;          /* SmokeThread, the oldest first */
 	LrgFireSystem   *fire;
 	gfloat           fire_watts;
 	gfloat           fire_smoke;

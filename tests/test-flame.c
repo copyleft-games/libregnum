@@ -219,6 +219,151 @@ test_wind (void)
 	g_assert_cmpfloat (blown, >, still + 0.10);
 }
 
+/* What only smokes gives as much smoke as it is told, and hardly any heat. */
+/* g of smoke within @radius of a place, and in all of the box */
+static void
+weigh_smoke (LrgFlame     *self,
+             const gfloat *at,
+             gfloat        radius,
+             gdouble      *out_near,
+             gdouble      *out_all)
+{
+	g_autofree gfloat *cells = NULL;
+	gfloat             low[3], high[3], cell;
+	guint              n[3], x, y, z;
+
+	lrg_flame_get_box (self, low, high, &cell);
+	cells = lrg_flame_read (self, n);
+	*out_near = *out_all = 0.0;
+	for (z = 0; z < n[2]; z++)
+		for (y = 0; y < n[1]; y++)
+			for (x = 0; x < n[0]; x++)
+			{
+				const gfloat *one = &cells[7u * (x + n[0] * (y + n[1] * z))];
+				const gfloat  d[3] = { low[0] + ((gfloat) x + 0.5f) * cell - at[0], low[1] + ((gfloat) y + 0.5f) * cell - at[1], low[2] + ((gfloat) z + 0.5f) * cell - at[2] };
+				const gdouble much = 1e3 * 1.2 * 293.15 / (293.15 + (gdouble) MAX (one[3], 0.0f)) * (gdouble) (one[6] * cell * cell * cell);
+
+				*out_all += much;
+				if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < radius * radius)
+					*out_near += much;
+			}
+}
+
+/* A blast opens a hole in the smoke, and none of it is lost; nonsense does nothing. */
+static void
+test_clear (void)
+{
+	g_autoptr(LrgFlame) self = make_pool (0.0, 0.05f, NULL);
+	const gfloat        grey[3] = { 0.7f, 0.7f, 0.7f }, at[3] = { 0.0f, 0.2f, 0.0f };
+	LrgFlameFuel        fuel;
+	gdouble             near[2], all[2];
+	guint               i;
+
+	if (self == NULL)
+		return;
+	lrg_flame_fuel_init_smoke (&fuel, grey, 0.2);
+	for (i = 0; i < 9; i++)
+		(void) lrg_flame_set_burner (self, i, at, 0.0f, NULL, 0.0);
+	lrg_flame_set_fuel (self, &fuel);
+	g_assert_true (lrg_flame_set_burner (self, 20, at, 0.15f, NULL, 0.030));
+	run (self, 0.7);
+	(void) lrg_flame_set_burner (self, 20, at, 0.0f, NULL, 0.0);
+	run (self, 0.1);
+	weigh_smoke (self, at, 0.25f, &near[0], &all[0]);
+	lrg_flame_clear (self, at, NAN, 0.1f, 1.0f);
+	lrg_flame_clear (self, at, 0.4f, NAN, 1.0f);
+	lrg_flame_clear (self, at, 0.4f, 0.1f, NAN);
+	lrg_flame_clear (self, at, -1.0f, 0.1f, 1.0f);
+	lrg_flame_step (self, DT);
+	weigh_smoke (self, at, 0.25f, &near[1], &all[1]);
+	g_assert_cmpfloat (near[1], >, 0.6 * near[0]);
+	/* a hole in a larger cloud: it is three cells wide, so its rim is not exact */
+	weigh_smoke (self, at, 0.09f, &near[0], &all[0]);
+	lrg_flame_clear (self, at, 0.15f, 0.05f, 1.0f);
+	run (self, 0.06);
+	weigh_smoke (self, at, 0.09f, &near[1], &all[1]);
+	g_test_message ("%.2f g of %.2f within 9 cm before, %.2f of %.2f after", near[0], all[0], near[1], all[1]);
+	g_assert_cmpfloat (near[0], >, 0.1);
+	g_assert_cmpfloat (near[1], <, 0.25 * near[0]);
+	g_assert_cmpfloat (fabs (all[1] - all[0]), <, 0.15 * all[0]);
+	/* and one that is larger than it: the shell is thinner than a cell, and some gets lost */
+	lrg_flame_clear (self, at, 0.4f, 0.05f, 1.0f);
+	run (self, 0.1);
+	weigh_smoke (self, at, 0.25f, &near[1], &all[1]);
+	g_test_message ("%.2f of %.2f within 25 cm after a larger one", near[1], all[1]);
+	g_assert_cmpfloat (near[1], <, 0.05 * all[0]);
+	g_assert_cmpfloat (all[1], >, 0.6 * all[0]);
+	g_assert_cmpfloat (all[1], <, 1.1 * all[0]);
+	/* and a blast that tears it apart */
+	all[0] = all[1];
+	lrg_flame_clear (self, at, 0.55f, 0.05f, 0.1f);
+	run (self, 0.1);
+	weigh_smoke (self, at, 0.25f, &near[1], &all[1]);
+	g_test_message ("%.2f of %.2f g are left of what was torn apart", all[1], all[0]);
+	g_assert_cmpfloat (all[1], <, 0.5 * all[0]);
+	g_assert_cmpfloat (all[1], >, 0.02 * all[0]);
+}
+
+static void
+test_smoke (void)
+{
+	g_autoptr(LrgFlame) self = make_pool (0.0, 0.05f, NULL);
+	const gfloat        grey[3] = { 0.7f, 0.7f, 0.7f }, at[3] = { 0.0f, 0.1f, 0.0f }, from[3] = { -5.0f, 0.4f, 0.0f }, to[3] = { 5.0f, 0.4f, 0.0f };
+	LrgFlameFuel        fuel;
+	LrgFlameState       state;
+	gdouble             soot, before, after;
+	guint               i;
+
+	lrg_flame_fuel_init_smoke (&fuel, grey, 7.0);
+	g_assert_cmpfloat (fuel.smoke, ==, 0.5);
+	lrg_flame_fuel_init_smoke (&fuel, grey, 0.2);
+	g_assert_cmpfloat (fuel.heat, ==, 0.0);
+	if (self == NULL)
+		return;
+	for (i = 0; i < 9; i++)
+		(void) lrg_flame_set_burner (self, i, at, 0.0f, NULL, 0.0);
+	lrg_flame_set_fuel (self, &fuel);
+	g_assert_true (lrg_flame_set_burner (self, 20, at, 0.1f, NULL, 0.010));
+	run (self, 0.5);
+	look (self, &soot, &before, NULL);
+	g_test_message ("%.2f g of smoke after half a second, 1.00 came out", 1e3 * soot);
+	g_assert_cmpfloat (soot, >, 0.75e-3);
+	g_assert_cmpfloat (soot, <, 1.15e-3);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, <, 100.0);
+	/* a bullet drags the air along */
+	lrg_flame_wake (self, from, to, 0.006f);
+	lrg_flame_wake (self, from, to, NAN);
+	lrg_flame_step (self, DT);
+	look (self, NULL, &after, NULL);
+	g_assert_cmpfloat (after, >, before + 0.3);
+	run (self, 2.0);
+}
+
+/* Gas that is not lit does not burn, not even beside what is hot; lit, the flame runs through it. */
+static void
+test_lit (void)
+{
+	g_autoptr(LrgFlame) self = make_pool (60e3, 0.05f, NULL);
+	LrgFlameState       state;
+
+	if (self == NULL)
+		return;
+	lrg_flame_set_lit (self, FALSE);
+	run (self, 1.5);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, ==, 0.0);
+	lrg_flame_set_lit (self, TRUE);
+	run (self, 2.0);
+	lrg_flame_get_state (self, &state);
+	g_test_message ("%.1f kW of 60", 1e-3 * state.watts);
+	g_assert_cmpfloat (state.watts, >, 35e3);
+	lrg_flame_set_lit (self, FALSE);
+	run (self, 0.3);
+	lrg_flame_get_state (self, &state);
+	g_assert_cmpfloat (state.watts, ==, 0.0);
+}
+
 /* The box goes on, the gas stays where it is in the world. */
 static void
 test_move (void)
@@ -381,6 +526,9 @@ main (int   argc,
 	g_test_add_func ("/flame/pool", test_pool);
 	g_test_add_func ("/flame/wind", test_wind);
 	g_test_add_func ("/flame/move", test_move);
+	g_test_add_func ("/flame/smoke", test_smoke);
+	g_test_add_func ("/flame/clear", test_clear);
+	g_test_add_func ("/flame/lit", test_lit);
 	g_test_add_func ("/flame/closed", test_closed);
 	g_test_add_func ("/flame/push", test_push);
 	return g_test_run ();

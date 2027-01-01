@@ -1,0 +1,13 @@
+# tyre.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rubber.
+version: 1
+name: tyre
+base_color: [0.028, 0.028, 0.03, 1]
+metallic: 0.0
+roughness: 0.85
+porosity: 0
+rain_drops: 1

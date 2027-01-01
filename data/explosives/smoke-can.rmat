@@ -1,0 +1,13 @@
+# smoke-can.rmat - written by data/make-explosives.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A light grey tin.
+version: 1
+name: smoke-can
+base_color: [0.3, 0.32, 0.31, 1]
+metallic: 0.35
+roughness: 0.42
+porosity: 0
+rain_drops: 1

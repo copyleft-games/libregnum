@@ -1,0 +1,105 @@
+# receiver-face.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The receiver, a box of steel. The face where it was cut.
+# Millimetres.
+version: 1
+shape:
+  type: intersect
+  children:
+    - type: subtract
+      smooth: 1.2
+      children:
+        - type: subtract
+          smooth: 0.3
+          children:
+            - type: union
+              smooth: 0.5
+              children:
+                - type: union
+                  smooth: 0.8
+                  children:
+                    - type: union
+                      children:
+                        - type: intersect
+                          smooth: 1.2
+                          children:
+                            - {type: box, size: [50, 83, 430], location: [0, 46.5, -177]}
+                            - type: intersect
+                              smooth: 3
+                              children:
+                                - {type: box, size: [50, 83, 430], location: [0, 46.5, -177]}
+                                - {type: plane, normal: [0, 0, -1], offset: 388}
+                                - {type: plane, normal: [0, 1, 0], offset: 84}
+                                - {type: plane, normal: [0, 0, 1], offset: 34}
+                                - {type: plane, normal: [0, -0.7071, 0.7071], offset: 12.0208}
+                                - {type: plane, normal: [0, -1, 0], offset: -9}
+                                - {type: plane, normal: [0, -0.7682, -0.6402], offset: 237.6364}
+                        - type: intersect
+                          smooth: 1.2
+                          children:
+                            - {type: box, size: [50, 24, 152], location: [0, 12, -52]}
+                            - type: intersect
+                              smooth: 3
+                              children:
+                                - {type: box, size: [50, 24, 152], location: [0, 12, -52]}
+                                - {type: plane, normal: [0, -0.6, -0.8], offset: 87.2}
+                                - {type: plane, normal: [0, -1, 0], offset: -4}
+                                - {type: plane, normal: [0, -0.9899, 0.1414], offset: -7.0711}
+                                - {type: plane, normal: [0, 0, 1], offset: 20}
+                                - {type: plane, normal: [0, 1, 0], offset: 20}
+                    - type: mirror
+                      axis: x
+                      children:
+                        - type: union
+                          children:
+                            - {type: box, size: [3.6, 6, 192], round: 1.4, location: [24.8, 47, -88]}
+                            - {type: box, size: [3.6, 6, 190], round: 1.4, location: [24.8, 27, -205]}
+                    - type: mirror
+                      axis: x
+                      children:
+                        - type: intersect
+                          smooth: 0.8
+                          children:
+                            - {type: box, size: [3.4, 48, 90], location: [25.7, 60, -347]}
+                            - type: intersect
+                              smooth: 2
+                              children:
+                                - {type: box, size: [3.4, 48, 90], location: [25.7, 60, -347]}
+                                - {type: plane, normal: [0, 0, -1], offset: 388}
+                                - {type: plane, normal: [0, 1, 0], offset: 80}
+                                - {type: plane, normal: [0, 0.7071, 0.7071], offset: -168.2914}
+                                - {type: plane, normal: [0, 0, 1], offset: -306}
+                                - {type: plane, normal: [0, -1, 0], offset: -40}
+                - type: mirror
+                  axis: x
+                  children:
+                    - {type: cylinder, radius: 3, height: 3.6, round: 1.1, location: [26.8, 48, -374], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 3, height: 3.6, round: 1.1, location: [26.8, 71, -374], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 3, height: 3.6, round: 1.1, location: [26.8, 48, -352], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 3, height: 3.6, round: 1.1, location: [26.8, 71, -352], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 3, height: 3.6, round: 1.1, location: [26.8, 48, -330], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 3, height: 3.6, round: 1.1, location: [26.8, 71, -330], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 17, -290], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 17, -200], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 17, -130], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 17, -60], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 17, 16], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 73, -150], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 73, -90], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 73, -30], rotation: [0, 0, 1.5708]}
+                    - {type: cylinder, radius: 2.5, height: 1.4, round: 0.7, location: [25.7, 73, 20], rotation: [0, 0, 1.5708]}
+                - {type: box, size: [70, 7, 105], round: 1.5, location: [-2, 72.5, -243.5]}
+            - {type: box, size: [38, 46.5, 325], round: 1, location: [0, 70.75, -137.5]}
+            - {type: cylinder, radius: 14.8, height: 92, location: [0, 62, -343], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [26, 32, 387], round: 1, location: [0, 36, -168.5]}
+            - {type: cylinder, radius: 13, height: 41, location: [0, 32, -368.5], rotation: [1.5708, 0, 0]}
+            - {type: box, size: [800, 19, 96], round: 0.6, location: [0, 84.5, -244]}
+            - {type: box, size: [20, 82, 76], round: 2, location: [0, 21, -230]}
+            - {type: box, size: [8, 35, 28], location: [0, 12.5, -56]}
+            - {type: box, size: [384, 7.2, 158], round: 1.5, location: [208, 62, -137]}
+            - {type: box, size: [32, 54, 80], round: 1, location: [0, 35, -64]}
+        - {type: cylinder, radius: 13, height: 800, location: [0, -6, 11.5], rotation: [0, 0, 1.5708]}
+    - {type: box, size: [1, 460, 1330], location: [0, -70, -345]}

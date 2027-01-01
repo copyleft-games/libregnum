@@ -26,6 +26,7 @@ typedef struct
 	gdouble smoke;              /* kg/s */
 	gdouble watts;              /* that go up with it */
 	gfloat  color[3];
+	gboolean pale;              /* it only scatters light, as mist does: soot is in no part of it */
 } FlameFume;
 
 G_GNUC_INTERNAL LrgFlamePlume * _lrg_flame_plume_new       (void);

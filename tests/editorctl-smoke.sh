@@ -987,6 +987,16 @@ check 'fire info by material' "$(ctl fire info material=pine -o json)" '"critica
 check 'fire run --wait' "$(ctl fire run Line seconds=5 --wait -o json)" '"no_flashover"'
 check 'fire problems' "$(ctl fire problems)" 'kind: no-air'
 
+# Explosives.
+check 'blast give' "$(ctl blast give charge-10kg --node Line)" 'thing: charge-10kg'
+check 'blast list' "$(ctl blast list -o json)" '"air-charge3d"'
+check 'blast info' "$(ctl blast info Line -o json)" '"eardrums"'
+check 'blast info by mass' "$(ctl blast info mass=14 explosive=comp-b casing=shell-105 -o json)" '"harms_to"'
+check 'blast run --wait' "$(ctl blast run Line seconds=1 --wait -o json)" '"exploded"'
+check 'blast give a grenade' "$(ctl blast give frag --node Line)" 'thing: frag'
+check 'blast run throw' "$(ctl blast run Line 'throw=[10,6,0]' seconds=1 --wait -o json)" 'is thrown'
+check 'blast problems' "$(ctl blast problems)" 'kind: flames'
+
 # People on foot.
 check 'foot wear' "$(ctl foot wear boot --node Line)" 'footwear: boot'
 check 'foot list' "$(ctl foot list -o json)" '"snowshoe"'

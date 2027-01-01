@@ -1,0 +1,18 @@
+# charging-handle.shape.yaml - written by data/firearms/make-machine-gun-762.py
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The charging handle, forward.
+# Millimetres.
+version: 1
+shape:
+  type: union
+  location: [0, -62, 300]
+  children:
+    - type: union
+      smooth: 1
+      children:
+        - {type: box, size: [9.2, 6.4, 27], round: 0.6, location: [21.6, 62, -199.5]}
+        - {type: cylinder, radius: 4.4, height: 18, location: [32, 62, -204], rotation: [0, 0, 1.5708]}
+        - {type: union, children: [{type: cylinder, radius: 7, height: 30, round: 3, location: [50, 62, -204], rotation: [0, 0, 1.5708]}]}

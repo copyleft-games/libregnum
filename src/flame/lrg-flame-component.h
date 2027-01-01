@@ -14,6 +14,7 @@
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-burn.h"
+#include "../explosive/lrg-quench.h"
 #include "lrg-flame.h"
 
 G_BEGIN_DECLS
@@ -144,5 +145,49 @@ gdouble lrg_flame_component_get_heat (LrgFlameComponent *self,
                                       gdouble           *out_flux,
                                       gdouble           *out_air,
                                       gdouble           *out_burnt);
+
+/**
+ * lrg_flame_component_quench:
+ * @self: an #LrgFlameComponent
+ * @agent: with what
+ * @kg: how much of it reaches the fire in this step
+ *
+ * Fights it: a bucket of water at once, or what a `sprayer3d` brings it step by step.  What becomes
+ * of it follows from lrg_quench_step() and #LrgFlameComponent:fuel-class.  On something that does
+ * not burn yet, water stays for some minutes and keeps it from catching fire.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_component_quench (LrgFlameComponent *self,
+                                 LrgQuenchAgent     agent,
+                                 gdouble            kg);
+
+/**
+ * lrg_flame_component_cover:
+ * @self: an #LrgFlameComponent
+ * @share: how much of it lies under a blanket or a lid, 0 to 1
+ *
+ * Smothers it, or takes the blanket away again.  Burning fat has to stay covered for a quarter of
+ * an hour, or it lights again.
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_component_cover (LrgFlameComponent *self,
+                                gdouble            share);
+
+/**
+ * lrg_flame_component_get_fought:
+ * @self: an #LrgFlameComponent
+ * @out_state: (out caller-allocates) (optional): how far that has come
+ *
+ * Returns: whether somebody fought it, and it is still cold, wet or covered by that
+ *
+ * Since: 0.55
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_flame_component_get_fought (LrgFlameComponent *self,
+                                         LrgQuenchState    *out_state);
 
 G_END_DECLS
