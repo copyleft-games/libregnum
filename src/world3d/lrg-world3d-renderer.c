@@ -3792,6 +3792,9 @@ render_prepass (LrgWorld3DRenderer   *self,
 	return ok;
 }
 
+/* from this detail of its flames on, the air over them bends what is behind it */
+#define FLAMES_SHIMMER (0.3f)
+
 /*
  * Copies how far things are in what is bound as the target into a texture of its own, for smoke,
  * flames and warm air.  To have it from a prepass is to draw the whole scene twice.
@@ -5695,7 +5698,7 @@ render_core (LrgWorld3DRenderer   *self,
 	if (flames != NULL && !_lrg_flame_level_is_seen (flames))
 		flames = NULL;
 	/* warm air bends what is behind it */
-	shimmers = self->gpu && lit_mode && perspective && self->frame_world != NULL && !self->shimmer_failed && (_lrg_shimmer_is_seen (self->frame_world) || flames != NULL);
+	shimmers = self->gpu && lit_mode && perspective && self->frame_world != NULL && !self->shimmer_failed && (_lrg_shimmer_is_seen (self->frame_world) || (flames != NULL && _lrg_flame_level_get_detail (flames) > FLAMES_SHIMMER));
 	floats = smoke != NULL || flames != NULL || shimmers;
 	/* when nobody else needs the depth, that of the scene does once it is drawn */
 	copies = floats && !want_ssao && !want_volumetric && !self->rt.active && self->capture == NULL && can_copy_depth (self, outer, iw, ih);

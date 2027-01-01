@@ -225,6 +225,7 @@ static const gchar *blend_source =
 	"uniform sampler2D scatterMap;\n"
 	"uniform vec2 scatterSize;\n"
 	"uniform int outputLinear;\n"
+	"uniform bool lean;\n"
 	/* along the view: 1 / w of the place, and its other three are not asked for */
 	"float dist(float depth) {\n"
 	"    return 1.0 / (invViewProj[2][3] * (depth * 2.0 - 1.0) + invViewProj[3][3]);\n"
@@ -232,11 +233,12 @@ static const gchar *blend_source =
 	"void main() {\n"
 	"    ivec2 size = ivec2(scatterSize);\n"
 	"    vec2 f = fragUv * scatterSize - 0.5;\n"
-	"    vec2 b = floor(f);\n"
+	"    vec2 b = lean ? floor(f + 0.5) : floor(f);\n"
+	"    int n = lean ? 3 : 4;\n"
 	"    vec4 near[16];\n"
 	"    float there_is = 0.0;\n"
-	"    for (int i = 0; i < 16; i++) {\n"
-	"        near[i] = texelFetch(scatterMap, clamp(ivec2(b) + ivec2(i % 4 - 1, i / 4 - 1), ivec2(0), size - 1), 0);\n"
+	"    for (int i = 0; i < n * n; i++) {\n"
+	"        near[i] = texelFetch(scatterMap, clamp(ivec2(b) + ivec2(i % n - 1, i / n - 1), ivec2(0), size - 1), 0);\n"
 	"        there_is += near[i].r + near[i].g + near[i].b + 1.0 - near[i].a;\n"
 	"    }\n"
 	/* nothing in front of this one: how far all is need not be found out */
@@ -245,15 +247,16 @@ static const gchar *blend_source =
 	"    vec2 w = f - b;\n"
 	"    vec4 sum = vec4(0.0);\n"
 	"    float all = 0.0;\n"
-	/* 4 x 4 about it take the grain of the steps away */
-	"    for (int j = -1; j < 3; j++) {\n"
-	"        for (int i = -1; i < 3; i++) {\n"
-	"            ivec2 c = clamp(ivec2(b) + ivec2(i, j), ivec2(0), size - 1);\n"
-	"            vec2 away = vec2(float(i), float(j)) - w;\n"
-	"            float k = exp(-0.6 * dot(away, away)) / (1e-3 + abs(dist(lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
-	"            sum += near[(j + 1) * 4 + i + 1] * k;\n"
-	"            all += k;\n"
-	"        }\n"
+	/* 4 x 4 about it take the grain of the steps away; 3 x 3 when it has to be cheap, by a curve
+	 * that is smooth where one goes and the next comes (a quadratic B-spline) */
+	"    for (int i = 0; i < n * n; i++) {\n"
+	"        ivec2 c = clamp(ivec2(b) + ivec2(i % n - 1, i / n - 1), ivec2(0), size - 1);\n"
+	"        vec2 away = abs(vec2(float(i % n - 1), float(i / n - 1)) - w);\n"
+	"        vec2 by = mix(0.75 - away * away, 0.5 * (1.5 - away) * (1.5 - away), step(0.5, away));\n"
+	"        float k = (lean ? by.x * by.y : exp(-0.6 * dot(away, away)))\n"
+	"                  / (1e-3 + abs(dist(lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
+	"        sum += near[i] * k;\n"
+	"        all += k;\n"
 	"    }\n"
 	"    vec4 s = sum / all;\n"
 	"    if (outputLinear == 0) {\n"
@@ -563,6 +566,7 @@ lrg_flame_render (LrgFlame      *self,
 	BeginShaderMode (d->blend);
 	set_int (d->blend, "depthMap", DEPTH_UNIT);
 	set_int (d->blend, "scatterMap", SMOKE_UNIT);
+	set_int (d->blend, "lean", self->coarse > 2);
 	set_int (d->blend, "outputLinear", lights != NULL && lrg_light_set_get_output_linear (lights));
 	SetShaderValueMatrix (d->blend, GetShaderLocation (d->blend, "invViewProj"), matrix);
 	set_vec (d->blend, "eye", back + 12, SHADER_UNIFORM_VEC3);

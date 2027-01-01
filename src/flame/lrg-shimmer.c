@@ -24,6 +24,7 @@
 #include "../lighting/lrg-environment.h"
 
 #define DEPTH_UNIT   1
+#define MARGIN      64          /* pixels round what bends from which it may take the picture: it bends by a few */
 #define GAS_UNIT     2
 #define TEXTURE_3D   0x806F
 #define MOST_COLUMNS 24
@@ -297,6 +298,15 @@ make_image (gint   width,
 	return texture;
 }
 
+/* Things with warm air over them, besides flames */
+static guint
+count_given (LrgWorld3D *world)
+{
+	GHashTable *all = g_object_get_qdata (G_OBJECT (world), given_quark ());
+
+	return all != NULL ? g_hash_table_size (all) : 0u;
+}
+
 static gboolean
 prepare (LrgShimmer *self,
          gint        width,
@@ -455,6 +465,9 @@ _lrg_shimmer_render (LrgShimmer    *self,
 	const gfloat scale[2] = { 0.5f * projection[0], 0.5f * projection[5] };
 	gfloat       vp[16], inverse[16], back[16];
 	Matrix       matrix;
+	gint         over[4] = { 0, 0, width, height };     /* the part that may be bent, */
+	gint         from[2] = { 0, 0 };                    /* and that which it may be bent from */
+	gint         to[2] = { width, height };
 	guint        i, k;
 
 	if (!IsWindowReady () || width <= 1 || height <= 1 || depth_texture == 0)
@@ -470,10 +483,46 @@ _lrg_shimmer_render (LrgShimmer    *self,
 	matrix.m8 = inverse[8];   matrix.m9 = inverse[9];   matrix.m10 = inverse[10]; matrix.m11 = inverse[11];
 	matrix.m12 = inverse[12]; matrix.m13 = inverse[13]; matrix.m14 = inverse[14]; matrix.m15 = inverse[15];
 
+	/* When only flames bend it, no more of it than where they are.  What they bend comes from a
+	 * little further off. */
+	if (count_given (world) == 0 && flames != NULL)
+	{
+		gint low[2] = { width, height }, high[2] = { 0, 0 };
+
+		for (i = 0; i < flames->len; i++)
+		{
+			gfloat lo[3], hi[3];
+			gint   seen[4];
+
+			lrg_flame_get_box (g_ptr_array_index (flames, i), lo, hi, NULL);
+			for (k = 0; k < 3; k++)
+			{
+				lo[k] -= (gfloat) origin[k];
+				hi[k] -= (gfloat) origin[k];
+			}
+			if (!_lrg_air_smoke_find_part (vp, lo, hi, width, height, 2 * part, seen))
+				continue;
+			for (k = 0; k < 2; k++)
+			{
+				low[k] = MIN (low[k], seen[k]);
+				high[k] = MAX (high[k], seen[k] + seen[k + 2u]);
+			}
+		}
+		if (low[0] >= high[0] || low[1] >= high[1])
+			return TRUE;
+		for (k = 0; k < 2; k++)
+		{
+			over[k] = low[k];
+			over[k + 2u] = high[k] - low[k];
+			from[k] = MAX (low[k] - MARGIN, 0);
+			to[k] = MIN (high[k] + MARGIN, k == 0 ? width : height);
+		}
+	}
+
 	/* 1: the picture as it is */
 	rlBindFramebuffer (RL_READ_FRAMEBUFFER, before);
 	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->copy_fbo);
-	rlBlitFramebuffer (0, 0, width, height, 0, 0, width, height, 0x4000);     /* GL_COLOR_BUFFER_BIT */
+	rlBlitFramebuffer (from[0], from[1], to[0], to[1], from[0], from[1], to[0], to[1], 0x4000);     /* GL_COLOR_BUFFER_BIT */
 
 	/* 2: how far light turns on its way, all of them added up */
 	rlEnableFramebuffer (self->bend_fbo);
@@ -542,6 +591,8 @@ _lrg_shimmer_render (LrgShimmer    *self,
 	else
 		rlDisableFramebuffer ();
 	rlViewport (0, 0, width, height);
+	rlEnableScissorTest ();
+	rlScissor (over[0], over[1], over[2], over[3]);
 	rlDisableColorBlend ();
 	BeginShaderMode (self->apply);
 	set_unit (self->apply, "depthMap", DEPTH_UNIT);
@@ -557,6 +608,7 @@ _lrg_shimmer_render (LrgShimmer    *self,
 	rlActiveTextureSlot (0);
 	draw_quad ();
 	EndShaderMode ();
+	rlDisableScissorTest ();
 	for (i = DEPTH_UNIT; i <= GAS_UNIT + 1; i++)
 	{
 		rlActiveTextureSlot ((gint) i);
