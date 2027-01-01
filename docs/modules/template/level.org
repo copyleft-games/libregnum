@@ -67,6 +67,8 @@ The same for both, with =lrg_fps_template_= or =lrg_third_person_template_= befo
 | =get_n_grenades ()= | how many are left |
 | =throw_grenade (self, speed)= | for a game with an input of its own |
 
+By their full names, for who looks for them: =lrg_fps_template_new()=, =lrg_fps_template_get_level()=, =lrg_fps_template_get_player()=, =lrg_fps_template_get_n_grenades()=, =lrg_fps_template_throw_grenade()=; =lrg_third_person_template_new()=, =lrg_third_person_template_get_level()=, =lrg_third_person_template_get_player()=, =lrg_third_person_template_get_n_grenades()=, =lrg_third_person_template_throw_grenade()=.
+
 =lrg_fps_template_get_ammo()=, =set_ammo()= and =is_reloading()= are about the gun of the level while there is one.
 
 The player begins where their entity stands and looks along its +X, as people do. The camera of the template is the active one of the level: it is seen and heard from there.
