@@ -26,7 +26,7 @@ Nothing of this is there without a =walker3d=. With one, =materials:= of a proje
 materials: {footing: true, footsteps: false, effort: true}
 #+end_src
 
-Smaller things have keys of their own: prints go with =max-marks= 0 of a [[file:walker.org][=walker3d=]] or =sole-cell= 0 of a =ground3d=, and falls need a =living3d=.
+Smaller things have keys of their own: marks of dirty and wet soles on hard floors go with =max-marks= 0 of a [[file:walker.org][=walker3d=]], prints in soft ground with =sole-cell= 0 of a =ground3d=, and falls need a =living3d=.
 
 ** See also
 :PROPERTIES:
