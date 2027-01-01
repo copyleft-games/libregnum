@@ -43,6 +43,7 @@
  * one sees through it.  By its look as well: with all of it a shell would hide the hole. */
 #define KEEPS (0.08f)
 #define SECOND_BELOW 0.6f        /* of the detail, from which the gas goes on in every second step */
+#define PLAIN_BELOW  0.3f        /* and from which their lamps throw no shadows */
 #define MOST_BURSTS  4u          /* balls of fire besides them */
 #define MOST_CELLS   450000.0    /* of one box, unless somebody asks for finer ones */
 #define EMPTY_FOR    6.0         /* s that a box is kept when nothing in it burns any more */
@@ -267,7 +268,7 @@ look (FlameLevel *self,
       LrgFlame   *flame,
       gfloat      bright)
 {
-	lrg_flame_set_look (flame, bright, 0.7f, (guint) (96.0f * self->detail));
+	lrg_flame_set_look (flame, bright, 0.7f, (guint) MAX (96.0f * self->detail, 44.0f));
 	flame->coarse = self->detail > 0.75f ? 2 : self->detail > 0.5f ? 3 : 4;
 }
 
@@ -796,7 +797,7 @@ shine (FlameLevel *self,
 		lrg_entity3d_add_component (box->entity, LRG_COMPONENT (surface));
 		box->light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
 		lrg_light_component_set_color (box->light, 1.0f, 0.50f, 0.17f);
-		lrg_light_component_set_cast_shadows (box->light, TRUE);
+		lrg_light_component_set_cast_shadows (box->light, self->detail > PLAIN_BELOW);
 		lrg_entity3d_add_component (box->entity, LRG_COMPONENT (box->light));
 		lrg_world3d_add_entity (self->world, box->entity);
 		for (k = 0; k < 3; k++)
