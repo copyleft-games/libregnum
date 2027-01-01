@@ -307,6 +307,66 @@ test_own (void)
 	g_object_unref (world);
 }
 
+/* A setting of who plays: coarser cells and a coarser picture, and the same fire. */
+static void
+test_detail (void)
+{
+	static const gfloat details[3] = { 1.0f, 0.5f, 0.35f };
+	gfloat              cells[3];
+	gdouble             watts[3], mean[3][3];
+	guint               bright[3], k, i;
+
+	{
+		g_autoptr(LrgWorld3D) empty = lrg_world3d_new ();
+
+		g_assert_cmpfloat (lrg_flame_component_get_detail (empty), ==, 1.0f);
+		lrg_flame_component_set_detail (empty, 0.01f);
+		g_assert_cmpfloat (lrg_flame_component_get_detail (empty), ==, 0.25f);
+		lrg_flame_component_set_detail (empty, 7.0f);
+		g_assert_cmpfloat (lrg_flame_component_get_detail (empty), ==, 1.0f);
+	}
+	if (!ensure_window ())
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(LrgWorld3D) world = load ("", "  - name: Fire\n    transform: {location: [0, 0.3, 0]}\n    components:\n      - {type: flame3d, props: {kind: wood, watts: 60000, radius: 0.18, cell: 0.03}}\n");
+		LrgFlameComponent    *fire = flame_of (world, "Fire");
+		LrgFlameState         state;
+		gfloat                low[3], high[3];
+
+		/* while it burns already: it begins anew with other cells */
+		run (world, 0.2);
+		lrg_flame_component_set_detail (world, details[k]);
+		run (world, 1.0);
+		if (lrg_flame_component_get_flame (fire) == NULL)
+		{
+			g_test_skip ("no graphics card that computes");
+			return;
+		}
+		lrg_flame_get_box (lrg_flame_component_get_flame (fire), low, high, &cells[k]);
+		watts[k] = 0.0;
+		for (i = 0; i < 60; i++)
+		{
+			lrg_world3d_step (world, DT);
+			lrg_flame_get_state (lrg_flame_component_get_flame (fire), &state);
+			watts[k] += state.watts / 60.0;
+		}
+		{
+			g_autofree guint8 *picture = draw (world);
+
+			bright[k] = count_bright (picture, mean[k]);
+		}
+		g_test_message ("detail %.2f: cells of %.0f mm, %.1f kW, %u bright places", (gdouble) details[k], 1e3 * (gdouble) cells[k], 1e-3 * watts[k], bright[k]);
+		g_assert_cmpfloat_with_epsilon (cells[k], 0.03f / details[k], 1e-4f);
+		/* no more than it gets to burn, and most of that; red over green over blue as ever */
+		g_assert_cmpfloat (watts[k], >, 0.6 * 60000.0);
+		g_assert_cmpfloat (watts[k], <, 1.3 * 60000.0);
+		g_assert_cmpuint (bright[k], >, bright[0] / 3u);
+		g_assert_cmpuint (bright[k], <, 3u * bright[0]);
+		g_assert_cmpfloat (mean[k][0], >, mean[k][2]);
+	}
+}
+
 /* Air over something hot moves what is behind it, and nothing else. */
 static void
 test_shimmer (void)
@@ -478,6 +538,7 @@ main (int   argc,
 	g_test_add_func ("/flame-level/decides", test_decides);
 	g_test_add_func ("/flame-level/boxes", test_boxes);
 	g_test_add_func ("/flame-level/own", test_own);
+	g_test_add_func ("/flame-level/detail", test_detail);
 	g_test_add_func ("/flame-level/carried", test_carried);
 	g_test_add_func ("/flame-level/shimmer", test_shimmer);
 	g_test_add_func ("/flame-level/switch", test_switch);

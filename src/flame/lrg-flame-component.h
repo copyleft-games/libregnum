@@ -80,6 +80,33 @@ void lrg_flame_component_set_fuel (LrgFlameComponent  *self,
                                    const LrgFlameFuel *fuel);
 
 /**
+ * lrg_flame_component_set_detail:
+ * @world: a level
+ * @detail: 0.25 to 1; 1 is how it begins
+ *
+ * How fine the flames of a level are worked out and drawn, a setting for the graphics card of
+ * who plays. With less the cells are larger by as much and fewer, light is looked for at fewer
+ * places and for fewer pixels, and from 0.6 down the gas goes on in every second step. What
+ * burns, how hot it is and for how long stays the same. Flames that burn begin anew.
+ *
+ * Since: 0.56.1
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_flame_component_set_detail (LrgWorld3D *world,
+                                     gfloat      detail);
+
+/**
+ * lrg_flame_component_get_detail:
+ * @world: a level
+ *
+ * Returns: what lrg_flame_component_set_detail() set, or 1
+ *
+ * Since: 0.56.1
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_flame_component_get_detail (LrgWorld3D *world);
+
+/**
  * lrg_flame_component_set_offline:
  * @world: a level
  * @offline: whether its flames wait for the graphics card in each step

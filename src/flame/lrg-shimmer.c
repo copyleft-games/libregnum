@@ -18,6 +18,7 @@
 
 #include "lrg-flame-private.h"
 #include "lrg-shimmer-private.h"
+#include "../air/lrg-air-smoke-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../lighting/lrg-environment.h"
@@ -46,6 +47,7 @@ struct _LrgShimmer
 	guint    bend, bend_fbo;
 	guint    copy, copy_fbo;
 	gint     width, height;     /* of the picture */
+	gint     part;              /* and its pixels, each way, for one of the bending */
 };
 
 static GQuark
@@ -149,6 +151,7 @@ static const gchar *flame_source =
 	COMMON
 	"uniform sampler3D gasMap;\n"
 	"uniform float cell;\n"
+	"uniform int steps;\n"
 	"float dense(vec3 p) {\n"
 	"    vec3 q = (p - vec3(0.0, time * 1.8, 0.0)) / cell;\n"
 	"    vec3 off = vec3(sin(q.y * 0.9 + 1.3 * sin(q.z * 0.7)), sin(q.x * 0.8 + q.z * 0.5), sin(q.y * 0.7 - 1.1 * sin(q.x * 0.8))) * 0.6;\n"
@@ -159,10 +162,12 @@ static const gchar *flame_source =
 	"    float from, to;\n"
 	"    finalColor = vec4(0.0);\n"
 	"    if (!ray(rd, from, to)) return;\n"
-	"    float dt = (to - from) / 28.0, e = 0.8 * cell;\n"
+	"    float dt = (to - from) / float(steps), e = 0.8 * cell;\n"
 	"    vec2 sum = vec2(0.0);\n"
-	"    for (int i = 0; i < 28; i++) {\n"
+	"    for (int i = 0; i < steps; i++) {\n"
 	"        vec3 p = eye + rd * (from + (float(i) + 0.5) * dt);\n"
+	/* with few steps: where the air is as it is all round nothing bends */
+	"        if (steps < 28 && texture(gasMap, (p - boxMin) / boxSize).x > 0.99) continue;\n"
 	"        sum += vec2(dense(p + toRight * e) - dense(p - toRight * e), dense(p + toUp * e) - dense(p - toUp * e));\n"
 	"    }\n"
 	"    finalColor = vec4(sum * strength * dt / (2.0 * e), 0.0, 1.0);\n"
@@ -296,6 +301,7 @@ static gboolean
 prepare (LrgShimmer *self,
          gint        width,
          gint        height,
+         gint        part,
          GError    **error)
 {
 	if (!self->broken && !self->ready)
@@ -320,13 +326,14 @@ prepare (LrgShimmer *self,
 		g_set_error (error, LRG_ENVIRONMENT_ERROR, LRG_ENVIRONMENT_ERROR_GPU, "The shaders of shimmering air did not compile");
 		return FALSE;
 	}
-	if (self->copy == 0 || self->width != width || self->height != height)
+	if (self->copy == 0 || self->width != width || self->height != height || self->part != part)
 	{
 		drop_images (self);
-		self->bend = make_image (MAX (width / 2, 1), MAX (height / 2, 1), &self->bend_fbo);
+		self->bend = make_image (MAX (width / part, 1), MAX (height / part, 1), &self->bend_fbo);
 		self->copy = make_image (width, height, &self->copy_fbo);
 		self->width = width;
 		self->height = height;
+		self->part = part;
 	}
 	return TRUE;
 }
@@ -440,7 +447,11 @@ _lrg_shimmer_render (LrgShimmer    *self,
 {
 	const guint  before = rlGetActiveFramebuffer ();
 	const gfloat when = (gfloat) fmod (time, 600.0);
-	const gfloat half[2] = { (gfloat) MAX (width / 2, 1), (gfloat) MAX (height / 2, 1) };
+	/* as coarse as the flames are drawn */
+	const gboolean coarse = flames != NULL && flames->len > 0 && ((const LrgFlame *) g_ptr_array_index (flames, 0))->coarse > 2;
+	const gint     part = coarse ? 4 : 2;
+	const gint     steps = coarse ? 12 : 28;
+	const gfloat half[2] = { (gfloat) MAX (width / part, 1), (gfloat) MAX (height / part, 1) };
 	const gfloat scale[2] = { 0.5f * projection[0], 0.5f * projection[5] };
 	gfloat       vp[16], inverse[16], back[16];
 	Matrix       matrix;
@@ -449,7 +460,7 @@ _lrg_shimmer_render (LrgShimmer    *self,
 	if (!IsWindowReady () || width <= 1 || height <= 1 || depth_texture == 0)
 		return TRUE;
 	rlDrawRenderBatchActive ();
-	if (!prepare (self, width, height, error))
+	if (!prepare (self, width, height, part, error))
 		return FALSE;
 	lrg_math3d_multiply (projection, view, vp);
 	if (!lrg_math3d_invert (vp, inverse) || !lrg_math3d_invert (view, back))
@@ -487,18 +498,26 @@ _lrg_shimmer_render (LrgShimmer    *self,
 			LrgFlame    *flame = g_ptr_array_index (flames, i);
 			const gfloat strength = SHIMMER_AIR;
 			gfloat       low[3], high[3], cell;
+			gint         seen[4];
 
 			if (flame->fresh)
 				continue;
 			lrg_flame_get_box (flame, low, high, &cell);
 			for (k = 0; k < 3; k++)
 			{
-				high[k] -= low[k];
 				low[k] -= (gfloat) origin[k];
+				high[k] -= (gfloat) origin[k];
 			}
+			if (!_lrg_air_smoke_find_part (vp, low, high, (gint) half[0], (gint) half[1], 1, seen))
+				continue;
+			rlEnableScissorTest ();
+			rlScissor (seen[0], seen[1], seen[2], seen[3]);
+			for (k = 0; k < 3; k++)
+				high[k] -= low[k];
 			set (self->flame, "boxMin", low, SHADER_UNIFORM_VEC3);
 			set (self->flame, "boxSize", high, SHADER_UNIFORM_VEC3);
 			set (self->flame, "cell", &cell, SHADER_UNIFORM_FLOAT);
+			set_unit (self->flame, "steps", steps);
 			set (self->flame, "strength", &strength, SHADER_UNIFORM_FLOAT);
 			self->ActiveTexture (0x84C0 + GAS_UNIT);
 			self->BindTexture (TEXTURE_3D, lrg_gpu_texture3d_get_gl_id (flame->s));
@@ -506,6 +525,7 @@ _lrg_shimmer_render (LrgShimmer    *self,
 			draw_quad ();
 		}
 		EndShaderMode ();
+		rlDisableScissorTest ();
 		self->ActiveTexture (0x84C0 + GAS_UNIT);
 		self->BindTexture (TEXTURE_3D, 0);
 		rlActiveTextureSlot (0);

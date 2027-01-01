@@ -128,6 +128,7 @@ struct _LrgFlame
 	gfloat           brightness;
 	gfloat           detail;
 	guint            steps;
+	gint               coarse;         /* pixels of the screen, each way, for one that is looked through */
 	gpointer         draw;
 };
 

@@ -159,10 +159,18 @@ static const gchar *blend_source =
 	"uniform int outputLinear;\n"
 	"float dist(vec2 uv, float depth) { return length(world(uv, depth) - eye); }\n"
 	"void main() {\n"
-	"    float d0 = dist(fragUv, texture(depthMap, fragUv).r);\n"
 	"    ivec2 size = ivec2(scatterSize);\n"
 	"    vec2 f = fragUv * scatterSize - 0.5;\n"
 	"    vec2 b = floor(f);\n"
+	"    vec4 near[16];\n"
+	"    float there_is = 0.0;\n"
+	"    for (int i = 0; i < 16; i++) {\n"
+	"        near[i] = texelFetch(scatterMap, clamp(ivec2(b) + ivec2(i % 4 - 1, i / 4 - 1), ivec2(0), size - 1), 0);\n"
+	"        there_is += near[i].r + near[i].g + near[i].b + 1.0 - near[i].a;\n"
+	"    }\n"
+	/* nothing in front of this one: how far all is need not be found out */
+	"    if (there_is <= 0.0) discard;\n"
+	"    float d0 = dist(fragUv, texture(depthMap, fragUv).r);\n"
 	"    vec2 w = f - b;\n"
 	"    vec4 sum = vec4(0.0);\n"
 	"    float all = 0.0;\n"
@@ -173,7 +181,7 @@ static const gchar *blend_source =
 	"            vec2 uv = (vec2(c) + 0.5) / scatterSize;\n"
 	"            vec2 away = vec2(float(i), float(j)) - w;\n"
 	"            float k = exp(-0.6 * dot(away, away)) / (1e-3 + abs(dist(uv, lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
-	"            sum += texelFetch(scatterMap, c, 0) * k;\n"
+	"            sum += near[(j + 1) * 4 + i + 1] * k;\n"
 	"            all += k;\n"
 	"        }\n"
 	"    }\n"
@@ -414,6 +422,53 @@ set_int (Shader       shader,
 }
 
 gboolean
+_lrg_air_smoke_find_part (const gfloat *vp,
+                          const gfloat *lo,
+                          const gfloat *hi,
+                          gint          width,
+                          gint          height,
+                          gint          more,
+                          gint         *part)
+{
+	gfloat low[2] = { 1e9f, 1e9f };
+	gfloat high[2] = { -1e9f, -1e9f };
+	gint   size[2] = { width, height };
+	guint  i;
+	guint  k;
+
+	part[0] = part[1] = 0;
+	part[2] = width;
+	part[3] = height;
+	for (i = 0; i < 8u; i++)
+	{
+		const gfloat x = i & 1u ? hi[0] : lo[0];
+		const gfloat y = i & 2u ? hi[1] : lo[1];
+		const gfloat z = i & 4u ? hi[2] : lo[2];
+		const gfloat w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+
+		/* a corner at the eye or behind it: where it would be says nothing */
+		if (!(w > 1e-3f))
+			return TRUE;
+		for (k = 0; k < 2u; k++)
+		{
+			const gfloat at = (0.5f + 0.5f * (vp[k] * x + vp[k + 4u] * y + vp[k + 8u] * z + vp[k + 12u]) / w) * (gfloat) size[k];
+
+			low[k] = MIN (low[k], at);
+			high[k] = MAX (high[k], at);
+		}
+	}
+	for (k = 0; k < 2u; k++)
+	{
+		const gint from = (gint) CLAMP (floorf (low[k]) - (gfloat) more, 0.0f, (gfloat) size[k]);
+		const gint to = (gint) CLAMP (ceilf (high[k]) + (gfloat) more, 0.0f, (gfloat) size[k]);
+
+		part[k] = from;
+		part[k + 2u] = to - from;
+	}
+	return part[2] > 0 && part[3] > 0;
+}
+
+gboolean
 lrg_air_smoke_render (LrgAirSmoke   *self,
                       guint          depth_texture,
                       gint           width,
@@ -437,6 +492,8 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	gfloat             color[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat             to_sun[3];
 	gfloat             half[2];
+	gint               rays[4];        /* the part that is looked through, */
+	gint               over[4];        /* and that which is drawn over */
 	gfloat             jitter;
 	gfloat             shift[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat             length;
@@ -495,6 +552,10 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	for (k = 0; k < 3; k++)
 		size[k] = hi[k] - lo[k];
 	d->frame++;
+	/* Where the box is not there is nothing of it.  The second pass looks two pixels of the
+	 * first round each of its own, so the first has to reach further. */
+	if (!_lrg_air_smoke_find_part (vp, lo, hi, d->width, d->height, 6, rays) || !_lrg_air_smoke_find_part (vp, lo, hi, width, height, 6, over))
+		return TRUE;
 	jitter = (gfloat) (d->frame % 16u) * 0.618034f;
 	matrix.m0 = inverse[0];   matrix.m1 = inverse[1];   matrix.m2 = inverse[2];   matrix.m3 = inverse[3];
 	matrix.m4 = inverse[4];   matrix.m5 = inverse[5];   matrix.m6 = inverse[6];   matrix.m7 = inverse[7];
@@ -504,6 +565,8 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	/* 1: the rays */
 	rlEnableFramebuffer (d->fbo);
 	rlViewport (0, 0, d->width, d->height);
+	rlEnableScissorTest ();
+	rlScissor (rays[0], rays[1], rays[2], rays[3]);
 	rlDisableDepthTest ();
 	rlDisableBackfaceCulling ();
 	rlDisableColorBlend ();
@@ -543,6 +606,7 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	else
 		rlDisableFramebuffer ();
 	rlViewport (0, 0, width, height);
+	rlScissor (over[0], over[1], over[2], over[3]);
 	rlEnableColorBlend ();
 	rlSetBlendFactors (RL_ONE, RL_SRC_ALPHA, RL_FUNC_ADD);
 	rlSetBlendMode (RL_BLEND_CUSTOM);
@@ -560,6 +624,7 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	rlActiveTextureSlot (0);
 	draw_quad ();
 	EndShaderMode ();
+	rlDisableScissorTest ();
 	rlSetBlendMode (RL_BLEND_ALPHA);
 	rlActiveTextureSlot (DEPTH_UNIT);
 	rlDisableTexture ();

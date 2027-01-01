@@ -125,6 +125,7 @@ With an =air-sound3d= in the level fires are heard: a roar by heat and width (=l
 | =lrg_flame_component_new()= | a =flame3d= of a kind and so many watts |
 | =lrg_flame_component_get_flame()= | the box it burns in, some steps after it was lit; =NULL= without a graphics card |
 | =lrg_flame_component_set_fuel()= | an =LrgFlameFuel= of the game's own instead of kind and material |
+| =lrg_flame_component_set_detail()=, =get_detail()= | 0.25 to 1: how fine all fires of a level are, see [[#flame-flames-detail][below]] |
 | =lrg_flame_component_set_offline()= | all fires of a level wait for the card in each step: for films |
 | =lrg_flame_get_box()= | its corners and its cells |
 | =lrg_flame_set_solid()= | a box, cylinder or ball that gas goes round, by number; =NULL= takes it away |
