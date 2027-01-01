@@ -154,6 +154,8 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =projectiles= | nothing to speak of |
 | =flames= | 4 to 40 ms of the graphics card a step for each fire, by its cells |
 | =fragments= | some 2 ms once, for 260 pieces |
+| =smoke-hides= | 2 us for each look through 100 puffs |
+| =tracking= | some microseconds for each step that somebody takes |
 | =air-outdoors= | 1 us a step for 64 clouds |
 
 The last three are those of [[file:../flame/systems.org][fire]] and [[file:../explosive/systems.org][explosives]], the five before them those of [[file:../firearm/systems.org][firearms]], the three before those those of [[file:../foot/index.org][people on foot]], the ones from =fuel= to =occupants= the [[file:../automotive/systems.org][systems of a vehicle]].

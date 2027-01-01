@@ -46,3 +46,20 @@ In a level file:
 - Rollback or replays: `deterministic: true` on `life3d`, or the same `eyes` for all peers.
 - Animals are shown by the editor's viewport only while the level plays; before that the overlays draw boxes.
 - Scripts cannot fill C arrays: use `lrg_life_explain()` instead of `lrg_life_get_percepts()`.
+
+## People with guns (0.56)
+
+`fighter3d` beside a `creature3d` of the species `soldier` decides for them: sees, hides, shoots, reloads, clears jams, follows prints, flees. The gun is below the node, or named by a `shooter3d` of a `person3d`.
+
+```bash
+lrgeditorctl fight give soldier --node Ada team=red   # guard recruit veteran; adds a life3d when there is none, and no gun
+lrgeditorctl fight info Ada                           # what they do and why; their cover: material, thickness, and what stops a rifle
+lrgeditorctl fight run seconds=60 --wait              # who saw, hid, fired, reloaded, was hurt, with times
+lrgeditorctl fight problems                           # fix these first
+lrgeditorctl life show fighters overlay=fight         # then a screenshot
+```
+
+- Teams differ, or nobody fights. `materials: {tracking: on}` for steps and footprints, `{smoke-hides: on}` for smoke that hides, `wound3d` and `{wounds: on}` for people who can be hit.
+- Cover is what `made-of` (of `weight3d` or `failure-panel3d`) says, by thickness: 75 mm of brick stop a rifle, 20 mm of plywood do not. Without a word it counts as brick and must be thicker than 120 mm.
+- They notice each other within 60 m only. Who was hurt once runs from shots: the creature does that, not the fighter.
+- Docs: `docs/editor/fighters.org`.

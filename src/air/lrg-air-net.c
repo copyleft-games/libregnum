@@ -14,6 +14,9 @@
  * nothing in it is believed: lengths are checked against what is left, and every
  * number against what it can be (LIMITS).  The host keeps to the same limits, so
  * that one thing that has gone wrong there does not cost its guests all the rest.
+ *
+ * Messages of kind 3, about feet, guns, fires and smoke, are those of lrg-air-net-things.c and have
+ * a version of their own: the others are what they were in 0.36, byte for byte.
  */
 
 #include "config.h"
@@ -40,6 +43,7 @@
 #define WALLS       "lrg-air-walls"
 #define MAGIC       0x5249414cu            /* LAIR */
 #define VERSION     1u                     /* another one for each change of what is sent, @switches too */
+#define VERSION_THINGS 2u                  /* of kind 3 */
 #define MOST_WAIT   4096u                  /* events */
 #define N_WEATHER   9u
 #define LONGEST     5.0                    /* s that something waits for whom it happened to */
@@ -141,6 +145,8 @@ struct _LrgAirNet
 	gboolean    has_state;             /* one has been applied */
 	gdouble     least[2];              /* the least a message was late, in this window and the last */
 	gdouble     window;                /* when this one began, by the clock here */
+
+	AirNetThings *things;              /* NULL: they are not told of */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirNet, lrg_air_net, G_TYPE_OBJECT)
@@ -150,6 +156,7 @@ enum
 	PROP_0,
 	PROP_DELAY,
 	PROP_SHARED_CLOCK,
+	PROP_THINGS,
 	N_PROPS
 };
 
@@ -606,7 +613,7 @@ put_head (GByteArray *out,
           gdouble     time)
 {
 	put_u32 (out, MAGIC);
-	put_u32 (out, VERSION);
+	put_u32 (out, kind == 3 ? VERSION_THINGS : VERSION);
 	put_u8 (out, LRG_AIR_N_SPECIES);
 	put_u8 (out, G_N_ELEMENTS (switches));
 	put_u8 (out, N_WEATHER);
@@ -1260,11 +1267,11 @@ is_message (Reader   *in,
 	const guint   n_switches = get_u8 (in);
 	const guint   n_weather = get_u8 (in);
 
-	*out_other = !in->bad && magic == MAGIC
-	             && (version != VERSION || species != LRG_AIR_N_SPECIES || n_switches != G_N_ELEMENTS (switches) || n_weather != N_WEATHER);
 	*out_kind = get_u8 (in);
+	*out_other = !in->bad && magic == MAGIC
+	             && (version != (*out_kind == 3 ? VERSION_THINGS : VERSION) || species != LRG_AIR_N_SPECIES || n_switches != G_N_ELEMENTS (switches) || n_weather != N_WEATHER);
 	*out_time = get_double (in);
-	return !in->bad && !*out_other && magic == MAGIC && (*out_kind == 1 || *out_kind == 2) && !bound (out_time, -MOST_TIME, MOST_TIME);
+	return !in->bad && !*out_other && magic == MAGIC && *out_kind >= 1 && *out_kind <= 3 && !bound (out_time, -MOST_TIME, MOST_TIME);
 }
 
 /* How this clock lies against the host's: the quickest message says it best.  It
@@ -1509,11 +1516,91 @@ lrg_air_net_apply (LrgAirNet  *self,
 		             "That is a message of the air from another version of the game; this one speaks version %u", VERSION);
 		return FALSE;
 	}
-	if (good)
+	if (good && kind == 3 && self->things == NULL)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "That is of feet, guns and fires, and \"things\" is off here");
+		return FALSE;
+	}
+	if (good && kind == 3)
+	{
+		good = _lrg_air_net_things_take (self->things, self->world, in.data, in.left, time);
+		if (good)
+			compare_clocks (self, time);
+	}
+	else if (good)
 		good = kind == 1 ? apply_events (self, &in, time) : apply_state (self, &in, time);
 	if (!good)
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "That is no message of the air, or a damaged one");
 	return good;
+}
+
+/* ==========================================================================
+ * Things
+ * ========================================================================== */
+
+AirNetThings *
+_lrg_air_net_get_things (LrgWorld3D *world)
+{
+	LrgAirNet *self = net_of (world);
+
+	return self != NULL ? self->things : NULL;
+}
+
+gdouble
+_lrg_air_net_time_here (LrgAirNet *self,
+                        gdouble    host_time)
+{
+	return time_here (self, host_time);
+}
+
+gdouble
+_lrg_air_net_time_apart (LrgAirNet *self,
+                         gdouble    host_time)
+{
+	return self->shared_clock ? 0.0 : lrg_world3d_get_fixed_time (self->world) - host_time;
+}
+
+static GPtrArray *
+pack_things (LrgAirNet *self,
+             gboolean   states,
+             gboolean   all,
+             guint      most)
+{
+	GByteArray       *head;
+	g_autoptr(GBytes) bytes = NULL;
+
+	if (self->world == NULL)
+		return NULL;
+	head = g_byte_array_new ();
+	put_head (head, 3, lrg_world3d_get_fixed_time (self->world));
+	bytes = g_byte_array_free_to_bytes (head);
+	return _lrg_air_net_things_pack (self->things, self->world, bytes, states, all, most);
+}
+
+GPtrArray *
+lrg_air_net_take_things (LrgAirNet *self,
+                         guint      most)
+{
+	g_return_val_if_fail (LRG_IS_AIR_NET (self), NULL);
+	g_return_val_if_fail (self->host && self->things != NULL && most >= LRG_AIR_NET_LEAST, NULL);
+	return pack_things (self, FALSE, FALSE, most);
+}
+
+GPtrArray *
+lrg_air_net_make_things (LrgAirNet *self,
+                         gboolean   all,
+                         guint      most)
+{
+	g_return_val_if_fail (LRG_IS_AIR_NET (self), NULL);
+	g_return_val_if_fail (self->host && self->things != NULL && most >= LRG_AIR_NET_LEAST, NULL);
+	return pack_things (self, TRUE, all != FALSE, most);
+}
+
+gboolean
+lrg_air_net_needs_things (LrgAirNet *self)
+{
+	g_return_val_if_fail (LRG_IS_AIR_NET (self), FALSE);
+	return !self->host && self->things != NULL && _lrg_air_net_things_need (self->things);
 }
 
 /* ==========================================================================
@@ -1529,6 +1616,7 @@ lrg_air_net_dispose (GObject *object)
 		g_object_set_data (G_OBJECT (self->world), NET_KEY, NULL);
 	g_clear_weak_pointer (&self->world);
 	g_queue_clear_full (&self->events, (GDestroyNotify) event_free);
+	g_clear_pointer (&self->things, _lrg_air_net_things_free);
 	G_OBJECT_CLASS (lrg_air_net_parent_class)->dispose (object);
 }
 
@@ -1551,6 +1639,7 @@ lrg_air_net_get_property (GObject    *object,
 	{
 	case PROP_DELAY:        g_value_set_double (value, self->delay); break;
 	case PROP_SHARED_CLOCK: g_value_set_boolean (value, self->shared_clock); break;
+	case PROP_THINGS:       g_value_set_boolean (value, self->things != NULL); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1568,6 +1657,12 @@ lrg_air_net_set_property (GObject      *object,
 	{
 	case PROP_DELAY:        self->delay = g_value_get_double (value); break;
 	case PROP_SHARED_CLOCK: self->shared_clock = g_value_get_boolean (value); break;
+	case PROP_THINGS:
+		if (g_value_get_boolean (value) && self->things == NULL)
+			self->things = _lrg_air_net_things_new (self);
+		else if (!g_value_get_boolean (value))
+			g_clear_pointer (&self->things, _lrg_air_net_things_free);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1603,6 +1698,19 @@ lrg_air_net_class_init (LrgAirNetClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_SHARED_CLOCK] = g_param_spec_boolean ("shared-clock", NULL, "One fixed clock for all", FALSE, rw);
+
+	/**
+	 * LrgAirNet:things:
+	 *
+	 * Whether feet, guns, fires and smoke are told of as well, with lrg_air_net_take_things() and
+	 * lrg_air_net_make_things(): `walker3d`, `firearm3d`, `flame3d`, `smoke3d`, `sprayer3d`,
+	 * `grenade3d`, `blowout3d`, #LrgSmokeVeil and #LrgOpenAir.  Set it on both sides before the
+	 * first step.  On a guest guns, feet and grenades then wait for the host's word.  Off, all of
+	 * it is as if it were not there.
+	 *
+	 * Since: 0.56
+	 */
+	properties[PROP_THINGS] = g_param_spec_boolean ("things", NULL, "Whether feet, guns, fires and smoke are told of", FALSE, rw);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

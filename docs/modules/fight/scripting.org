@@ -1,0 +1,84 @@
+#+title: Fighters from Scripts
+#+description: Python, JavaScript and Lua with fighters, trails and smoke that hides
+#+authors: Zach Podbielniak
+#+categories: libregnum fight scripting
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Fighters from Scripts
+:PROPERTIES:
+:CUSTOM_ID: fight-scripting
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fighters]]* > Scripts
+#+end_quote
+
+What is shown here are parts of =tests/fixtures/fight.*=, which a test runs.
+
+** Python
+:PROPERTIES:
+:CUSTOM_ID: fight-scripting-python
+:END:
+#+begin_src python
+# -- tell one of them where the other is, and see what comes of it
+red = world.find_by_name("Red").get_component(Lrg.FighterComponent.__gtype__)
+did = set()
+red.connect("notify::does", lambda who, what: did.add(who.props.does))
+red.tell([18.0, 0.0, 0.0])
+for _ in range(120):
+    world.step(STEP)
+assert Lrg.FighterDoes.WATCH in did and red.get_view().sees
+#+end_src
+
+#+begin_src python
+# -- footprints of a game's own, and whoever follows them
+trail = Lrg.Trail.new()
+for i in range(20):
+    assert trail.add(Lrg.trail_print_init(7, 3, [0.7 * i, 0.0, 0.0], 0.0)) == i + 1
+seen, last = trail.find([0.0, 0.0, 0.0], 6.0, 0.0, None)
+assert seen and last.number == 9       # 5.6 m off: what is farther he does not see
+#+end_src
+
+** JavaScript
+:PROPERTIES:
+:CUSTOM_ID: fight-scripting-js
+:END:
+#+begin_src js
+// -- send him to a post, and see that he gets there
+const red = world.find_by_name('Red').get_component(Lrg.FighterComponent.$gtype);
+red.foes = 'wolf';
+red.team = 'blue';
+red.set_post([0, 0, 6]);
+for (let i = 0; i < 360; i++)
+    world.step(STEP);
+check(red.does === Lrg.FighterDoes.WAIT, `he does ${red.does}`);
+check(red.get_view().at[2] > 4, 'he is not there');
+#+end_src
+
+#+begin_src js
+// -- how much smoke hides somebody
+const veil = Lrg.SmokeVeil.new();
+veil.add([0, 1, 0], 1.0, 60.0, 0.0);
+check(veil.get_depth([-9, 1, 0], [9, 1, 0]) > 3, 'one sees through it');
+check(veil.get_reach([-9, 1, 0], [1, 0, 0], 50) < 11, 'one sees too far');
+#+end_src
+
+** Lua
+:PROPERTIES:
+:CUSTOM_ID: fight-scripting-lua
+:END:
+Lua sets properties: whom they belong to, whom they fight, and what they are like.
+
+#+begin_src lua
+local time = 0
+
+function update(delta)
+  time = time + delta
+  if time > 0.5 then
+    red.team = "blue"            -- he changes sides
+    red.courage = 1.0
+    fight_done = true
+  end
+end
+#+end_src

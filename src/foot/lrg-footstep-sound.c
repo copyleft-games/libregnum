@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "../automotive/lrg-vehicle-sound-private.h"
+#include "../core/lrg-detmath-private.h"
 #include "lrg-footstep-sound.h"
 #include "lrg-stride.h"
 
@@ -354,6 +355,35 @@ let_go (gfloat            *out,
 		/* it gurgles more the nearer it is */
 		out[from + i] += loud * (u * u * (1.1f * sinf (SOUND_TAU * phase) * (0.6f + 0.8f * low) + 1.2f * low)) * (u > 0.93f ? (1.0f - u) / 0.07f : 1.0f);
 	}
+}
+
+gdouble
+lrg_footstep_get_loudness (const LrgFootstep *step)
+{
+	/* fitted to the levels of the sounds themselves: a hard floor by the blow of the heel, a loose
+	 * one by its grains, which care makes quieter */
+	static const struct
+	{
+		gfloat hard, loose, care;
+	} all[] = {
+		{ 42.8f, 0.0f, 0.0f }, { 44.8f, 0.0f, 0.0f }, { 47.8f, 0.0f, 0.0f }, { 47.8f, 0.0f, 0.0f }, { 0.0f, 31.0f, 9.0f },
+		{ 0.0f, 38.0f, 7.0f }, { 0.0f, 55.0f, 6.0f }, { 0.0f, 44.0f, 9.0f }, { 0.0f, 38.0f, 8.0f }, { 0.0f, 64.0f, 7.0f },
+		{ 0.0f, 48.0f, 10.0f }, { 0.0f, 64.0f, 4.0f }, { 44.8f, 0.0f, 0.0f }
+	};
+	LrgFootstep is;
+	gdouble     blow, level;
+
+	g_return_val_if_fail (step != NULL, 0.0);
+	is = tidy (step);
+	blow = 8.685889638065035 * lrg_det_log (MAX (lrg_footstep_get_blow (&is, NULL), 1e-4));
+	if (all[is.ground].hard > 0.0f)
+		level = (gdouble) all[is.ground].hard + blow + 0.36 * MAX (is.hardness - 60.0, 0.0);
+	else
+		level = (gdouble) all[is.ground].loose - (gdouble) all[is.ground].care * lrg_det_pow (is.care, 1.5) + 9.0 * lrg_det_log (MAX (is.weight / 785.0, 0.05));
+	/* a splash is a splash on any ground */
+	if (is.water > 0.003)
+		level = MAX (level, 60.0 - 6.0 * is.care);
+	return MAX (level, 0.0);
 }
 
 gfloat *

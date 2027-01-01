@@ -426,6 +426,20 @@ Explosives ([[file:explosives.org][Explosives]]; parameters in the [[file:ipc-pr
 | =blast run [NODE] [burns=N] [throw=[X,Y,Z]] [seconds=N] [--wait]= | =blast.run= |
 | =blast problems [NODE]= | =blast.problems= |
 
+*** Fight
+:PROPERTIES:
+:CUSTOM_ID: verbs-fight
+:END:
+People with guns ([[file:fighters.org][Fighters]]; parameters in the [[file:ipc-protocol.org::#ipc-fight][IPC protocol]]). Since 0.56.
+
+| Command | Method |
+|---------+--------|
+| =fight list= | =fight.list= |
+| =fight info [NODE]= | =fight.info= |
+| =fight give PRESET [--node NODE] [team=NAME]= | =fight.give= |
+| =fight run [seconds=N] [smoke=[X,Y,Z]] [throw=[X,Y,Z]] [--wait]= | =fight.run= |
+| =fight problems [NODE]= | =fight.problems= |
+
 *** Foot
 :PROPERTIES:
 :CUSTOM_ID: verbs-foot

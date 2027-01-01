@@ -22,6 +22,7 @@
 
 #define TRACE_STEPS    (128)
 #define TRACE_EPSILON  (1e-4f)
+#define PIECE          (0.004)   /* s: somebody who runs goes 3 cm in it */
 
 typedef struct
 {
@@ -58,6 +59,26 @@ struct _LrgLagCompensator
 };
 
 G_DEFINE_FINAL_TYPE (LrgLagCompensator, lrg_lag_compensator, G_TYPE_OBJECT)
+
+GType
+lrg_lag_flight_get_type (void)
+{
+    static gsize type_id = 0;
+
+    if (g_once_init_enter (&type_id))
+    {
+        static const GEnumValue values[] = {
+            { LRG_LAG_FLIGHT_FLIES, "LRG_LAG_FLIGHT_FLIES", "flies" },
+            { LRG_LAG_FLIGHT_HIT, "LRG_LAG_FLIGHT_HIT", "hit" },
+            { LRG_LAG_FLIGHT_STOPPED, "LRG_LAG_FLIGHT_STOPPED", "stopped" },
+            { 0, NULL, NULL }
+        };
+        GType type = g_enum_register_static ("LrgLagFlight", values);
+
+        g_once_init_leave (&type_id, type);
+    }
+    return type_id;
+}
 
 GType
 lrg_lag_shape_kind_get_type (void)
@@ -964,4 +985,99 @@ lrg_lag_compensator_cast (LrgLagCompensator *self,
     if (hit != NULL)
         *hit = nearest;
     return TRUE;
+}
+
+LrgLagFlight
+lrg_lag_compensator_fly (LrgLagCompensator       *self,
+                         LrgTrajectory           *bullet,
+                         const LrgTrajectoryBody *body,
+                         const LrgTrajectoryAir  *air,
+                         const LrgLagQuery       *query,
+                         gdouble                  seconds,
+                         LrgLagHit               *hit)
+{
+    LrgTrajectoryAir still;
+    gdouble left;
+
+    g_return_val_if_fail (LRG_IS_LAG_COMPENSATOR (self), LRG_LAG_FLIGHT_STOPPED);
+    g_return_val_if_fail (bullet != NULL && body != NULL && query != NULL, LRG_LAG_FLIGHT_STOPPED);
+
+    if (!isfinite (query->now) || !isfinite (query->view_time) || !(seconds >= 0.0) || seconds > 10.0)
+        return LRG_LAG_FLIGHT_STOPPED;
+    if (air == NULL)
+    {
+        lrg_trajectory_air_init (&still);
+        air = &still;
+    }
+
+    for (left = seconds; left > 1e-9;)
+    {
+        const gdouble dt = MIN (left, PIECE);
+        const LrgTrajectory before = *bullet;
+        LrgLagQuery piece = *query;
+        LrgLagHit met;
+        LrgLagFlight becomes = LRG_LAG_FLIGHT_FLIES;
+        gdouble length = 0.0;
+        guint k;
+
+        (void) lrg_trajectory_step (bullet, body, air, dt);
+        for (k = 0; k < 3; k++)
+        {
+            const gdouble way = bullet->position[k] - before.position[k];
+
+            piece.origin[k] = (gfloat) before.position[k];
+            piece.direction[k] = (gfloat) way;
+            length += way * way;
+        }
+        length = sqrt (length);
+        if (!isfinite (length) || !(length < 1e6))
+            return LRG_LAG_FLIGHT_STOPPED;
+        left -= dt;
+        /* it hangs in the air for a moment, straight up or at the end */
+        if (length < 1e-6)
+            continue;
+
+        /* 1. The others as they were seen in the middle of this piece */
+        piece.max_distance = (gfloat) length;
+        piece.now = query->now - left - 0.5 * dt;
+        piece.view_time = query->view_time - left - 0.5 * dt;
+        memset (&met, 0, sizeof met);
+        if (lrg_lag_compensator_cast (self, &piece, &met))
+            becomes = LRG_LAG_FLIGHT_HIT;
+        /* 2. The level: that it was in front of them is in the cast already */
+        else if (self->world != NULL)
+        {
+            LrgCollisionHit wall;
+            gfloat d[3];
+
+            for (k = 0; k < 3; k++)
+                d[k] = (gfloat) ((bullet->position[k] - before.position[k]) / length);
+            if (lrg_collision_mesh_raycast (self->world, piece.origin, d, piece.max_distance, &wall))
+            {
+                becomes = LRG_LAG_FLIGHT_STOPPED;
+                met.distance = wall.distance;
+                met.time = piece.now;
+                for (k = 0; k < 3; k++)
+                {
+                    met.normal[k] = wall.normal[k];
+                    met.position[k] = piece.origin[k] + d[k] * wall.distance;
+                }
+            }
+        }
+        if (becomes == LRG_LAG_FLIGHT_FLIES)
+            continue;
+
+        /* 3. It stays where it met that */
+        {
+            const gdouble share = CLAMP ((gdouble) met.distance / length, 0.0, 1.0);
+
+            for (k = 0; k < 3; k++)
+                bullet->position[k] = before.position[k] + share * (bullet->position[k] - before.position[k]);
+            bullet->time = before.time + share * dt;
+        }
+        if (hit != NULL)
+            *hit = met;
+        return becomes;
+    }
+    return LRG_LAG_FLIGHT_FLIES;
 }

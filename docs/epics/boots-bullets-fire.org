@@ -39,6 +39,8 @@ Somebody walks from gravel into mud and is heard, slips, sinks and leaves prints
 | =flames= | billboards | burning gas in the flow | 0.54 |
 | =air-outdoors= | endless oxygen | oxygen is used and blown away | 0.54 |
 | =fragments= | blast only | the casing breaks up | 0.55 |
+| =tracking= | steps are silent to creatures | steps are heard, prints can be followed | 0.56 |
+| =smoke-hides= | creatures see through smoke | they do not | 0.56 |
 
 * Phases
 :PROPERTIES:
@@ -72,3 +74,4 @@ Somebody walks from gravel into mud and is heard, slips, sinks and leaves prints
 | 3 What a bullet does | [[file:../modules/firearm/projectiles.org][bullets with parts]] against steel, stone, ceramic, water and sand; [[file:../modules/substance/gelatin.org][gelatine]]; [[file:../modules/substance/wounds.org::#wounds-armour][armour]]; films [[file:../examples/gel-test.org][gel-test]], [[file:../examples/hard-targets.org][hard-targets]], [[file:../examples/armor-test.org][armor-test]], [[file:../examples/water-and-sand.org][water-and-sand]]. Fragments of explosive bullets wait for phase 5, that brings those of grenades. |
 | 4 Fire and smoke | [[file:../modules/flame/flames.org][burning gas]] by material, in wind, with light, smoke, embers, sound; [[file:../modules/flame/burning.org][what catches fire]]; [[file:../modules/flame/rooms.org][rooms]] that flash over; [[file:../modules/flame/shimmer.org][shimmer]]; films [[file:../examples/campfire.org][campfire]] and [[file:../examples/house-fire.org][house-fire]] |
 | 5 Explosives and fire fighting | [[file:../modules/explosive/snuffing.org][blasts that blow fires out]], or do not; [[file:../modules/explosive/grenades.org][grenades, casings, shaped charges]]; [[file:../modules/explosive/smoke.org][smoke]] that bullets punch holes in and blasts clear; [[file:../modules/explosive/blowout.org][burning wells]]; [[file:../modules/explosive/firefighting.org][water, powder, foam, carbon dioxide, sand]]; [[file:../editor/explosives.org][the panel Explosives]]; a [[file:../modules/firearm/firearm.org::#firearm-file-machine-gun][belt-fed gun]]; films =smoke-screen=, =oil-well=; 2026-12-31 |
+| 6 Minds and net | [[file:../modules/fight/fighter.org][fighters]] who take cover, track and are kept down; [[file:../modules/fight/tracking.org][steps that are heard, prints that are followed]]; [[file:../modules/fight/smoke-hides.org][smoke that hides]]; [[file:../guides/boots-net.org][host and guests, rollback, servers]]; [[file:../guides/template-player.org][players from templates]]; [[file:../editor/fighters.org][in the editor]]; film =night-patrol=, example =training-yard=; 2026-12-31 |

@@ -1,0 +1,24 @@
+#+title: What Can Be Switched Off
+#+description: Switches of fighters, and what takes their place
+#+authors: Zach Podbielniak
+#+categories: libregnum fight life
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* What Can Be Switched Off
+:PROPERTIES:
+:CUSTOM_ID: fight-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fighters]]* > Switches
+#+end_quote
+
+| Part | Off | On |
+|------+-----+----|
+| =tracking= | steps are silent to creatures and leave nothing to follow | [[file:tracking.org][they are heard and followed]] |
+| =smoke-hides= | creatures see through smoke | [[file:smoke-hides.org][they do not]] |
+
+Both are off unless a level says =on=. =fighter3d= asks for no switch: a level without one has none of it. With =tracking= on, creatures also know who fired a shot, not only where.
+
+A level without any of these words is what it was in 0.55, to the bit.

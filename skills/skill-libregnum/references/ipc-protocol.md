@@ -181,3 +181,11 @@ Registered on every server by `src/editor/lrg-editor-blast.c`; full table: `docs
 - `blast.give {thing, node?}`: frag, smoke, smoke-red, smoke-green, flash, thermite, incendiary, charge-1kg, charge-10kg, charge-100kg, well; one undo step.
 - `blast.run {node?, throw?, burns?=0, seconds?=10}` -> a job; result {went_off, panes: [{name, broke?}], struck: [{name, hits, through}], fires: [{name, burnt, burns, out?, again?}], thrown: [{name, speed}], debris, events: [{time, kind, text}]}.
 - `blast.problems {node?}` -> {findings: [{severity, kind, text, node}]}, the worst first.
+
+### Fight (0.56)
+
+Registered by `src/editor/lrg-editor-fight.c` (`fight.info` again by the Life panel, for a level that plays); full table: `docs/editor/ipc-protocol.org#ipc-fight`.
+- `fight.list {}` -> {in_level: [{node, name, team, foes?, species?, gun?, reaction, courage, patience, range}], presets, tracking, smoke_hides}; `fight.info {node?}` -> does, why, sees, hears, fears, cover {text, covered, found, distance?, behind?: {name, made_of?, thickness, needs}, too_thin?}.
+- `fight.give {preset, team?, node?}`: guard, soldier, recruit, veteran; one undo step; no gun.
+- `fight.run {seconds?=30, smoke?, throw?}` -> a job; result {fighters: [{name, alive, health, shots, reloads, jams, fear, walked}], sides: [{team, alive, of}], events: [{time, kind, text, node?, other?}]}.
+- `fight.problems {node?}` -> {findings: [{severity, kind, text, node}]}, the worst first.

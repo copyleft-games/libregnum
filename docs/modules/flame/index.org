@@ -28,6 +28,7 @@ A game that has no graphics card, a server, a replay: the first half is all ther
 - [[file:systems.org][What can be switched off]]: two switches, and what takes their place
 - [[file:../../editor/fire.org][In the editor]]: the panel Fire, and what happens when something is lit
 - [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
+- [[file:../../guides/boots-net.org][In multiplayer]]: for guests, in a rollback session, on a server
 - [[file:../../guides/fire-and-smoke.org][Guide]]: from a candle to a house
 - Examples: [[file:../../examples/campfire.org][campfire]], [[file:../../examples/house-fire.org][house-fire]]
 

@@ -1,0 +1,27 @@
+# fight.rlevel - tests/test-scripting-fight.c: two who fight, a tin of smoke between them, and one who has a post
+type: level
+name: fight
+default_view: 3d
+materials: {tracking: on, smoke-hides: on}
+nodes:
+  - name: Air
+    components:
+      - {type: air-flow3d, props: {wind-speed: 0}}
+  - name: Life
+    components:
+      - {type: life3d}
+  - name: Sun
+    transform: {rotation: [-0.9, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, intensity: 2.0}}
+  - name: Floor
+    transform: {location: [0, -0.25, 0]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [80, 0.25, 80]}]}
+  - name: Red
+    components:
+      - {type: creature3d, props: {species: soldier}}
+      - {type: fighter3d, props: {team: red}}
+  - name: Blue
+    transform: {location: [18, 0, 0]}
+    components:
+      - {type: creature3d, props: {species: soldier}}
+      - {type: fighter3d, props: {team: blue}}

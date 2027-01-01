@@ -104,4 +104,8 @@ G_GNUC_INTERNAL void         _lrg_flame_level_set_offline (FlameLevel   *self,
 G_GNUC_INTERNAL gboolean     _lrg_flames_are_on       (GObject          *thing);
 G_GNUC_INTERNAL void         _lrg_flame_systems_know  (void);
 
+G_GNUC_INTERNAL void _lrg_smoke_veil_give (LrgWorld3D       *world,
+                                           const FlameGiver *giver,
+                                           gdouble           dt);
+
 G_END_DECLS

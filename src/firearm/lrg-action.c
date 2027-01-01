@@ -30,6 +30,7 @@
 #define PORT_CLOSES (0.55)     /* of the way to the ejector a case has to be out to be caught in the port: a guess */
 #define THROWS      (1.0)      /* m/s at least for the ejector to throw a case out: a guess */
 #define RISES       (0.003)    /* s for the next cartridge to come up: a guess, less than a slide needs */
+#define SENSE       (1e6)      /* no number of a state that somebody sent is larger */
 #define ALMOST      (0.002)    /* m before it is closed the extractor meets the rim */
 #define HAND_PULLS  (180.0)    /* N that a hand does */
 #define POUNDS      (4.0)      /* times as much as the extractor holds by itself, when the butt hits the ground: a guess */
@@ -1290,13 +1291,13 @@ lrg_action_load_state (LrgSimStateful  *stateful,
 	guint         i;
 
 	for (i = 0; i < NOW_NUMBERS; i++)
-		good = isfinite (numbers[i] = lrg_state_buffer_read_double (buffer)) && good;
+		good = fabs (numbers[i] = lrg_state_buffer_read_double (buffer)) <= SENSE && good;
 	for (i = 0; i < NOW_WORDS; i++)
 		words[i] = lrg_state_buffer_read_uint32 (buffer);
 	for (i = 0; i < self->spec.capacity; i++)
-		good = isfinite (strengths[i] = lrg_state_buffer_read_double (buffer)) && good;
+		good = fabs (strengths[i] = lrg_state_buffer_read_double (buffer)) <= SENSE && good;
 	for (i = 0; i < G_N_ELEMENTS (others); i++)
-		good = isfinite (others[i] = lrg_state_buffer_read_double (buffer)) && good;
+		good = fabs (others[i] = lrg_state_buffer_read_double (buffer)) <= 1e11 && good;
 	luck = lrg_state_buffer_read_uint64 (buffer);
 	flags = lrg_state_buffer_read_uint8 (buffer);
 	if (!lrg_state_buffer_check (buffer, error))
@@ -1305,7 +1306,7 @@ lrg_action_load_state (LrgSimStateful  *stateful,
 	memcpy (&now.chamber, words, sizeof words);
 	/* what indexes something, or is a kind of something */
 	good = good && now.chamber <= CHAMBER_SPENT && now.carries <= CHAMBER_SPENT && now.jam <= LRG_ACTION_JAM_NOT_CLOSED && now.hand <= LRG_ACTION_HAND_ROD &&
-	       now.left <= self->spec.capacity && now.at < self->spec.capacity && now.x >= 0.0 && now.x <= self->spec.travel && now.link <= 1u && flags <= 3u;
+	       now.left <= self->spec.capacity && now.at < self->spec.capacity && now.x >= 0.0 && now.x <= self->spec.travel && fabs (now.v) <= 1e3 && now.link <= 1u && flags <= 3u;
 	if (!good)
 	{
 		g_set_error (error, LRG_FIREARM_ERROR, LRG_FIREARM_ERROR_FILE, "this is no state of such an action");

@@ -133,6 +133,8 @@ Fire (0.54): fire_list (ro), fire_info (ro), fire_give, fire_run (ro: a job; ask
 
 Explosives (0.55): blast_list (ro), blast_info (ro), blast_give, blast_run (ro: a job; ask `job_status`, then read `result`: panes, panels struck, fires out and again, bodies thrown), blast_problems (ro). See `references/explosives.md`.
 
+Fighters (0.56): fight_list (ro), fight_info (ro: what somebody does and why, and their cover), fight_give, fight_run (ro: a job; ask `job_status`, then read `result`: who saw, hid, fired, was hurt), fight_problems (ro). See `references/life.md`.
+
 On foot (0.51): foot_list (ro), foot_info (ro), foot_wear, foot_problems (ro).
 
 Vehicles (0.46): vehicle_list (ro), vehicle_info (ro), vehicle_create, vehicle_problems (ro), vehicle_systems, vehicle_state (ro), vehicle_drive, vehicle_fault (0.48), vehicle_presets (ro), vehicle_preset, vehicle_show. After each change ask `vehicle_problems`. See `references/vehicles.md`.

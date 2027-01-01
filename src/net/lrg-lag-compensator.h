@@ -14,6 +14,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "../firearm/lrg-trajectory.h"
 #include "../physics/lrg-collision-mesh.h"
 
 G_BEGIN_DECLS
@@ -142,6 +143,27 @@ typedef struct
     gfloat  distance;
     gdouble time;
 } LrgLagHit;
+
+/**
+ * LrgLagFlight:
+ * @LRG_LAG_FLIGHT_FLIES: nothing was in the way so far
+ * @LRG_LAG_FLIGHT_HIT: somebody was hit
+ * @LRG_LAG_FLIGHT_STOPPED: the level stopped it, or it is nowhere
+ *
+ * What became of a bullet in a step of lrg_lag_compensator_fly().
+ *
+ * Since: 0.56
+ */
+typedef enum
+{
+    LRG_LAG_FLIGHT_FLIES,
+    LRG_LAG_FLIGHT_HIT,
+    LRG_LAG_FLIGHT_STOPPED
+} LrgLagFlight;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_lag_flight_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LAG_FLIGHT (lrg_lag_flight_get_type ())
 
 #define LRG_TYPE_LAG_COMPENSATOR (lrg_lag_compensator_get_type ())
 
@@ -385,5 +407,43 @@ guint lrg_lag_compensator_cast_all (LrgLagCompensator *self,
                                     const LrgLagQuery *query,
                                     LrgLagHit         *hits,
                                     guint              max_hits);
+
+/**
+ * lrg_lag_compensator_fly:
+ * @self: an #LrgLagCompensator
+ * @bullet: (inout): where it is; begin with lrg_trajectory_init() at the muzzle
+ * @body: what flies
+ * @air: (nullable): what through; %NULL for still air at 15 °C
+ * @query: the shot: #LrgLagQuery.now at the end of this step,
+ *   #LrgLagQuery.view_time as far behind it as when the shot arrived, and
+ *   whom it cannot hit; origin, direction and distance are not read
+ * @seconds: how long this step is
+ * @hit: (out caller-allocates) (optional): what it met. Of the level that is
+ *   the place, the normal and the distance in this step only
+ *
+ * Judges a bullet that needs its time. Whoever shot it saw the others a
+ * while ago, and goes on seeing them as late while it flies: they are
+ * rewound by the same time in each of its steps, and who leads a target
+ * rightly on their own screen hits. Call it once in each step of the server
+ * for each bullet in the air, after everybody was recorded, until it does not
+ * fly any more; add the step to both times of @query in between.
+ *
+ * Steps are cut into pieces of 4 ms. After a hit @bullet is where it met
+ * something, with the speed that it had there. Only square roots are used,
+ * and the maths of #LrgTrajectory, so every server judges alike.
+ *
+ * Returns: what became of it; numbers that cannot be are
+ *   %LRG_LAG_FLIGHT_STOPPED
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLagFlight lrg_lag_compensator_fly (LrgLagCompensator       *self,
+                                      LrgTrajectory           *bullet,
+                                      const LrgTrajectoryBody *body,
+                                      const LrgTrajectoryAir  *air,
+                                      const LrgLagQuery       *query,
+                                      gdouble                  seconds,
+                                      LrgLagHit               *hit);
 
 G_END_DECLS

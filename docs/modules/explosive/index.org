@@ -24,6 +24,7 @@ What a charge does besides breaking things. The wave itself, its sound and its d
 - [[file:systems.org][What can be switched off]]
 - [[file:scripting.org][Scripts]]
 - [[file:../../editor/explosives.org][In the editor]]: the panel Explosives, and what happens when something is set off
+- [[file:../../guides/boots-net.org][In multiplayer]]: for guests, in a rollback session, on a server
 - [[file:../../guides/grenades.org][Guide]]: from a thrown tin to a burning well
 - Examples: [[file:../../examples/smoke-screen.org][smoke-screen]], [[file:../../examples/oil-well.org][oil-well]]
 

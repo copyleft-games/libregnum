@@ -16,6 +16,7 @@
 #include "../flame/lrg-flame-component-private.h"
 #include "../flame/lrg-flame-level-private.h"
 #include "../flame/lrg-open-air.h"
+#include "../flame/lrg-smoke-veil.h"
 #include "../flame/lrg-room-fire-private.h"
 #include "../substance/lrg-substance-parts.h"
 #include "lrg-blowout-component-private.h"
@@ -72,6 +73,8 @@ _lrg_snuff_level (LrgWorld3D    *world,
 
 	if (!(tnt > 0.0))
 		return 0;
+	if (lrg_substance_part_get_state (G_OBJECT (world), LRG_FLAME_SYSTEM_SMOKE_HIDES) == LRG_SUBSTANCE_SWITCH_ON)
+		lrg_smoke_veil_push (lrg_smoke_veil_of (world), at, tnt);
 	if (!decides)
 		goto show;
 	if (lrg_substance_part_get_state (G_OBJECT (entity), LRG_FLAME_SYSTEM_AIR_OUTDOORS) == LRG_SUBSTANCE_SWITCH_ON)

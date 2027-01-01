@@ -22,6 +22,7 @@ The air is far too much to send: a room of smoke is megabytes a frame. It does n
 | Weather | wind, turbulence, temperature, humidity, seed and phase of the gusts | sets it: the same gusts at the same time |
 | Pressure, temperature, gas of the rooms | sends it now and then | works it out too, and is put right |
 | Water on floors | sends all of it to somebody new | works it out |
+| Feet, =firearm3d=, flames, grenades, =smoke3d= | with =things= on: [[file:../../guides/boots-net.org][their own page]] | |
 | Smoke that is seen, casings, shards after their first contact, papers, cloth | | works it out: alike, not equal |
 | All sound: rooms, echoes, ears, microphone | | works it out from its own listener |
 | Damage, who was hit, doors, bodies that matter | your game's, as before | |
@@ -173,5 +174,5 @@ Things are found by name, not by number: a level that was changed since takes wh
 :CUSTOM_ID: air-multiplayer-limits
 :END:
 - No prediction on guests, no host that moves to another machine, no states that are smaller for players far away.
-- Smoke can differ between players by a little; do not let it decide who sees whom. Ask the host's =lrg_air_flow_sample()= for that.
+- Smoke that is seen can differ between players by a little; do not let it decide who sees whom. =LrgSmokeVeil= is the same for all: [[file:../../guides/boots-net.org::#boots-net-smoke][smoke that hides]].
 - =liquid-particles3d= are neither sent nor saved.

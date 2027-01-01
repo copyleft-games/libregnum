@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Fires, blasts, shots, shocks, wounds, bad air and lamps that go out of a level, told
+ * Fires, blasts, shots, steps, shocks, wounds, bad air and lamps that go out of a level, told
  * to its creatures.
  * What happens is told at once, and is then part of the state of the life; what lasts is
  * looked at four times a second.
@@ -25,7 +25,11 @@
 #include "../destruction/lrg-destruction-world.h"
 #include "../destruction/lrg-fire-component.h"
 #include "../electric/lrg-shock-component.h"
+#include "../fight/lrg-trail.h"
+#include "../firearm/lrg-shooter-component.h"
+#include "../foot/lrg-walker-component-private.h"
 #include "../substance/lrg-bleeding.h"
+#include "../substance/lrg-substance-parts.h"
 #include "../substance/lrg-wound-component.h"
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -108,6 +112,65 @@ get_place (gpointer  component,
 		out[k] = (gdouble) at[k];
 }
 
+/* The creature that carries it, or 0: below it, or in the hands of a shooter3d. */
+static guint
+find_carrier (LrgLifeWatch *self,
+              gpointer      component)
+{
+	LrgWorld3D          *world = lrg_component_get_world3d (LRG_COMPONENT (component));
+	g_autoptr(GPtrArray) shooters = NULL;
+	LrgEntity3D         *entity;
+	guint                i;
+
+	for (entity = lrg_component_get_entity (LRG_COMPONENT (component)); entity != NULL; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent *creature = lrg_entity3d_get_component (entity, LRG_TYPE_CREATURE_COMPONENT);
+
+		if (creature == NULL && lrg_entity3d_get_component (entity, LRG_TYPE_FIREARM_COMPONENT) != NULL && world != NULL)
+		{
+			shooters = lrg_world3d_get_components_of_type (world, LRG_TYPE_SHOOTER_COMPONENT);
+			for (i = 0; i < shooters->len && creature == NULL; i++)
+			{
+				LrgFirearmComponent *gun = lrg_shooter_component_get_gun (g_ptr_array_index (shooters, i));
+
+				if (gun != NULL && lrg_component_get_entity (LRG_COMPONENT (gun)) == entity)
+					creature = lrg_entity3d_get_component (lrg_component_get_entity (g_ptr_array_index (shooters, i)), LRG_TYPE_CREATURE_COMPONENT);
+			}
+			g_clear_pointer (&shooters, g_ptr_array_unref);
+		}
+		if (creature != NULL && lrg_creature_component_get_life (LRG_CREATURE_COMPONENT (creature)) == self->life)
+			return lrg_creature_component_get_id (LRG_CREATURE_COMPONENT (creature));
+	}
+	return 0;
+}
+
+static gboolean
+is_tracking (gpointer component)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (component));
+
+	return entity != NULL && lrg_substance_part_get_state (G_OBJECT (entity), LRG_FIGHT_SYSTEM_TRACKING) == LRG_SUBSTANCE_SWITCH_ON;
+}
+
+/* A step is as loud as it is, and leaves something that others can follow. */
+static void
+on_stepped (LrgWalkerComponent *walker,
+            guint               side,
+            gpointer            user_data)
+{
+	LrgLifeWatch *self = user_data;
+	LrgFootstep   step;
+	guint         who;
+	gdouble       at[3];
+
+	if (!is_tracking (walker) || !lrg_walker_component_get_step (walker, &step))
+		return;
+	who = find_carrier (self, walker);
+	get_place (walker, at);
+	lrg_life_make_noise (self->life, "step", who, at, lrg_footstep_get_loudness (&step));
+	_lrg_walker_component_leave_print (walker, side, who);
+}
+
 static void
 on_shot (LrgAirGunComponent *gun,
          guint               number,
@@ -121,7 +184,7 @@ on_shot (LrgAirGunComponent *gun,
 	(void) time;
 	get_place (gun, at);
 	/* rifles have 155 to 170 dB at the ear */
-	lrg_life_make_noise (self->life, "shot", 0, at, 160.0);
+	lrg_life_make_noise (self->life, "shot", is_tracking (gun) ? find_carrier (self, gun) : 0u, at, 160.0);
 }
 
 static void
@@ -292,6 +355,7 @@ listen (LrgLifeWatch *self,
         GPtrArray    *creatures)
 {
 	g_autoptr(GPtrArray)  guns = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_GUN_COMPONENT);
+	g_autoptr(GPtrArray)  walkers = lrg_world3d_get_components_of_type (world, LRG_TYPE_WALKER_COMPONENT);
 	g_autoptr(GPtrArray)  charges = lrg_world3d_get_components_of_type (world, LRG_TYPE_AIR_CHARGE_COMPONENT);
 	LrgDestructionWorld  *destruction = lrg_world3d_has_destruction (world) ? lrg_world3d_get_destruction (world) : NULL;
 	guint                 i;
@@ -306,6 +370,9 @@ listen (LrgLifeWatch *self,
 	for (i = 0; i < guns->len; i++)
 		if (meet (self, g_ptr_array_index (guns, i)))
 			listen_to (self, g_ptr_array_index (guns, i), "shot", G_CALLBACK (on_shot));
+	for (i = 0; i < walkers->len; i++)
+		if (meet (self, g_ptr_array_index (walkers, i)))
+			listen_to (self, g_ptr_array_index (walkers, i), "stepped", G_CALLBACK (on_stepped));
 	for (i = 0; i < charges->len; i++)
 		if (meet (self, g_ptr_array_index (charges, i)))
 			listen_to (self, g_ptr_array_index (charges, i), "exploded", G_CALLBACK (on_exploded));

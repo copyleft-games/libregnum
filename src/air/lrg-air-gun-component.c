@@ -24,6 +24,7 @@
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
+#include "../core/lrg-detmath-private.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "../core/lrg-math3d.h"
@@ -342,7 +343,7 @@ meet_panel (LrgFailureComponent *panel,
 		if (!make_unit (side))
 			memcpy (side, hit->normal, sizeof side);
 		for (k = 0; k < 3; k++)
-			d[k] = (gfloat) cos (mark.turn) * d[k] + (gfloat) sin (mark.turn) * side[k];
+			d[k] = (gfloat) lrg_det_cos (mark.turn) * d[k] + (gfloat) lrg_det_sin (mark.turn) * side[k];
 		if (!make_unit (d) || d[0] * hit->normal[0] + d[1] * hit->normal[1] + d[2] * hit->normal[2] <= 0.0f)
 			memcpy (d, hit->normal, sizeof side);
 		for (k = 0; k < 3; k++)
@@ -889,7 +890,7 @@ let_fly (LrgAirGunComponent  *self,
 		if (!make_unit (d))
 			break;
 		/* until it is too slow, were it to fly nose first */
-		shot.left = MIN (shot.left, shot.reach * log (shot.flight.load.speed / SLOWEST));
+		shot.left = MIN (shot.left, shot.reach * lrg_det_log (shot.flight.load.speed / SLOWEST));
 		if (!(shot.left > 1e-3))
 		{
 			flown = TRUE;
@@ -965,7 +966,7 @@ let_fly (LrgAirGunComponent  *self,
 				if (load.speed != before.speed || load.mass != before.mass)
 				{
 					/* deep: what it lost says that, by the ram pressure of flesh on its nose */
-					const gdouble deep = MIN (through, 2.0 * before.mass / (1060.0 * 0.35 * 0.25 * G_PI * before.diameter * before.diameter) * log (MAX (before.speed / MAX (load.speed, 1.0), 1.0 + 1e-6)));
+					const gdouble deep = MIN (through, 2.0 * before.mass / (1060.0 * 0.35 * 0.25 * G_PI * before.diameter * before.diameter) * lrg_det_log (MAX (before.speed / MAX (load.speed, 1.0), 1.0 + 1e-6)));
 
 					take_parts (&shot.flight, &load);
 					_lrg_flight_set_shape (&shot.flight, load.mass, load.diameter, load.length);
@@ -1046,7 +1047,7 @@ let_fly (LrgAirGunComponent  *self,
 			under = MIN (under, 50.0);
 			for (k = 0; k < 3; k++)
 				shot.from[k] = point[k] + d[k] * (gfloat) MAX (under - 1e-3, 0.0);
-			load.speed *= exp (-0.5 * density * WATER_DRAG * lrg_flight_get_shown (&shot.flight) / load.mass * under);
+			load.speed *= lrg_det_exp (-0.5 * density * WATER_DRAG * lrg_flight_get_shown (&shot.flight) / load.mass * under);
 			if (!met || !(load.speed > SLOWEST))
 				break;
 			leave (&shot, &load, point, up, before.speed, NULL, density, rules);
@@ -2188,7 +2189,9 @@ shoot (LrgAirGunComponent *self,
 		memcpy (shot.at, at, sizeof at);
 		memcpy (shot.ahead, ahead, sizeof ahead);
 		memcpy (shot.up, up, sizeof up);
-		_lrg_air_net_tell_shot (world, entity, &shot);
+		/* a firearm3d tells of its shots itself, with all that belongs to them */
+		if (!self->driven || !_lrg_air_net_tells (world))
+			_lrg_air_net_tell_shot (world, entity, &shot);
 	}
 	if (!isfinite (at[0] + at[1] + at[2]))
 		return;
@@ -2201,10 +2204,10 @@ shoot (LrgAirGunComponent *self,
 
 		for (k = 0; k < 3; k++)
 		{
-			d[k] = ahead[k] + (gfloat) (tan (r) * cos (a)) * right[k] + (gfloat) (tan (r) * sin (a)) * up[k];
+			d[k] = ahead[k] + (gfloat) (lrg_det_tan (r) * lrg_det_cos (a)) * right[k] + (gfloat) (lrg_det_tan (r) * lrg_det_sin (a)) * up[k];
 			/* where the barrel looks beside the line of the muzzle */
 			if (self->round != NULL)
-				d[k] += (gfloat) tan (self->round->up) * up[k] - (gfloat) tan (self->round->left) * right[k];
+				d[k] += (gfloat) lrg_det_tan (self->round->up) * up[k] - (gfloat) lrg_det_tan (self->round->left) * right[k];
 		}
 		if (!make_unit (d))
 			return;      /* scaled to nothing: it points nowhere */
@@ -2321,6 +2324,8 @@ lrg_air_gun_component_fixed_update (LrgComponent *component,
 		AirNetShot told;
 
 		self->trigger = FALSE;
+		if (self->driven && _lrg_air_net_is_told (component))
+			return;
 		while (_lrg_air_net_next_shot (world, entity, time + step, &told))
 		{
 			self->count = told.number;
@@ -2878,7 +2883,7 @@ _lrg_air_gun_component_shoot (LrgAirGunComponent *self,
 			if (round->quiet > 0.0)
 				lrg_shot_profile_set (profile, wave[k], loud[k] * share);
 		}
-		shoot (self, world, entity, time, NULL);
+		shoot (self, world, entity, time, round->told);
 		if (round->quiet > 0.0)
 			for (k = 0; k < G_N_ELEMENTS (wave); k++)
 				lrg_shot_profile_set (profile, wave[k], loud[k]);
@@ -3022,6 +3027,30 @@ list_flying (Flying   *one,
 }
 
 void
+_lrg_air_gun_component_save_dice (LrgAirGunComponent *self,
+                                  LrgStateBuffer     *buffer)
+{
+	lrg_state_buffer_write_uint64 (buffer, self->rng);
+	lrg_state_buffer_write_uint32 (buffer, self->count);
+	lrg_state_buffer_write_uint32 (buffer, self->first_shot);
+}
+
+void
+_lrg_air_gun_component_load_dice (LrgAirGunComponent *self,
+                                  LrgStateBuffer     *buffer)
+{
+	const guint64 rng = lrg_state_buffer_read_uint64 (buffer);
+	const guint32 count = lrg_state_buffer_read_uint32 (buffer);
+	const guint32 first = lrg_state_buffer_read_uint32 (buffer);
+
+	if (!lrg_state_buffer_check (buffer, NULL))
+		return;
+	self->rng = rng;
+	self->count = count;
+	self->first_shot = first;
+}
+
+void
 _lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
                                     LrgStateBuffer     *buffer)
 {
@@ -3029,9 +3058,7 @@ _lrg_air_gun_component_save_flying (LrgAirGunComponent *self,
 	guint       i;
 	guint       k;
 
-	lrg_state_buffer_write_uint64 (buffer, self->rng);
-	lrg_state_buffer_write_uint32 (buffer, self->count);
-	lrg_state_buffer_write_uint32 (buffer, self->first_shot);
+	_lrg_air_gun_component_save_dice (self, buffer);
 	lrg_state_buffer_write_uint32 (buffer, n);
 	for (i = 0; i < n; i++)
 	{
@@ -3053,6 +3080,8 @@ gboolean
 _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
                                     LrgStateBuffer     *buffer)
 {
+	LrgEntity3D      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgWorld3D       *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
 	g_autoptr(GArray) flying = g_array_new (FALSE, FALSE, sizeof (Flying));
 	const guint64     rng = lrg_state_buffer_read_uint64 (buffer);
 	const guint32     count = lrg_state_buffer_read_uint32 (buffer);
@@ -3074,7 +3103,7 @@ _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
 		for (k = 0; k < FLYING_NUMBERS; k++)
 		{
 			*numbers[k] = lrg_state_buffer_read_double (buffer);
-			if (!isfinite (*numbers[k]))
+			if (!(fabs (*numbers[k]) <= 1e12))
 				return FALSE;
 		}
 		one.shot.flight.load.seed = lrg_state_buffer_read_uint64 (buffer);
@@ -3090,7 +3119,8 @@ _lrg_air_gun_component_load_flying (LrgAirGunComponent *self,
 		one.shot.whole = (kinds & 1u << 24u) != 0;
 		one.shot.heard = (kinds & 1u << 25u) != 0;
 		one.shot.made = (kinds & 1u << 26u) != 0;
-		one.shooter = G_MAXUINT;
+		/* one that has just left the muzzle does not meet who fired it, after going back neither */
+		one.shooter = world != NULL && one.now.time <= 0.0 ? own_body (world, entity) : G_MAXUINT;
 		for (k = 0; k < 3; k++)
 			one.was[k] = one.shot.from[k] = (gfloat) one.now.position[k];
 		g_array_append_val (flying, one);

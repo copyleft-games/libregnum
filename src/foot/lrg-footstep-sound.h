@@ -158,4 +158,18 @@ gdouble lrg_footstep_get_level (const gfloat *samples,
                                 guint         n,
                                 guint         rate);
 
+/**
+ * lrg_footstep_get_loudness:
+ * @step: a step
+ *
+ * How loud it is 1 m away without making its sound: within some 5 dB of what
+ * lrg_footstep_get_level() says of that, and the same on every machine.  For who listens in a game.
+ *
+ * Returns: dB
+ *
+ * Since: 0.56
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_footstep_get_loudness (const LrgFootstep *step);
+
 G_END_DECLS

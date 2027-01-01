@@ -13,6 +13,8 @@
 
 #include <glib.h>
 #include <libregnum.h>
+#include <raylib.h>
+#include <string.h>
 
 /* ==========================================================================
  * Skip Macros for Headless Environments
@@ -654,6 +656,115 @@ test_third_person_construct_with_properties (void)
 }
 
 /* ==========================================================================
+ * Test Cases - What nobody asked for changes nothing
+ * ========================================================================== */
+
+/* raylib's keyboard without a window: what is down until it is said again */
+static void
+hold_key (gint     key,
+          gboolean down)
+{
+    /* the numbers are those of raylib's AutomationEventType: INPUT_KEY_UP, INPUT_KEY_DOWN */
+    AutomationEvent event = { 0 };
+
+    event.type = down ? 2 : 1;
+    event.params[0] = key;
+    PlayAutomationEvent (event);
+}
+
+static void
+add_float (GChecksum *sum,
+           gfloat     value)
+{
+    guint32 bits;
+
+    memcpy (&bits, &value, sizeof bits);
+    bits = GUINT32_TO_LE (bits);
+    g_checksum_update (sum, (const guchar *) &bits, sizeof bits);
+}
+
+/*
+ * Two seconds of walking, sprinting, crouching and firing, every number of it in a checksum.
+ * Looking along +Z all of it is plain arithmetic, the same on every machine.
+ */
+static gchar *
+trace_template (LrgGame3DTemplate *template)
+{
+    LrgGameTemplateClass *klass = LRG_GAME_TEMPLATE_GET_CLASS (template);
+    g_autoptr(GChecksum)  sum = g_checksum_new (G_CHECKSUM_SHA256);
+    gfloat                at[3] = { 0.0f, 0.0f, 0.0f };
+    guint                 i;
+
+    SetTraceLogLevel (LOG_WARNING);
+    lrg_game_3d_template_get_camera (template);
+    for (i = 0; i < 120; i++)
+    {
+        g_autoptr(GrlVector3) eye = NULL;
+        g_autoptr(GrlVector3) target = NULL;
+
+        hold_key (KEY_W, i >= 10 && i < 80);
+        hold_key (KEY_D, i >= 30 && i < 60);
+        hold_key (KEY_LEFT_SHIFT, i >= 40 && i < 70);
+        hold_key (KEY_C, i >= 75 && i < 100);
+        klass->pre_update (LRG_GAME_TEMPLATE (template), 1.0 / 60.0);
+        if (klass->fixed_update != NULL)
+            klass->fixed_update (LRG_GAME_TEMPLATE (template), 1.0 / 60.0);
+        if (LRG_IS_FPS_TEMPLATE (template))
+        {
+            LrgFPSTemplate *fps = LRG_FPS_TEMPLATE (template);
+
+            if (i % 25 == 24)
+                g_assert_true (LRG_FPS_TEMPLATE_GET_CLASS (fps)->on_fire (fps, TRUE));
+            if (i == 110)
+                g_assert_true (LRG_FPS_TEMPLATE_GET_CLASS (fps)->on_reload (fps));
+            lrg_fps_template_get_position (fps, &at[0], &at[1], &at[2]);
+            add_float (sum, (gfloat) lrg_fps_template_get_ammo (fps));
+            add_float (sum, (gfloat) lrg_fps_template_get_posture (fps));
+            add_float (sum, lrg_fps_template_is_sprinting (fps) ? 1.0f : 0.0f);
+            add_float (sum, lrg_fps_template_is_reloading (fps) ? 1.0f : 0.0f);
+        }
+        else
+        {
+            LrgThirdPersonTemplate *third = LRG_THIRD_PERSON_TEMPLATE (template);
+
+            lrg_third_person_template_get_position (third, &at[0], &at[1], &at[2]);
+            add_float (sum, lrg_third_person_template_get_stamina (third));
+            add_float (sum, lrg_third_person_template_is_running (third) ? 1.0f : 0.0f);
+        }
+        eye = lrg_camera3d_get_position (lrg_game_3d_template_get_camera (template));
+        target = lrg_camera3d_get_target (lrg_game_3d_template_get_camera (template));
+        add_float (sum, at[0]);
+        add_float (sum, at[1]);
+        add_float (sum, at[2]);
+        add_float (sum, eye->x);
+        add_float (sum, eye->y);
+        add_float (sum, eye->z);
+        add_float (sum, target->x);
+        add_float (sum, target->y);
+        add_float (sum, target->z);
+    }
+    /* and it is a walk */
+    g_assert_cmpfloat (ABS (at[2]), >, 5.0f);
+    return g_strdup (g_checksum_get_string (sum));
+}
+
+/* what 0.55 did, before templates knew of levels */
+#define FPS_TRACE   "07429c9ba19169804b2c90c89e4bd42f8eccb75f0d322047ce5fdaa671d2ba4d"
+#define THIRD_TRACE "4dd8cb80b0d79843a426f5a8d7a3330c356c0ee76beca9ca875dfe4ad89bf90e"
+
+static void
+test_level_off_unchanged (void)
+{
+    g_autoptr(LrgFPSTemplate)         fps = g_object_new (LRG_TYPE_FPS_TEMPLATE, "head-bob-enabled", FALSE, NULL);
+    g_autoptr(LrgThirdPersonTemplate) third = lrg_third_person_template_new ();
+    g_autofree gchar                 *first = trace_template (LRG_GAME_3D_TEMPLATE (fps));
+    g_autofree gchar                 *second = trace_template (LRG_GAME_3D_TEMPLATE (third));
+
+    g_assert_cmpstr (first, ==, FPS_TRACE);
+    g_assert_cmpstr (second, ==, THIRD_TRACE);
+}
+
+/* ==========================================================================
  * Main
  * ========================================================================== */
 
@@ -741,6 +852,7 @@ main (int   argc,
     /* GObject Construction */
     g_test_add_func ("/template/fps/construct-with-properties",
                       test_fps_construct_with_properties);
+    g_test_add_func ("/template/level/off-unchanged", test_level_off_unchanged);
     g_test_add_func ("/template/third-person/construct-with-properties",
                       test_third_person_construct_with_properties);
 

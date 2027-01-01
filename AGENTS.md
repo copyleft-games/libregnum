@@ -648,6 +648,7 @@ lrg_procedural_audio_play (synth);
 - Noticing is quadratic in creatures; `_lrg_life_notice()` leaves out species nobody minds before it measures. Benches: `lrg-bench -s life-near|life-mid|life-regions`.
 - The recipes and guides are tests: `tests/test-life-recipes.c` reads their levels by `CUSTOM_ID`.
 - `LrgGait` only draws (floats, libm allowed); nothing in the simulation may read it.
+- Fighters (0.56) in the editor: `src/editor/lrg-editor-fight.c` (looks, cover, problems), `-fight-run.c` (a job; what a fight needs goes into `lives[]` and `fights[]` of `strip_node()`), the page Fighters of the Life panel in `src/editor/ui/lrg-editor-fight-view.c`, test `test-editor-app-fight`; why a place is cover comes from `_lrg_fighter_component_find_cover()`, by which `fighter3d` goes itself: never work it out a second time.
 
 ### What a Bullet Does (0.53)
 
@@ -669,6 +670,16 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - `LrgAirGas:radiation` is off by default and must stay so: goldens of the air depend on it. With it walls are stepped with the air, not every 0.1 s, or the pressure pumps.
 - Editor: `src/editor/lrg-editor-fire.c`, `-fire-run.c` (a job that steps a copy of the level on its thread, made with `_lrg_level_instantiate_3d_aside()`; a component that a fire needs goes into `stay[]` there), panel `src/editor/ui/lrg-editor-fire-panel.c`, test `test-editor-app-fire`.
 - `--mute` and `--self-test` of an example take the entity called `Air` away (it carries sound): never put an `air-flow3d` on it.
+
+### Fighters, Trails, Smoke That Hides (0.56)
+
+`src/fight/`, `src/flame/lrg-smoke-veil.[ch]`; docs: `docs/modules/fight/`; tests `test-fighter`, `test-smoke-veil`, `test-boots-net`, `test-template-level`; examples `night-patrol` (`data/make-night-patrol.py --check`), `training-yard`.
+
+- `lrg_fighter_think()` is pure: view in, order out. Everything that needs a level is in `lrg-fighter-component.c`. Seeing and hearing are the creature's (`LrgLife`), never the fighter's own ray casts: else it sees what it cannot.
+- A `fighter3d` always sends its creature somewhere (`lrg_life_send()`); that only holds with a species whose `shy` is 0, others run from shots.
+- A gun held by a `shooter3d` is no child of the person: use `find_gun()` / `find_carrier()`, not parents alone.
+- `LrgSmokeVeil` and `LrgTrail` are one per level (`*_of (world)`), deterministic, and never read from the GPU. The veil steps in tenths of a second, whoever asks. What clears smoke that is drawn (`CLEARS` in `lrg-flame-level.c`) and in the veil have to be the same number.
+- To see why somebody does what they do: `lrg_life_explain()` for the creature, `get_mind()` / `get_view()` for the fighter.
 
 ### Explosives and Fire Fighting (0.55)
 
@@ -716,6 +727,15 @@ Docs: `docs/modules/firearm/projectiles.org`, `docs/modules/substance/gelatin.or
 - `watts` of a transformer is what it takes for itself. `joint3d` limits and motors count how the target moves.
 - What a winch hangs on is a `reeled` distance joint (`src/physics/lrg-joint-private.h`): the rope's speed is its bias, so the load has a velocity.
 - The recipes page is a test: `tests/test-power-recipes.c` reads its levels by `CUSTOM_ID`. A changed recipe needs its case changed too.
+
+### Feet, Guns, Fire and Smoke on Several Machines (0.56)
+
+Page: `docs/guides/boots-net.org`; code: `src/air/lrg-air-net-things.c`, `src/world3d/lrg-world-time.c`; tests: `tests/test-boots-net.c`.
+
+- `LrgAirNet:things` sends `LrgSimStateful` bytes of components. Something that makes a noise, a mark or a bullet is told by the state just BEFORE it (`_lrg_air_net_tell_thing()`, then the consequence); a guest loads that and runs the same consequence. Never run it on a guest by itself (`_lrg_air_net_is_told()`).
+- Those `load_state()` functions get bytes from a network now: bound every number, and refuse without a change. A changed layout bumps `VERSION_THINGS` in `lrg-air-net.c` and the table of the page.
+- A new kind of component goes at the end of `Kind` (before the level's two: bump the version) and at the end of the types in `lrg-air-names.c`.
+- State that keeps a time of the level needs `LrgWorldTime` in a rollback; clear smoke and air save the time 0.
 
 ### Listening (0.41)
 
@@ -1872,6 +1892,10 @@ my_game_class_init (MyGameClass *klass)
     template_class->draw_world = my_game_draw_world;
 }
 ```
+
+### Players in a Level (0.56.0)
+
+`lrg_fps_template_set_level()` / `lrg_third_person_template_set_level()` bind a template's player to an entity of an `LrgWorld3D`; `level-steps`, `level-guns`, `level-grenades` and (third person) `level-body` say what of it is used. The shared half is `src/template/lrg-template-level.c` (private). With all off every number is as before (`/template/level/off-unchanged` has checksums taken from 0.55; never regenerate them): old code paths keep their mirrored controls. Docs: `docs/modules/template/level.org`.
 
 ### Template Key Features
 

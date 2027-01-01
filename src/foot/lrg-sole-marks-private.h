@@ -17,6 +17,9 @@ G_BEGIN_DECLS
 
 typedef struct _LrgSoleMarks LrgSoleMarks;
 
+/* All marks of a walker3d, or NULL without any */
+G_GNUC_INTERNAL GBytes       * _lrg_walker_component_pack_marks (LrgWalkerComponent *self);
+
 G_GNUC_INTERNAL LrgSoleMarks * _lrg_sole_marks_new   (guint               most);
 G_GNUC_INTERNAL void           _lrg_sole_marks_free  (LrgSoleMarks       *self);
 /* The newest takes the place of the oldest when there are too many. */

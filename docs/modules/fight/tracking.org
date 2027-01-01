@@ -1,0 +1,61 @@
+#+title: Steps and Trails
+#+description: How loud a step is to a creature, and footprints that somebody can follow
+#+authors: Zach Podbielniak
+#+categories: libregnum fight life
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Steps and Trails
+:PROPERTIES:
+:CUSTOM_ID: fight-tracking
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Fighters]]* > Steps and trails
+#+end_quote
+
+With the part =tracking= on, each step of a [[file:../foot/walker.org][walker3d]] is heard by the creatures of the level, and what it leaves is kept in the =LrgTrail= of the level.
+
+** How loud
+:PROPERTIES:
+:CUSTOM_ID: fight-loudness
+:END:
+=lrg_footstep_get_loudness()= gives the level at 1 m that the [[file:../foot/footsteps.org][sound of the step]] has, without making it: at most 1.0 dB off for all grounds, speeds from 0.6 to 4.5 m/s and any care (=tests/test-fighter.c=). Snow and gravel have 64 dB, stone 42, carpet 31; care takes 4 to 20 of that. How far it is heard is up to ears, wind and rain of [[file:../life/senses.org][life]].
+
+** Prints
+:PROPERTIES:
+:CUSTOM_ID: fight-prints
+:END:
+| Ground | Clear | Half gone after |
+|--------+-------+-----------------|
+| snow | 1.0 | 48 h |
+| mud | 0.95 | 12 h |
+| sand | 0.8 | 2 h |
+| soil | 0.55 | 6 h |
+| grass | 0.35 | 30 min |
+| leaves | 0.3 | 1 h |
+| gravel | 0.12 | 6 h |
+| hard floor | the mud on the sole, or how wet it is | 2 h, 3 min |
+
+All of these are guesses, for calm weather: rain, wind and new snow do not cover them yet. A print is seen from as far as it is clear: 6 m for a new one in snow.
+
+#+begin_src c
+static void
+follow_them (LrgWorld3D *world)
+{
+	const gdouble at[3] = { 0.0, 0.0, 0.0 };
+	const gdouble now = lrg_world3d_get_fixed_time (world);
+	LrgTrailPrint print, next;
+
+	if (!lrg_trail_find (lrg_trail_of (world), at, 6.0, now, NULL, NULL, &print))
+		return;
+	while (lrg_trail_follow (lrg_trail_of (world), &print, 6.0, now, NULL, NULL, &next))
+		print = next;
+	g_print ("the trail ends at %.1f %.1f\n", print.at[0], print.at[2]);
+}
+#+end_src
+
+- =lrg_trail_new()=, =lrg_trail_print_init()= and =lrg_trail_add()=: prints of a game's own; =lrg_trail_get_clearness()=: how clear one still is; =lrg_trail_get_count()=.
+- Who follows goes by the shape of the sole. Somebody else in the same shoes misleads them, if the function that is given with it does not know better. A =fighter3d= knows its own prints and those of its friends.
+- 4096 prints are kept (=LRG_TRAIL_MOST=), the oldest go first. It is an =LrgSimStateful=.
+- What one sees on the ground are the prints of [[file:../ground/index.org][the ground]]; these here are for those who follow.

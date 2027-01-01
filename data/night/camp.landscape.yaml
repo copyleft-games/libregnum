@@ -1,0 +1,28 @@
+# camp.landscape.yaml - snow in a clearing of a wood, for examples/night-patrol.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: landscape
+name: camp
+seed: 23
+cells: 768
+cell-size: 1
+hills: 30
+hill-size: 380
+rim: 36
+calm: 34
+calm-border: 60
+clearing: 30
+field-size: 0
+woods: 0.8
+wood-size: 160
+grass: 0
+wetness: 0.1
+grounds:
+  - {kind: grass, texture: snow.texture.yaml, size: 2.6}
+  - {kind: earth, texture: snow.texture.yaml, size: 2.8}
+  - {kind: gravel, texture: snow.texture.yaml, size: 3.2}
+  - {kind: rock, texture: ../../examples/data/photoreal-game/rock.texture.yaml, size: 6.0}
+plants:
+  - {name: spruce, tree: ../../examples/data/photoreal-game/spruce.tree.yaml, place: woods, share: 4, spacing: 5.0, scale-min: 0.6, scale-max: 1.3}

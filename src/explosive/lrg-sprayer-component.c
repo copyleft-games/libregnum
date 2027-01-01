@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-net-private.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-pulse.h"
 #include "../air/lrg-air-sound-bus.h"
@@ -845,6 +846,27 @@ spray (LrgSprayerComponent *self,
 	make_hiss (self, world, way.points[0]);
 }
 
+/* what the host of a match said of it */
+static void
+hear (LrgSprayerComponent *self,
+      gfloat               step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		const gboolean was = self->on;
+
+		if (_lrg_air_net_load (self, told.state) && was != self->on)
+		{
+			g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_ON]);
+			if (was && self->left == 0.0)
+				g_signal_emit (self, signals[SIGNAL_EMPTY], 0);
+		}
+		_lrg_air_net_told_clear (&told);
+	}
+}
+
 static void
 lrg_sprayer_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -859,6 +881,10 @@ lrg_sprayer_component_fixed_update (LrgComponent *component,
 	guint                          i;
 
 	if (world == NULL || entity == NULL || !(step > 0.0f))
+		return;
+	keep = g_object_ref (self);
+	hear (self, step);
+	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
 		return;
 	move_drops (self, step);
 	if (self->on && lrg_component_get_enabled (component))
@@ -882,7 +908,6 @@ lrg_sprayer_component_fixed_update (LrgComponent *component,
 		return;
 	else
 		self->after--;
-	keep = g_object_ref (self);
 	news = g_array_new (FALSE, FALSE, sizeof (News));
 	g_array_set_clear_func (news, free_news);
 	spray (self, world, entity, kg, (gdouble) step, news);
@@ -960,7 +985,7 @@ load_state (LrgSimStateful  *stateful,
 
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	if (version != STATE_VERSION || on > 1u || after > 3u || !isfinite (left) || !(owed >= 0.0) || owed > 64.0)
+	if (version != STATE_VERSION || on > 1u || after > 3u || !(fabs (left) <= 1e9) || !(owed >= 0.0) || owed > 64.0)
 	{
 		g_set_error (error, LRG_REPLAY_ERROR, version == STATE_VERSION ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a sprayer3d");
 		return FALSE;

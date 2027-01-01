@@ -1,0 +1,43 @@
+#+title: Night Patrol
+#+description: examples/night-patrol.c: two guards, footprints in the snow, and somebody who gets away behind smoke
+#+authors: Zach Podbielniak
+#+categories: libregnum examples
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Night Patrol
+:PROPERTIES:
+:CUSTOM_ID: night-patrol
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:../index.org::#complete-examples][Examples]]* > Night Patrol
+#+end_quote
+
+Somebody sneaks past a camp in the snow while the guard at the fire dozes. A patrol comes by, finds the footprints and follows them to a wall. Shots, cover, smoke; and in the end a trail that leads into the dark.
+
+Only the stranger does as the program says. What the two guards do is up to their [[file:../modules/fight/fighter.org][fighter3d]]; the words on the picture are what they do.
+
+[[file:images/night-patrol.png]]
+
+** Build and run
+:PROPERTIES:
+:CUSTOM_ID: night-patrol-build
+:END:
+#+begin_src sh
+make examples
+cd examples
+build/release/examples/night-patrol
+build/release/examples/night-patrol --film night-patrol.mp4
+build/release/examples/night-patrol --self-test
+#+end_src
+
+** What to look at
+:PROPERTIES:
+:CUSTOM_ID: night-patrol-look
+:END:
+- =data/night-patrol.rlevel=, written by =data/make-night-patrol.py=: =tracking= and =smoke-hides= are on, the walls are =made-of: brick=.
+- =step_night()=: sends the patrol on his round with =lrg_fighter_component_set_post()= until he has found something; from then on nobody tells him anything.
+- =check_night()=: he found the trail, was kept down by bullets, shot back, and did not see the stranger through the smoke.
+
+See [[file:../modules/fight/index.org][Fighters]] and [[file:../modules/life/index.org][Life]].

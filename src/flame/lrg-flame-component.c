@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-net-private.h"
 #include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../core/lrg-detmath-private.h"
@@ -707,6 +708,30 @@ live (LrgFlameComponent *self,
 	return lives && self->state.phase != LRG_BURN_PHASE_BURNING ? 0.0 : want * self->air;
 }
 
+/* what the host of a match said of it */
+static void
+hear (LrgFlameComponent *self,
+      gfloat             step)
+{
+	AirNetTold told;
+
+	while (_lrg_air_net_next_thing (LRG_COMPONENT (self), step, &told))
+	{
+		const LrgBurnPhase was = lrg_flame_component_get_phase (self);
+		LrgBurnPhase       now;
+
+		if (_lrg_air_net_load (self, told.state) && (now = lrg_flame_component_get_phase (self)) != was)
+		{
+			g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PHASE]);
+			if (now == LRG_BURN_PHASE_BURNING)
+				g_signal_emit (self, signals[SIGNAL_CAUGHT], 0);
+			else if (was == LRG_BURN_PHASE_BURNING)
+				g_signal_emit (self, signals[SIGNAL_WENT_OUT], 0, now == LRG_BURN_PHASE_OUT);
+		}
+		_lrg_air_net_told_clear (&told);
+	}
+}
+
 static void
 lrg_flame_component_fixed_update (LrgComponent *component,
                                   gfloat        step)
@@ -720,6 +745,9 @@ lrg_flame_component_fixed_update (LrgComponent *component,
 	guint              k;
 
 	if (level == NULL || entity == NULL)
+		return;
+	hear (self, step);
+	if (lrg_component_get_world3d (component) != world || lrg_component_get_entity (component) != entity)
 		return;
 	_lrg_flame_level_turn (level, &self->round, step);
 	if (!lrg_component_get_enabled (component))
@@ -1006,8 +1034,8 @@ lrg_flame_component_load_state (LrgSimStateful  *stateful,
 	}
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
-	/* doses and shares go from 0 to 1 */
-	if (!good || values[0] > 1.0 || values[1] > 1.0 || values[5] > 1.0)
+	/* doses and shares go from 0 to 1, and each brand that is owed is thrown in one step */
+	if (!good || values[0] > 1.0 || values[1] > 1.0 || values[5] > 1.0 || values[2] > 1e9 || values[3] > 1e9 || values[4] > 1e12 || values[6] > 1e9 || values[7] > 1e4 || values[8] > 1e12 || spilt > 1e6)
 	{
 		g_set_error (error, LRG_REPLAY_ERROR, known ? LRG_REPLAY_ERROR_PARSE : LRG_REPLAY_ERROR_VERSION, "this is no state of a flame3d");
 		return FALSE;

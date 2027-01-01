@@ -41,6 +41,7 @@ G_BEGIN_DECLS
  * @LRG_EDITOR_LIFE_PAGE_PLACES: where they eat, drink, sleep and work
  * @LRG_EDITOR_LIFE_PAGE_LAND: the regions and how many animals live there
  * @LRG_EDITOR_LIFE_PAGE_CHECK: what is wrong
+ * @LRG_EDITOR_LIFE_PAGE_FIGHTERS: people with guns, and what comes of a fight (Since: 0.56)
  *
  * The pages of the Life panel.
  *
@@ -52,7 +53,8 @@ typedef enum
 	LRG_EDITOR_LIFE_PAGE_CREATURES,
 	LRG_EDITOR_LIFE_PAGE_PLACES,
 	LRG_EDITOR_LIFE_PAGE_LAND,
-	LRG_EDITOR_LIFE_PAGE_CHECK
+	LRG_EDITOR_LIFE_PAGE_CHECK,
+	LRG_EDITOR_LIFE_PAGE_FIGHTERS
 } LrgEditorLifePage;
 
 LRG_AVAILABLE_IN_ALL
@@ -66,6 +68,8 @@ GType lrg_editor_life_page_get_type (void) G_GNUC_CONST;
  * @LRG_EDITOR_LIFE_OVERLAY_SENSES: what each has noticed, and how far the selected one sees
  * @LRG_EDITOR_LIFE_OVERLAY_SCENT: what smells in the air and on the ground
  * @LRG_EDITOR_LIFE_OVERLAY_LAND: places, regions, herds and homes
+ * @LRG_EDITOR_LIFE_OVERLAY_FIGHT: who fights, their footprints and smoke; of the selected one whom
+ *   they see, how far they shoot and where their cover is (Since: 0.56)
  *
  * What the viewports show of what lives.
  *
@@ -77,7 +81,8 @@ typedef enum
 	LRG_EDITOR_LIFE_OVERLAY_WANTS,
 	LRG_EDITOR_LIFE_OVERLAY_SENSES,
 	LRG_EDITOR_LIFE_OVERLAY_SCENT,
-	LRG_EDITOR_LIFE_OVERLAY_LAND
+	LRG_EDITOR_LIFE_OVERLAY_LAND,
+	LRG_EDITOR_LIFE_OVERLAY_FIGHT
 } LrgEditorLifeOverlay;
 
 LRG_AVAILABLE_IN_ALL

@@ -71,6 +71,7 @@ Entities of the model with these names. The hand closes round what is there.
 | Entity | |
 |--------+-|
 | =GripRight=, =GripLeft= | the hands while it is aimed |
+| =Chamber= | the axis of the barrel: the eye is =sight= of the [[file:firearm.org::#firearm-file-keys][gun]] above it (since 0.56; without one =above= stands for it) |
 | =TriggerPoint= | the first finger of the right hand |
 | =GripSlide= | the left hand that works slide or bolt |
 | =GripMagazine= | the left hand that changes the magazine, below the part that moves with =magazine= |

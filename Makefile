@@ -568,6 +568,7 @@ PUBLIC_HEADERS := \
 	src/world3d/lrg-level3d.h \
 	src/world3d/lrg-entity3d.h \
 	src/world3d/lrg-world3d.h \
+	src/world3d/lrg-world-time.h \
 	src/world3d/lrg-world3d-renderer.h \
 	src/world3d/lrg-render-quality.h \
 	src/world3d/components/lrg-mesh-renderer-component.h \
@@ -791,6 +792,10 @@ PUBLIC_HEADERS := \
 	src/flame/lrg-open-air.h \
 	src/flame/lrg-shimmer-component.h \
 	src/flame/lrg-wisp-component.h \
+	src/flame/lrg-smoke-veil.h \
+	src/fight/lrg-trail.h \
+	src/fight/lrg-fighter.h \
+	src/fight/lrg-fighter-component.h \
 	src/explosive/lrg-snuff.h \
 	src/explosive/lrg-casing.h \
 	src/explosive/lrg-blowout.h \
@@ -1969,6 +1974,7 @@ SOURCES := \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-look.c \
 	src/world3d/lrg-world3d.c \
+	src/world3d/lrg-world-time.c \
 	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
 	src/world3d/lrg-render-quality.c \
@@ -2119,6 +2125,7 @@ SOURCES := \
 	src/air/lrg-air-report.c \
 	src/air/lrg-air-names.c \
 	src/air/lrg-air-net.c \
+	src/air/lrg-air-net-things.c \
 	src/liquid/lrg-liquid.c \
 	src/liquid/lrg-liquid-field.c \
 	src/liquid/lrg-buoyancy.c \
@@ -2269,6 +2276,10 @@ SOURCES := \
 	src/flame/lrg-shimmer-component.c \
 	src/flame/lrg-wisp-component.c \
 	src/flame/lrg-flame-plume.c \
+	src/flame/lrg-smoke-veil.c \
+	src/fight/lrg-trail.c \
+	src/fight/lrg-fighter.c \
+	src/fight/lrg-fighter-component.c \
 	src/explosive/lrg-snuff.c \
 	src/explosive/lrg-casing.c \
 	src/explosive/lrg-blowout.c \
@@ -2867,6 +2878,7 @@ SOURCES := \
 	src/template/lrg-tycoon-template.c \
 	src/template/lrg-racing-2d-template.c \
 	src/template/lrg-weapon-damage.c \
+	src/template/lrg-template-level.c \
 	src/template/lrg-fps-template.c \
 	src/template/lrg-third-person-template.c \
 	src/template/lrg-racing-3d-template.c \
@@ -3214,6 +3226,8 @@ SOURCES += \
 	src/editor/lrg-editor-fire-run.c \
 	src/editor/lrg-editor-blast.c \
 	src/editor/lrg-editor-blast-run.c \
+	src/editor/lrg-editor-fight.c \
+	src/editor/lrg-editor-fight-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
@@ -3395,6 +3409,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-vehicle-tune.c \
 	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
+	src/editor/ui/lrg-editor-fight-view.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \

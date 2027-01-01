@@ -41,6 +41,7 @@ libregnum is a GObject-based game engine in C (gnu89) built on graylib (a GObjec
 - `references/air.md`: sound through rooms, wind, gas, smoke, shots, blasts and liquids (0.36): giving a level air, materials, the parts, checks, baking, multiplayer rules
 - `references/electric.md`: electricity and machines (0.42): circuits, cables, breakers, appliances, control logic and sensors, motors, shafts, gears, what goes wrong, water and people, the Power panel and `power.*`
 - `references/fire.md`: fire and smoke (0.54): `flame3d`, `shimmer3d`, what catches fire, rooms that flash over
+- `references/fighters.md`: people with guns who take cover, track and lose sight in smoke (0.56)
 - `references/explosives.md`: explosives and fire fighting (0.55): grenades, smoke screens, blasts that put fires out, burning wells, hoses
 - `references/firearms.md`: firearms (0.52): `firearm3d`, `shooter3d`, cartridges, actions and jams, trajectories, the bench
 - `references/on-foot.md`: people on planted feet (0.51): `walker3d`, footwear, footprints, footsteps, slips and tiredness
@@ -138,8 +139,10 @@ Step-by-step recipes live in `references/workflows.md` (music in `references/mus
 | Sound through rooms, wind, gas, smoke, shots, liquids | `references/air.md` | `air info`, `air breathe`, `air create`, `air bake --wait` |
 | Lamps with switches, breakers, generators, motors, gears, sensors, timers, electric shocks | `references/electric.md` | `power create`, `power connect`, `power info`, `power cable` |
 | Fire, flames, smoke, embers, burning houses, heat shimmer | `references/fire.md` | `fire info`, `fire run`, `fire problems` |
+| Guards, soldiers, AI with guns, footprints to follow, smoke that hides | `references/fighters.md` | `fight info`, `fight run`, `fight problems` |
 | Grenades, smoke screens, TNT against fires, oil wells, extinguishers | `references/explosives.md` | `blast info`, `blast run`, `blast problems` |
 | Guns, ammunition, recoil, jams, bullet drop, brass | `references/firearms.md` | `firearm info`, `firearm fire`, `firearm problems` |
+| People with guns who hide, shoot, search and follow prints | `references/life.md` | `fight give`, `fight info`, `fight run`, `fight problems` |
 | Walking on terrain, footwear, footprints, footstep sound, slipping | `references/on-foot.md` | `foot wear`, `foot info`, `foot problems` |
 | Cars, engines, gearboxes, tires, roads that grip more or less | `references/vehicles.md` | `vehicle create`, `vehicle problems`, `vehicle drive`, `vehicle state` |
 | Soft ground, ruts, mud, craters, heaps, ditches | `references/ground.md` | `ground create`, `ground stroke`, `ground probe`, `ground try` |
