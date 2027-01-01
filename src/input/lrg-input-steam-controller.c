@@ -50,6 +50,16 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <linux/input.h>
+
+/* The grip buttons are newer than the kernel headers of some systems
+ * (Ubuntu 24.04 among them).  Their numbers are kernel ABI, and the kernel
+ * that runs is what sends them, not the one whose headers built this. */
+#ifndef BTN_GRIPL
+#define BTN_GRIPL  0x224
+#define BTN_GRIPR  0x225
+#define BTN_GRIPL2 0x226
+#define BTN_GRIPR2 0x227
+#endif
 #endif
 
 /* ==========================================================================
