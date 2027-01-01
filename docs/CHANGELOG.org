@@ -16,6 +16,17 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.56.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-56-1
+:END:
+The two costs that [[file:epics/boots-bullets-fire.org][the plan]] had set and 0.56.0 did not meet.
+- *Footprints*: somebody who walks over fresh loam costs 0.13 ms a step instead of 0.3. Each print is now as deep as it has to be to 0.02 mm; before, the search for it could end early, so prints in the same place may differ by some tenths of a millimetre from those of 0.56.0.
+- *Flames* ([[file:modules/flame/flames.org::#flame-flames-detail][page]]): =lrg_flame_component_set_detail()=, how fine the fires of a level are, for who plays. Without it they look as before.
+- Flames, smoke and shimmer are drawn only where they are, and a level that needs depth for nothing else no longer draws its scene twice for them.
+- =lrg-bench= also prints the mean of the work of a scenario.
+- =make test= runs the self-tests of all films.
+
 ** 0.56.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-56-0

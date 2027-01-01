@@ -92,4 +92,4 @@ watch (LrgFlameComponent *flame)
 :PROPERTIES:
 :CUSTOM_ID: guide-fire-cost
 :END:
-The graphics card pays for what is seen, by cells. A camp fire is a few milliseconds a step, a room full of flames 40. Raise =cell= for fires that are far away, and give things that burn alike the same =material=: they share a box. What decides costs next to nothing.
+The graphics card pays for what is seen, by cells. A camp fire as fine as in the film is far too much for a small chip, so let who plays choose: [[file:../modules/flame/flames.org::#flame-flames-detail][=lrg_flame_component_set_detail()=]]. Raise =cell= for fires that are far away, and give things that burn alike the same =material=: they share a box. What decides costs next to nothing.

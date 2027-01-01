@@ -19,9 +19,8 @@
 - [[file:walker.org][Walkers in a level]]: =walker3d=, feet for a =person3d= on stairs, slopes and any floor
 - [[file:footsteps.org][Footsteps]]: =LrgFootstep=, the sound of a step from sole, ground and force
 - [[file:effort.org][Effort]]: what walking costs, and =LrgEffort=, who gets tired
+- [[file:systems.org][Switches]]: what can be off, and what there is instead
 - [[file:../../guides/footwear.org][Shoes that matter]]: a guide, from the first step to a pair of one's own
 - [[file:../../guides/boots-net.org][In multiplayer]]: for guests, in a rollback session, on a server
 - [[file:scripting.org][Scripts]]: the same from Python, JavaScript and Lua
 - [[file:../../editor/on-foot.org][In the editor]]: the panel On Foot
-
-More comes with 0.51: [[file:../../epics/boots-bullets-fire.org][the plan]].
