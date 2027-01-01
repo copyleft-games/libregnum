@@ -4170,6 +4170,68 @@ ground_redraw_teardown (gpointer state)
 }
 
 /* --------------------------------------------------------------------------
+ * fighters: two teams that see each other over some walls (0.56), one step of 1/60 s a frame
+ *   fighters-none     the same creatures without a mind for it: take it off the other
+ *   fighters-twenty   ten against ten, with smoke between them
+ * -------------------------------------------------------------------------- */
+
+static gpointer
+fighters_setup (gboolean minds)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: fighters\nmaterials: {tracking: on, smoke-hides: on}\nnodes:\n  - name: Life\n    components:\n      - {type: life3d}\n"
+	                                        "  - name: Sun\n    transform: {rotation: [-0.9, 0.6, 0]}\n    visual: {kind: light, params: {light_type: directional, intensity: 2.0}}\n"
+	                                        "  - name: Tin\n    transform: {location: [0, 0.1, 40]}\n    components:\n      - {type: smoke3d, props: {rate: 4}}\n");
+	PowerBenchState   *st;
+	guint              i;
+
+	g_string_append (text, vehicle_floor);
+	for (i = 0; i < 20; i++)
+	{
+		g_string_append_printf (text, "  - name: Who%u\n    transform: {location: [%d, 0, %u]}\n    components:\n      - {type: creature3d, props: {species: soldier}}\n", i, i < 10 ? -20 : 20, (i % 10) * 3u);
+		if (minds)
+			g_string_append_printf (text, "      - {type: fighter3d, props: {team: %s}}\n", i < 10 ? "red" : "blue");
+		if (i < 8)
+			g_string_append_printf (text, "  - name: Wall%u\n    transform: {location: [%d, 0.6, %u]}\n    components:\n      - {type: made-of3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 0.6, 1]}]}\n", i, i % 2 == 0 ? -12 : 12, i * 4u);
+	}
+	st = power_bench_load (text->str);
+	(void) lrg_world3d_ensure_physics (st->world);
+	for (i = 0; i < 300; i++)
+		power_idle_frame (st, i);
+	return st;
+}
+
+static gpointer
+fighters_none_setup (void)
+{
+	return fighters_setup (FALSE);
+}
+
+static gpointer
+fighters_twenty_setup (void)
+{
+	return fighters_setup (TRUE);
+}
+
+/* says what they do, so that a bench of people who sleep is noticed */
+static void
+fighters_teardown (gpointer state)
+{
+	PowerBenchState      *st = state;
+	g_autoptr(GPtrArray)  all = lrg_world3d_get_components_of_type (st->world, LRG_TYPE_FIGHTER_COMPONENT);
+	guint                 i, sees = 0;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgFighterView view;
+
+		lrg_fighter_component_get_view (g_ptr_array_index (all, i), &view);
+		sees += view.sees ? 1u : 0u;
+	}
+	g_printerr ("    %u fighters, %u of them see somebody\n", all->len, sees);
+	power_teardown (st);
+}
+
+/* --------------------------------------------------------------------------
  * life: creatures without a picture (0.43), one step of 1/60 s a frame
  *   life-near      200 deer, wolves and people within 100 m of a player
  *   life-mid       2000 deer 100 to 400 m from one
@@ -4818,6 +4880,10 @@ static const BenchScenario scenarios[] = {
 	  life_mid_setup, life_frame, life_teardown },
 	{ "life-regions", "100 regions with 6300 animals, none of them near",
 	  life_regions_setup, life_frame, life_teardown },
+	{ "fighters-none", "20 creatures without a mind for a fight, one step a frame",
+	  fighters_none_setup, power_idle_frame, fighters_teardown },
+	{ "fighters-twenty", "ten fighters against ten over walls and smoke, one step a frame",
+	  fighters_twenty_setup, power_idle_frame, fighters_teardown },
 	{ "machines", "a level of 40 motors that drive 80 shafts over 80 belts, one step a frame",
 	  machines_setup, power_idle_frame, power_teardown },
 	{ "vehicle-none", "the level of the vehicle benches without a vehicle",
