@@ -4179,8 +4179,7 @@ static gpointer
 fighters_setup (gboolean minds)
 {
 	g_autoptr(GString) text = g_string_new ("type: level\nname: fighters\nmaterials: {tracking: on, smoke-hides: on}\nnodes:\n  - name: Life\n    components:\n      - {type: life3d}\n"
-	                                        "  - name: Sun\n    transform: {rotation: [-0.9, 0.6, 0]}\n    visual: {kind: light, params: {light_type: directional, intensity: 2.0}}\n"
-	                                        "  - name: Tin\n    transform: {location: [0, 0.1, 40]}\n    components:\n      - {type: smoke3d, props: {rate: 4}}\n");
+	                                        "  - name: Sun\n    transform: {rotation: [-0.9, 0.6, 0]}\n    visual: {kind: light, params: {light_type: directional, intensity: 2.0}}\n");
 	PowerBenchState   *st;
 	guint              i;
 
@@ -4195,6 +4194,13 @@ fighters_setup (gboolean minds)
 	}
 	st = power_bench_load (text->str);
 	(void) lrg_world3d_ensure_physics (st->world);
+	/* a hundred puffs beside them: what is drawn of smoke is the card's, and no part of this */
+	for (i = 0; i < 100; i++)
+	{
+		const gfloat at[3] = { 0.0f, 1.0f, 40.0f + 3.0f * (gfloat) i };
+
+		lrg_smoke_veil_add (lrg_smoke_veil_of (st->world), at, 1.0, 1e5, 0.0);
+	}
 	for (i = 0; i < 300; i++)
 		power_idle_frame (st, i);
 	return st;

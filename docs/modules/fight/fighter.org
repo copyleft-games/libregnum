@@ -102,6 +102,12 @@ test_one (void)
 :END:
 It is an =LrgSimStateful= and an =LrgSaveable=. The state has what they know, fear and chose; what they saw is found again in the next step.
 
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: fight-cost
+:END:
+Twenty of them, ten against ten over walls and with a hundred puffs of smoke in the level: 0.12 ms a step in the middle and 0.24 ms at the worst, of which their creatures alone have 0.05 and 0.14 (=lrg-bench -s fighters-none -s fighters-twenty=, x86-64, 2026-12-31). The first look at a new material costs some milliseconds once: then it is worked out how thick it has to be.
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: fight-limits
