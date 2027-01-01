@@ -17,6 +17,8 @@
 
 #include <glib.h>
 #include <libregnum.h>
+#include <raylib.h>
+#include <rlgl.h>
 
 /* ==========================================================================
  * Skip Macros for Headless Environments
@@ -39,6 +41,95 @@
             return; \
         } \
     } while (0)
+
+/* ==========================================================================
+ * A game that paints white and half a black over it, and reads the window
+ * ========================================================================== */
+
+typedef struct
+{
+    LrgGame2DTemplate parent_instance;
+    guint             frames;
+    gint              middle;       /* red of the window's middle, -1 = none */
+} CanvasTemplate;
+
+typedef struct
+{
+    LrgGame2DTemplateClass parent_class;
+} CanvasTemplateClass;
+
+static GType canvas_template_get_type (void);
+
+G_DEFINE_TYPE (CanvasTemplate, canvas_template, LRG_TYPE_GAME_2D_TEMPLATE)
+
+static void
+canvas_template_draw_ui (LrgGame2DTemplate *template)
+{
+    g_autoptr(GrlColor) white = grl_color_new (255, 255, 255, 255);
+    g_autoptr(GrlColor) half = grl_color_new (0, 0, 0, 128);
+
+    grl_draw_rectangle (0, 0, 64, 64, white);
+    grl_draw_rectangle (0, 0, 64, 64, half);
+}
+
+static void
+canvas_template_post_draw (LrgGameTemplate *template)
+{
+    CanvasTemplate *self = (CanvasTemplate *) template;
+
+    LRG_GAME_TEMPLATE_CLASS (canvas_template_parent_class)->post_draw (template);
+
+    rlDrawRenderBatchActive ();
+    if (++self->frames == 3)
+    {
+        Image image = LoadImageFromScreen ();
+
+        self->middle = GetImageColor (image, image.width / 2,
+                                      image.height / 2).r;
+        UnloadImage (image);
+        lrg_game_template_quit (template);
+    }
+}
+
+static void
+canvas_template_class_init (CanvasTemplateClass *klass)
+{
+    LRG_GAME_TEMPLATE_CLASS (klass)->post_draw = canvas_template_post_draw;
+    LRG_GAME_2D_TEMPLATE_CLASS (klass)->draw_ui = canvas_template_draw_ui;
+}
+
+static void
+canvas_template_init (CanvasTemplate *self)
+{
+    self->middle = -1;
+}
+
+/* What is translucent on the canvas is blended once, not again when the
+ * canvas goes to the window (it came out a quarter of white, not half) */
+static void
+test_game_2d_template_canvas_blends_once (void)
+{
+    CanvasTemplate *game;
+    GLogLevelFlags  fatal;
+
+    SKIP_IF_NO_DISPLAY ();
+
+    game = g_object_new (canvas_template_get_type (), "title", "canvas",
+                         "virtual-width", 64, "virtual-height", 64,
+                         "window-width", 128, "window-height", 128, NULL);
+    /* (it warns that it has no state to begin with: it needs none) */
+    fatal = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+    lrg_game_template_run (LRG_GAME_TEMPLATE (game), 0, NULL);
+    g_log_set_always_fatal (fatal);
+    if (game->middle < 0)
+        g_test_skip ("No window");
+    else
+    {
+        g_assert_cmpint (game->middle, >=, 120);
+        g_assert_cmpint (game->middle, <=, 135);
+    }
+    g_object_unref (game);
+}
 
 /* ==========================================================================
  * Test Cases - LrgGame2DTemplate Construction
@@ -668,6 +759,9 @@ main (int   argc,
     /* GObject Construction */
     g_test_add_func ("/template/platformer/construct-with-properties",
                       test_platformer_construct_with_properties);
+
+    g_test_add_func ("/template/2d/canvas-blends-once",
+                     test_game_2d_template_canvas_blends_once);
 
     return g_test_run ();
 }
