@@ -54,9 +54,13 @@ static const Place way[] = {
 
 static void
 on_shot (LrgFirearmComponent *gun,
+         gdouble              speed,
+         gdouble              time,
          gpointer             user_data)
 {
 	(void) gun;
+	(void) speed;
+	(void) time;
 	(*(guint *) user_data)++;
 }
 
@@ -266,8 +270,9 @@ look_night (ExampleDrive *drive,
 		put (want[1], patrol[0] + (scene == 2 ? 0.3f : 2.0f), 0.55f, patrol[2] - (scene == 2 ? 2.0f : 0.7f));
 		break;
 	case 4:
-		put (want[0], night->at[0] + 2.4f, 1.75f, night->at[2] - 1.9f);
-		put (want[1], patrol[0], 1.0f, patrol[2]);
+		/* past the end of the wall: him before the eye, the other one where he aims */
+		put (want[0], 15.6f, 1.9f, -4.4f);
+		put (want[1], 8.6f, 1.05f, -8.8f);
 		break;
 	case 5:
 		/* from the side, all of them */
@@ -276,13 +281,22 @@ look_night (ExampleDrive *drive,
 		*fov = 50.0f;
 		break;
 	case 6:
-		put (want[0], patrol[0] - 3.6f, 2.0f, patrol[2] + 2.6f);
-		put (want[1], patrol[0] + 2.4f, 0.8f, patrol[2] - 1.4f);
+		/* smoke between those who shoot and him who runs */
+		put (want[0], 15.5f, 3.4f, 1.5f);
+		put (want[1], 18.5f, 0.9f, -10.5f);
+		*fov = 54.0f;
 		break;
 	default:
-		/* what is left: a trail into the wood */
-		put (want[0], 13.4f, 1.5f, -7.8f);
-		put (want[1], 19.0f, 0.5f, -14.6f);
+		/* what is left: a trail into the dark, and who goes along it */
+		{
+			gfloat guard[3];
+
+			lrg_entity3d_get_world_position (night->who[0], guard);
+			if (patrol[0] > guard[0])
+				memcpy (guard, patrol, sizeof guard);
+			put (want[0], guard[0] - 2.6f, 2.1f, guard[2] + 3.6f);
+			put (want[1], guard[0] + 3.2f, 0.45f, guard[2] - 2.0f);
+		}
 		break;
 	}
 	/* a cut from scene to scene, and calm in between */
