@@ -36,6 +36,7 @@ struct _SmokeDraw
 	gfloat    reach;
 	gfloat    lamps;              /* how much they count, less 1: 0 as made */
 	gboolean        as_surfaces;   /* light is read as the shaders of surfaces read it */
+	gboolean       hard;          /* it ends where something is, and not before */
 	GArray   *puffs;
 	guint64   clouds;             /* that there were */
 	guint64   ready;              /* the cloud in the buffer */
@@ -178,6 +179,13 @@ _lrg_smoke_draw_set_lamps (SmokeDraw *self,
 }
 
 void
+_lrg_smoke_draw_set_soft (SmokeDraw *self,
+                          gboolean   soft)
+{
+	self->hard = !soft;
+}
+
+void
 _lrg_smoke_draw_set_as_surfaces (SmokeDraw *self)
 {
 	self->as_surfaces = TRUE;
@@ -285,7 +293,7 @@ make_ready (SmokeDraw    *self,
 	}
 	rlUpdateVertexBuffer (self->vbo, self->puffs->data, (gint) (cloud->n_puffs * sizeof (SmokePuff)), 0);
 	self->scene.only_depth = TRUE;
-	self->deep = _lrg_scene_copy_take (&self->scene, source, MAX (rlGetFramebufferWidth (), 1), MAX (rlGetFramebufferHeight (), 1)) && self->scene.depth != 0;
+	self->deep = !self->hard && _lrg_scene_copy_take (&self->scene, source, MAX (rlGetFramebufferWidth (), 1), MAX (rlGetFramebufferHeight (), 1)) && self->scene.depth != 0;
 	rlEnableFramebuffer (source);
 	rlBindFramebuffer (0x8D40, source);
 }

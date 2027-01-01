@@ -311,10 +311,10 @@ test_own (void)
 static void
 test_detail (void)
 {
-	static const gfloat details[3] = { 1.0f, 0.5f, 0.35f };
-	gfloat              cells[3];
-	gdouble             watts[3], mean[3][3];
-	guint               bright[3], k, i;
+	static const gfloat details[4] = { 1.0f, 0.5f, 0.35f, 0.25f };
+	gfloat              cells[4];
+	gdouble             watts[4], mean[4][3];
+	guint               bright[4], k, i;
 
 	{
 		g_autoptr(LrgWorld3D) empty = lrg_world3d_new ();
@@ -327,7 +327,7 @@ test_detail (void)
 	}
 	if (!ensure_window ())
 		return;
-	for (k = 0; k < 3; k++)
+	for (k = 0; k < G_N_ELEMENTS (details); k++)
 	{
 		g_autoptr(LrgWorld3D) world = load ("", "  - name: Fire\n    transform: {location: [0, 0.3, 0]}\n    components:\n      - {type: flame3d, props: {kind: wood, watts: 60000, radius: 0.18, cell: 0.03}}\n");
 		LrgFlameComponent    *fire = flame_of (world, "Fire");

@@ -141,6 +141,7 @@ _lrg_flame_plume_set_every (LrgFlamePlume *self,
                             guint          every)
 {
 	self->every = MAX (every, 1u);
+	_lrg_smoke_draw_set_soft (self->draw, every <= 2u);
 }
 
 guint

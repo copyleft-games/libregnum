@@ -173,7 +173,7 @@ The means of half a minute; a tenth to a third low above the flames.
 | 1, as it begins | as they are set | in each step | 2 x 2 pixels | 96 | yes | yes |
 | 0.5 | twice as large | in every second step | 4 x 4 | 48 | coarser | yes |
 | 0.35 | three times | in every second step | 4 x 4 | 36 | coarser | yes |
-| 0.25 | four times | in every second step | 4 x 4 | 36 | no | no |
+| 0.25 | four times | in every third step | 4 x 4 | 36 | no | no |
 
 From 0.6 down the lamp of a fire moves ten times a second instead of in each step. A level renderer that may keep shadows then draws them less often:
 

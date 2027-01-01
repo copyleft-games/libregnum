@@ -86,9 +86,10 @@ void lrg_flame_component_set_fuel (LrgFlameComponent  *self,
  *
  * How fine the flames of a level are worked out and drawn, a setting for the graphics card of
  * who plays. With less the cells are larger by as much and fewer, light is looked for at fewer
- * places and for fewer pixels, and from 0.6 down the gas goes on in every second step; from 0.3 down the air over them
- * does not shimmer and their light throws no shadows. What
- * burns, how hot it is and for how long stays the same. Flames that burn begin anew.
+ * places and for fewer pixels, and from 0.6 down gas and embers go on in every second step. From
+ * 0.3 down they do in every third, the air over them does not shimmer and their light throws no
+ * shadows. What burns, how hot it is and for how long stays the same. Flames that burn begin
+ * anew.
  *
  * Since: 0.56.2
  */
