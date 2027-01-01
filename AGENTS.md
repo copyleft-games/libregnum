@@ -648,6 +648,7 @@ lrg_procedural_audio_play (synth);
 - Noticing is quadratic in creatures; `_lrg_life_notice()` leaves out species nobody minds before it measures. Benches: `lrg-bench -s life-near|life-mid|life-regions`.
 - The recipes and guides are tests: `tests/test-life-recipes.c` reads their levels by `CUSTOM_ID`.
 - `LrgGait` only draws (floats, libm allowed); nothing in the simulation may read it.
+- Fighters (0.56) in the editor: `src/editor/lrg-editor-fight.c` (looks, cover, problems), `-fight-run.c` (a job; what a fight needs goes into `lives[]` and `fights[]` of `strip_node()`), the page Fighters of the Life panel in `src/editor/ui/lrg-editor-fight-view.c`, test `test-editor-app-fight`; why a place is cover comes from `_lrg_fighter_component_find_cover()`, by which `fighter3d` goes itself: never work it out a second time.
 
 ### What a Bullet Does (0.53)
 

@@ -690,6 +690,7 @@ TEST_SOURCES := \
 	test-editor-app-firearm.c \
 	test-editor-app-fire.c \
 	test-editor-app-blast.c \
+	test-editor-app-fight.c \
 	test-editor-app-foot.c \
 	test-editor-app-ground.c \
 	test-editor-app-life.c \

@@ -43,7 +43,7 @@ A bullet that goes by adds to their fear, by the square of how near: all of it a
 :PROPERTIES:
 :CUSTOM_ID: fight-cover
 :END:
-They look for it twice a second, in 16 directions at 1.5, 3, 5 and 8 m, low down, and keep to what they have chosen while it is good. A place counts when what lies between stops a bullet of a rifle (9.5 g at 800 m/s): how thick it is there comes from the physics, how thick it would have to be from what it is [[file:../substance/index.org][made of]], by the same laws that [[file:../substance/failure.org][make the holes]]. So brick is cover and a board is not. Of what nobody has said what it is made of, 12 cm do. =lrg_fighter_component_stops()= asks the same.
+They look for it twice a second, in 16 directions at 1.5, 3, 5 and 8 m, low down, and keep to what they have chosen while it is good. A place counts when what lies between stops a bullet of a rifle (9.5 g at 800 m/s): how thick it is there comes from the physics, how thick it would have to be from what it is [[file:../substance/weight.org][made of]] (=made-of= of a =weight3d=, for one), by the same laws that [[file:../substance/failure.org][make the holes]]. So brick is cover and a board is not. Of what nobody has said what it is made of, 12 cm do. =lrg_fighter_component_stops()= asks the same.
 
 ** Friends and foes
 :PROPERTIES:

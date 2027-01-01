@@ -14,6 +14,7 @@ Sixth and last track of the epic "Boots, Bullets and Fire" (`docs/epics/boots-bu
 - **Trails and steps** (`tracking`): `LrgTrail`, `lrg_footstep_get_loudness()`.
 - **Smoke that hides** (`smoke-hides`): `LrgSmokeVeil`, deterministic, in rollback and over the net.
 - **Net**: `LrgAirNet:things`, late joiners, `LrgWorldTime`, `lrg_lag_compensator_fly()`.
+- **Editor**: page Fighters of the Life panel, overlay, `fight.*` over IPC, CLI and MCP.
 - **Templates**: players of the FPS and third person templates in a level. Examples `night-patrol`, `training-yard`.
 - **Remaining**: fighters do not act together, throw nothing and use no doors; weather does not cover prints; walls do not hold back the smoke that hides; guests do not predict.
 

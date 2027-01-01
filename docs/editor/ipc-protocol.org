@@ -1457,6 +1457,24 @@ Lengths are metres, times seconds, speeds m/s. =ball= to =lungs= and =to= are ra
 
 OUTCOME is ={node, seconds, burns, went_off: [{node, name, time, tnt?}], panes: [{node, name, broke?}], struck: [{node, name, hits, through, first?}], fires: [{node, name, burnt, burns, out?, again?}], thrown: [{node, name, time, speed}], debris, events: [{time, kind, text, node?}], took}=. Times are seconds since it was set off, below 0 while fires burn before. =struck= has every panel that breaks, also those that nothing hit; =burnt= is whether a fire burnt when it was set off, =burns= whether it does at the end; =debris= counts pieces of what is destructible. =kind= is =armed=, =goes-off=, =exploded=, =ended= (smoke), =broke=, =struck=, =out=, =again=, =caught=, =starved=, =burnt-out=, =cells= (of a =fire3d=), =thrown= or =debris=; at most 400 events are kept.
 
+** Fight methods
+:PROPERTIES:
+:CUSTOM_ID: ipc-fight
+:END:
+People with guns ([[file:fighters.org][Fighters]]): =fighter3d=. Since 0.56. A node may be left out when it is selected or the only fighter, and may be the gun of somebody. Lengths are metres, times seconds.
+
+| Method | Parameters | Result |
+|--------+------------+--------|
+| =fight.list= |  | ={in_level: [{node, name, team, foes?, species?, gun?, gun_node?, reaction, courage, patience, range}], presets: [NAME], tracking, smoke_hides}=; the last two are whether these switches are on for the level |
+| =fight.info= | =node?= | ={node, name, playing, lives, does, why, location, health, fear, cover: COVER}= with what =fight.list= has and, where there is any, =sees=, =hears=, =fears=, =remembers= (with its =age=) and =print=, each ={what?, node?, location, distance}=; in a level that plays =rounds= and =jam?= of the gun. =playing=: of now, else two seconds after the level begins, in a copy without guns |
+| =fight.give= | =preset= (=guard=, =soldier=, =recruit=, =veteran=), =team?=, =node?= | ={node, preset}=; =creature3d=, =fighter3d= and a =life3d= where they are missing; one undo step |
+| =fight.run= | =seconds?= (0.1 to 300, 30), =smoke?= and =throw?= ([x, y, z]: where a smoke grenade smokes and a frag grenade with a fuse of 4 s lies, from the start) | a [[#ipc-studio][job]]; changes nothing. Its result is the STORY |
+| =fight.problems= | =node?= (without it all) | ={findings: [{severity, kind, text, node}]}=, the worst first |
+
+=does= is =wait=, =watch=, =search=, =track=, =fight=, =hide=, =reload=, =clear= or =flee=; =why= says it in words. COVER is ={text, against?, covered, found, location?, distance?, behind?: THING, too_thin?: THING}=: =covered= where they are, else the nearest place within 8 m; =too_thin= is what comes closest to stopping a bullet and does not. THING is ={name, node?, made_of?, thickness, needs}=, or ={name, node?, ground: true}=; =needs= is the thickness that stops a common bullet of a rifle.
+
+STORY is ={seconds, fighters: [{node, name, team, alive, health, saw?, died?, shots, reloads, jams, fear, walked}], sides: [{team, alive, of}], events: [{time, kind, text, node?, other?}], took}=. =kind= is =sees=, =hears=, =fires= (a burst, at its first shot), =hides=, =reloads=, =jammed=, =clears=, =hurt=, =died=, =searches=, =gives-up=, =tracks=, =flees=, =panics= (the creature runs from what hurt it) or =grenade=; =other= is whom it is about; at most 600 are kept. =fear= is the most there was.
+
 ** Foot methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-foot
@@ -1532,7 +1550,7 @@ Creatures, places and the time of day of the open level ([[file:life.org][Life]]
 | =life.time= | =hour?= (0 to 24), =skip?= (hours, while it plays), =paused?= (while it plays), =day_length?= (s) | ={hour, day_length, playing}=; while editing one undo step, while playing time only goes on |
 | =life.send= | =creature=, =location?=, =pace?= (m/s; its walk) | ={id, sent}=; without =location= it does what it wants again |
 | =life.need= | =creature=, =need= (=food=, =water=, =sleep=), =hours= | ={id, need, hours}=; as if so many hours had passed since it had enough |
-| =life.show= | =page?= (=level=, =creatures=, =places=, =land=, =check=), =overlay?= (=none=, =wants=, =senses=, =scent=, =land=), =creature?=, =hour?= (not while it plays) | ={page, overlay, creature}= |
+| =life.show= | =page?= (=level=, =creatures=, =places=, =land=, =check=, =fighters= since 0.56), =overlay?= (=none=, =wants=, =senses=, =scent=, =land=, =fight= since 0.56), =creature?=, =hour?= (not while it plays) | ={page, overlay, creature}= |
 
 CREATURE is ={id, name, species, node?, location, action, need, why, busy, alive, health, place?, follows?, routine?, task?, needs: {food, water, sleep, warmth, safety, company, duty}}=, each need 0 to 1. =why= is a sentence for people and may change.
 

@@ -162,7 +162,7 @@ editor_life_create (LrgEditor    *editor,
  * Properties
  * ========================================================================== */
 
-static const gchar *const types[] = { "life3d", "creature3d", "place3d", "region3d", "door3d", "gait3d", NULL };
+static const gchar *const types[] = { "life3d", "creature3d", "place3d", "region3d", "door3d", "gait3d", "fighter3d", NULL };
 
 gboolean
 editor_life_is_type (const gchar *type)
@@ -226,7 +226,13 @@ static const EditorAirField fields[] = {
 	{ "gait3d", "limp-back-left", "Limps, back left", "Gait", "range:0,1,0.05" },
 	{ "gait3d", "limp-back-right", "Limps, back right", "Gait", "range:0,1,0.05" },
 	{ "gait3d", "falls", "Falls when it dies", "Gait", NULL },
-	{ "gait3d", "ground-mask", "Layers it stands on", "Gait", NULL }
+	{ "gait3d", "ground-mask", "Layers it stands on", "Gait", NULL },
+	{ "fighter3d", "team", "Team", "Fighter", NULL },
+	{ "fighter3d", "foes", "Fights also (wolf, player)", "Fighter", NULL },
+	{ "fighter3d", "reaction", "Acts after (s)", "Fighter", "range:0,10,0.05" },
+	{ "fighter3d", "courage", "Courage", "Fighter", "range:0,1,0.05" },
+	{ "fighter3d", "patience", "Searches for (s)", "Fighter", "range:0,36000,1" },
+	{ "fighter3d", "range", "Shoots up to (m)", "Fighter", "range:0,5000,10" }
 };
 
 const EditorAirField *

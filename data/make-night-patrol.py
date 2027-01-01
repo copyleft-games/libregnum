@@ -66,14 +66,14 @@ def wall(name: str, x: float, z: float, turn: float, width: float, height: float
     return (f"  - name: {name}\n    transform: {{location: [{x}, {height / 2:.3f}, {z}], rotation: [0, {turn}, 0]}}\n"
             f"    visual: {{kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {{size_x: {width}, size_y: {height}, size_z: 0.24}}}}\n"
             f"    physics: {{body: static, shapes: [{{kind: box, half_extents: [{width / 2}, {height / 2}, 0.12]}}]}}\n"
-            "    components:\n      - {type: made-of3d, props: {made-of: brick}}\n")
+            "    components:\n      - {type: weight3d, props: {made-of: brick}}\n")
 
 
 def crate(name: str, x: float, y: float, z: float, turn: float) -> str:
     return (f"  - name: {name}\n    transform: {{location: [{x}, {y}, {z}], rotation: [0, {turn}, 0]}}\n"
             "    visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}\n"
             "    physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}\n"
-            "    components:\n      - {type: made-of3d, props: {made-of: pine}}\n")
+            "    components:\n      - {type: weight3d, props: {made-of: pine}}\n")
 
 
 def fire() -> str:

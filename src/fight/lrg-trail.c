@@ -16,6 +16,7 @@
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-replay.h"
 #include "../replay/lrg-sim-stateful.h"
+#include "lrg-fight-private.h"
 #include "lrg-trail.h"
 
 #define VERSION 1u
@@ -158,6 +159,13 @@ lrg_trail_get_count (LrgTrail *self)
 {
 	g_return_val_if_fail (LRG_IS_TRAIL (self), 0);
 	return self->n;
+}
+
+const LrgTrailPrint *
+_lrg_trail_peek (LrgTrail *self,
+                 guint     index)
+{
+	return index < self->n ? &self->prints[(self->next + LRG_TRAIL_MOST - self->n + index) % LRG_TRAIL_MOST] : NULL;
 }
 
 LrgTrail *

@@ -4191,7 +4191,7 @@ fighters_setup (gboolean minds)
 		if (minds)
 			g_string_append_printf (text, "      - {type: fighter3d, props: {team: %s}}\n", i < 10 ? "red" : "blue");
 		if (i < 8)
-			g_string_append_printf (text, "  - name: Wall%u\n    transform: {location: [%d, 0.6, %u]}\n    components:\n      - {type: made-of3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 0.6, 1]}]}\n", i, i % 2 == 0 ? -12 : 12, i * 4u);
+			g_string_append_printf (text, "  - name: Wall%u\n    transform: {location: [%d, 0.6, %u]}\n    components:\n      - {type: weight3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.15, 0.6, 1]}]}\n", i, i % 2 == 0 ? -12 : 12, i * 4u);
 	}
 	st = power_bench_load (text->str);
 	(void) lrg_world3d_ensure_physics (st->world);

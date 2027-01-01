@@ -3226,6 +3226,8 @@ SOURCES += \
 	src/editor/lrg-editor-fire-run.c \
 	src/editor/lrg-editor-blast.c \
 	src/editor/lrg-editor-blast-run.c \
+	src/editor/lrg-editor-fight.c \
+	src/editor/lrg-editor-fight-run.c \
 	src/editor/lrg-editor-foot.c \
 	src/editor/lrg-editor-towing.c \
 	src/editor/lrg-editor-drivers.c \
@@ -3407,6 +3409,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-vehicle-tune.c \
 	src/editor/ui/lrg-editor-ground-panel.c \
 	src/editor/ui/lrg-editor-life-panel.c \
+	src/editor/ui/lrg-editor-fight-view.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-firearm-panel.c \

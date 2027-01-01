@@ -112,7 +112,7 @@ The window is an =LrgEditorWindow=: an =LrgMenuBar= (File, Edit, Create, Node, V
 | Voxels | right (tab beside Terrain) | The selected voxel world's tools (add, remove, paint, replace, raise, lower, box, line, fill, extrude, pick), brush size, mirror planes, blocks, statistics, Save (0.15.0) | [[file:voxel-tools.org::#editor-voxel-panel][Voxels panel]] |
 | Air | right (tab beside Terrain) | Rooms, materials, ways of sounds, slices of pressure, wind, gas and smoke, bake, checks, cost of each part (0.36) | [[file:air.org::#editor-air-panel][Air panel]] |
 | Power | right (tab beside Air) | A meter on every cable and lamp, control logic, shafts, what is wrong, a tool that lays cables (0.42) | [[file:power.org::#editor-power-panel][Power panel]] |
-| Life | right (tab beside Power) | What each creature needs, notices and does, and why; places, regions, the time of day, what is wrong (0.43) | [[file:life.org::#editor-life-panel][Life panel]] |
+| Life | right (tab beside Power) | What each creature needs, notices and does, and why; places, regions, the time of day, what is wrong (0.43); its page Fighters: people with guns, their cover, and what comes of a fight (0.56) | [[file:life.org::#editor-life-panel][Life panel]], [[file:fighters.org][Fighters]] |
 | Firearms | bottom (tab beside On Foot) | Which gun a node is, its pressure curve, the way of its bullet, a series on the bench, and what it does while the level plays (0.52) | [[file:firearms.org][Firearms]] |
 | Fire | bottom (tab beside Firearms) | What burns in the level and what lights it, what happens when it is lit: rooms, panes and flashover over time, and what is wrong (0.54) | [[file:fire.org][Fire]] |
 | Explosives | bottom (tab beside Fire) | Charges, grenades, smoke and wells: how far they get, which fires they put out, what happens when one goes off, and what is wrong (0.55) | [[file:explosives.org][Explosives]] |
@@ -309,6 +309,7 @@ The Fedora packages the application needs beyond the base build are listed in [[
 - [[file:firearms.org][Firearms in the Editor]]: the panel Firearms with its bench, =firearm.*= IPC
 - [[file:fire.org][Fire in the Editor]]: the panel Fire, what happens when something is lit, =fire.*= IPC
 - [[file:explosives.org][Explosives in the Editor]]: the panel Explosives, what happens when something is set off, =blast.*= IPC
+- [[file:fighters.org][Fighters in the Editor]]: the page Fighters of the Life panel, what comes of a fight, =fight.*= IPC
 - [[file:on-foot.org][People on Foot in the Editor]]: the panel On Foot, =foot.*= IPC
 - [[file:vehicles.org][Vehicles in the Editor]]: the Vehicle panel and its lines, Create > Vehicles, presets, =vehicle.*= IPC
 - [[file:ground.org][Ground in the Editor]]: the Ground panel and its brush, Create > Ground, the =.rground= file, dry runs, =ground.*= IPC

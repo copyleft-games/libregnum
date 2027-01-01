@@ -20,6 +20,7 @@
 #include "lrg-editor-life-panel.h"
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
+#include "lrg-editor-fight-view-private.h"
 #include "lrg-editor-rows-private.h"
 #include "../lrg-editor-life-private.h"
 #include "../lrg-editor-server-life-private.h"
@@ -34,8 +35,8 @@
 #include "../../ui/lrg-vbox.h"
 
 #define PANEL_KEY  "lrg-editor-life-panel"
-#define N_PAGES    5
-#define N_OVERLAYS 5
+#define N_PAGES    6
+#define N_OVERLAYS 6
 #define STILL_FOR  (600000)      /* us without a change before the level is looked at again */
 #define RESTED     (300000)      /* us that the time slider rests before it counts */
 #define PATIENCE   (0.15)        /* s: a level that takes longer to read is only looked at when asked */
@@ -44,9 +45,9 @@
 #define LABELS     48u           /* more readings than that hide the level */
 #define SCENTS     4000u         /* more circles than that are only a blur */
 
-static const gchar *const page_names[N_PAGES] = { "level", "creatures", "places", "land", "check" };
-static const gchar *const page_labels[N_PAGES] = { "Level", "Creatures", "Places", "Land", "Check" };
-static const gchar *const overlay_labels[N_OVERLAYS] = { "Nothing", "Wants", "Senses", "Scent", "Land" };
+static const gchar *const page_names[N_PAGES] = { "level", "creatures", "places", "land", "check", "fighters" };
+static const gchar *const page_labels[N_PAGES] = { "Level", "Creatures", "Places", "Land", "Check", "Fighters" };
+static const gchar *const overlay_labels[N_OVERLAYS] = { "Nothing", "Wants", "Senses", "Scent", "Land", "Fight" };
 
 /* s that a day takes; the last is what the level says itself, when it is none of them */
 static const struct { const gchar *label; gdouble seconds; } day_lengths[] = {
@@ -64,6 +65,7 @@ struct _LrgEditorLifePanel
 
 	LrgEditorLifePage     page;
 	LrgEditorLifeOverlay  overlay;
+	EditorFightView      *fight;         /* the page Fighters, NULL while it is not made */
 	EditorLifeLook       *look;          /* NULL: nothing is known */
 	gboolean              of_play;       /* it is of the world that plays */
 	guint                 changed;       /* counts changes of the level */
@@ -125,6 +127,7 @@ lrg_editor_life_page_get_type (void)
 			{ LRG_EDITOR_LIFE_PAGE_PLACES, "LRG_EDITOR_LIFE_PAGE_PLACES", "places" },
 			{ LRG_EDITOR_LIFE_PAGE_LAND, "LRG_EDITOR_LIFE_PAGE_LAND", "land" },
 			{ LRG_EDITOR_LIFE_PAGE_CHECK, "LRG_EDITOR_LIFE_PAGE_CHECK", "check" },
+			{ LRG_EDITOR_LIFE_PAGE_FIGHTERS, "LRG_EDITOR_LIFE_PAGE_FIGHTERS", "fighters" },
 			{ 0, NULL, NULL }
 		};
 
@@ -146,6 +149,7 @@ lrg_editor_life_overlay_get_type (void)
 			{ LRG_EDITOR_LIFE_OVERLAY_SENSES, "LRG_EDITOR_LIFE_OVERLAY_SENSES", "senses" },
 			{ LRG_EDITOR_LIFE_OVERLAY_SCENT, "LRG_EDITOR_LIFE_OVERLAY_SCENT", "scent" },
 			{ LRG_EDITOR_LIFE_OVERLAY_LAND, "LRG_EDITOR_LIFE_OVERLAY_LAND", "land" },
+			{ LRG_EDITOR_LIFE_OVERLAY_FIGHT, "LRG_EDITOR_LIFE_OVERLAY_FIGHT", "fight" },
 			{ 0, NULL, NULL }
 		};
 
@@ -326,10 +330,15 @@ editor_life_panel_tick (LrgEditorApp *app)
 	const gint64        now = g_get_monotonic_time ();
 	LrgNode            *node;
 	gboolean            wanted;
+	gboolean            shown;
 	LrgWorld3D         *world;
 
 	if (self == NULL)
 		return;
+	shown = editor_app_panel_is_shown (app, LRG_EDITOR_LIFE_PANEL_ID);
+	world = lrg_editor_get_level (app->editor) != NULL ? playing_world (self) : NULL;
+	editor_fight_view_tick (self->fight, world, self->changed, now - self->since,
+	                        self->overlay == LRG_EDITOR_LIFE_OVERLAY_FIGHT || (shown && self->page == LRG_EDITOR_LIFE_PAGE_FIGHTERS));
 	if (lrg_editor_get_level (app->editor) == NULL)
 	{
 		if (self->look != NULL)
@@ -348,8 +357,8 @@ editor_life_panel_tick (LrgEditorApp *app)
 			queue_viewports (self);
 	}
 	use_slider (self, now);
-	wanted = self->asked || self->overlay != LRG_EDITOR_LIFE_OVERLAY_NONE || editor_app_panel_is_shown (app, LRG_EDITOR_LIFE_PANEL_ID);
-	world = playing_world (self);
+	/* the page Fighters has a look of its own */
+	wanted = self->asked || (self->overlay != LRG_EDITOR_LIFE_OVERLAY_NONE && self->overlay != LRG_EDITOR_LIFE_OVERLAY_FIGHT) || (shown && self->page != LRG_EDITOR_LIFE_PAGE_FIGHTERS);
 	if (world != NULL)
 	{
 		if (wanted && (!self->of_play || now - self->read_at >= READ_US))
@@ -663,7 +672,8 @@ sync_widgets (LrgEditorLifePanel *self)
 		"", "What each does, and a line to where it goes. The colour is the need behind it, as in the list of one creature.",
 		"Lines to what each has noticed, from blue, harmless, to red, feared. The selected one shows how far it sees by day.",
 		"Circles are puffs in the air, crosses are marks on the ground; from blue, faint, to red, the strongest here.",
-		"Places, regions, lines from each creature to its home, and rings around herds."
+		"Places, regions, lines from each creature to its home, and rings around herds.",
+		"Who fights, coloured by what they do, footprints, and rings for smoke. Of the selected one: red to whom they see, orange how far they shoot, green their cover."
 	};
 	gboolean behind;
 	guint    i;
@@ -678,7 +688,7 @@ sync_widgets (LrgEditorLifePanel *self)
 	for (i = 0; i < N_OVERLAYS; i++)
 		editor_chip_set_checked (self->overlay_chips[i], (guint) self->overlay == i);
 	editor_note_set (self->legend, legends[self->overlay]);
-	behind = !self->of_play && lrg_editor_get_level (editor_of (self)) != NULL && self->look_of != self->changed;
+	behind = self->page != LRG_EDITOR_LIFE_PAGE_FIGHTERS && !self->of_play && lrg_editor_get_level (editor_of (self)) != NULL && self->look_of != self->changed;
 	editor_note_set (self->note, behind && self->took > PATIENCE ? "The level has changed. It takes long to read, so it is read when asked: Check" : "");
 	if (!self->filled)
 	{
@@ -918,6 +928,8 @@ lrg_editor_life_panel_record_overlay (LrgEditorLifePanel *self,
 	g_return_val_if_fail (LRG_IS_DEBUG_DRAW (draw), 0);
 
 	lrg_debug_draw_clear (draw);
+	if (self->overlay == LRG_EDITOR_LIFE_OVERLAY_FIGHT)
+		return editor_fight_view_draw (self->fight, draw);
 	if (self->overlay == LRG_EDITOR_LIFE_OVERLAY_NONE || self->look == NULL)
 		return 0;
 	chosen = selected_creature (self);
@@ -1009,6 +1021,8 @@ lrg_editor_life_panel_paint (LrgEditorLifePanel  *self,
 	g_return_val_if_fail (LRG_IS_EDITOR_LIFE_PANEL (self), 0);
 	g_return_val_if_fail (list != NULL && theme != NULL && view != NULL, 0);
 
+	if (self->overlay == LRG_EDITOR_LIFE_OVERLAY_FIGHT)
+		return editor_fight_view_paint (self->fight, list, theme, view, ox, oy, scale);
 	if (self->overlay == LRG_EDITOR_LIFE_OVERLAY_NONE || self->look == NULL)
 		return 0;
 	taken = g_array_new (FALSE, FALSE, sizeof (gfloat));
@@ -1559,9 +1573,11 @@ lrg_editor_life_panel_step (LrgWidget *widget,
 {
 	LrgEditorLifePanel *self = LRG_EDITOR_LIFE_PANEL (widget);
 	LrgWidgetClass     *parent = LRG_WIDGET_CLASS (lrg_editor_life_panel_parent_class);
-	const gboolean      busy = parent->step != NULL && parent->step (widget, delta_time);
+	gboolean            busy = parent->step != NULL && parent->step (widget, delta_time);
 
 	sync_widgets (self);
+	if (self->page == LRG_EDITOR_LIFE_PAGE_FIGHTERS && self->app != NULL)
+		busy = editor_fight_view_sync (self->fight) || busy;
 	return busy || self->wanted >= 0.0 || playing_world (self) != NULL;
 }
 
@@ -1588,6 +1604,7 @@ lrg_editor_life_panel_dispose (GObject *object)
 	g_clear_weak_pointer (&self->app);
 	g_clear_object (&self->draw);
 	g_clear_pointer (&self->look, editor_life_look_free);
+	g_clear_pointer (&self->fight, editor_fight_view_free);
 	self->scroll = NULL;
 	G_OBJECT_CLASS (lrg_editor_life_panel_parent_class)->dispose (object);
 }
@@ -1652,6 +1669,32 @@ fill (gpointer     row,
 	lrg_widget_set_name (LRG_WIDGET (widget), name);
 	lrg_widget_set_fill_weight (LRG_WIDGET (widget), 1.0f);
 	return add_to (row, widget);
+}
+
+/* What the page Fighters asks for */
+static void
+show_fighters (gpointer data)
+{
+	lrg_editor_life_panel_set_page (data, LRG_EDITOR_LIFE_PAGE_FIGHTERS);
+	a_show (data);
+}
+
+static gboolean
+fight_is_drawn (gpointer data)
+{
+	return ((LrgEditorLifePanel *) data)->overlay == LRG_EDITOR_LIFE_OVERLAY_FIGHT;
+}
+
+static void
+draw_fight (gpointer data)
+{
+	lrg_editor_life_panel_set_overlay (data, fight_is_drawn (data) ? LRG_EDITOR_LIFE_OVERLAY_NONE : LRG_EDITOR_LIFE_OVERLAY_FIGHT);
+}
+
+static void
+redraw_fight (gpointer data)
+{
+	queue_viewports (data);
 }
 
 static LrgWidget *
@@ -1733,11 +1776,13 @@ lrg_editor_life_panel_new (LrgEditorApp *app)
 		{ "life.overlay-wants", "Show What Creatures Do", LRG_EDITOR_LIFE_OVERLAY_WANTS },
 		{ "life.overlay-senses", "Show What Creatures Notice", LRG_EDITOR_LIFE_OVERLAY_SENSES },
 		{ "life.overlay-scent", "Show Scents", LRG_EDITOR_LIFE_OVERLAY_SCENT },
-		{ "life.overlay-land", "Show Places, Herds and Regions", LRG_EDITOR_LIFE_OVERLAY_LAND }
+		{ "life.overlay-land", "Show Places, Herds and Regions", LRG_EDITOR_LIFE_OVERLAY_LAND },
+		{ "life.overlay-fight", "Show Who Fights", LRG_EDITOR_LIFE_OVERLAY_FIGHT }
 	};
 	static const struct { const gchar *name; LrgEditorServerMethod func; } methods[] = {
 		{ "life.show", m_show }, { "life.read", m_read }, { "life.time", m_time }, { "life.send", m_send }, { "life.need", m_need }
 	};
+	static const EditorFightViewFuncs fight = { show_fighters, draw_fight, fight_is_drawn, redraw_fight };
 	const LrgInsets     pad = { 8.0f, 6.0f, 8.0f, 4.0f };
 	LrgEditorLifePanel *self;
 	LrgEditorActions   *actions;
@@ -1768,6 +1813,7 @@ lrg_editor_life_panel_new (LrgEditorApp *app)
 	content = LRG_WIDGET (lrg_vbox_new ());
 	lrg_widget_set_margin (content, &pad);
 	build_pages (self, content);
+	self->fight = editor_fight_view_new (app, self->pages[LRG_EDITOR_LIFE_PAGE_FIGHTERS], &fight, self);
 	self->scroll = LRG_WIDGET (lrg_scroll_box_new ());
 	lrg_scroll_box_set_child (LRG_SCROLL_BOX (self->scroll), content);
 	g_object_unref (content);

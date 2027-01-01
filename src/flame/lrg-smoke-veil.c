@@ -234,6 +234,23 @@ lrg_smoke_veil_get_reach (LrgSmokeVeil *self,
 	return low;
 }
 
+gboolean
+_lrg_smoke_veil_peek (LrgSmokeVeil *self,
+                      guint         index,
+                      gdouble      *out_at,
+                      gdouble      *out_radius,
+                      gdouble      *out_depth)
+{
+	const Puff *one = &self->puffs[MIN (index, LRG_SMOKE_VEIL_MOST - 1u)];
+
+	if (index >= self->n)
+		return FALSE;
+	memcpy (out_at, one->at, sizeof one->at);
+	*out_radius = one->radius;
+	*out_depth = thickest (one);
+	return TRUE;
+}
+
 guint
 lrg_smoke_veil_get_count (LrgSmokeVeil *self)
 {

@@ -1,0 +1,129 @@
+#+title: Fighters in the Editor
+#+description: The page Fighters of the Life panel: people with guns, what they see and want, their cover, and what comes of a fight
+#+authors: Zach Podbielniak
+#+categories: libregnum editor fight
+#+created: 2026-12-31T19:00:00-05:00
+#+updated: 2026-12-31T19:00:00-05:00
+#+version: 0.56
+
+* Fighters in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor]]* > Fighters
+#+end_quote
+
+The page *Fighters* of the [[file:life.org::#editor-life-panel][Life panel]] (=fight.show-page= in the palette) is about people with guns: whoever has a =fighter3d= beside a =creature3d=.
+
+#+caption: Ada is selected and runs for cover: red to whom they see, orange how far they shoot, green their cover behind the bricks
+[[file:images/fighters.png]]
+
+** Somebody who fights
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-start
+:END:
+1. Select a node and click *Guard*, *Soldier*, *Recruit* or *Veteran*. It gets a =creature3d= of the species =soldier= and a =fighter3d=, and the level a =life3d= when it has none. One step to undo.
+2. Put a gun of =data/firearms/= below the node, or beside it and name it in a =shooter3d= of a =person3d=, who then holds it.
+3. Write a team into the =fighter3d=, and another one for the others: =red= and =blue=. Without a word of teams all are friends.
+4. *Problems* says what is still missing. Then *A Fight > Run 30 s*, or play the level.
+
+| Preset | Acts after | Courage | Searches for | Shoots up to |
+|--------+------------+---------+--------------+--------------|
+| guard | 0.5 s | 50 % | 12 s | 150 m |
+| soldier | 0.4 s | 50 % | 25 s | 300 m |
+| recruit | 0.9 s | 10 % | 15 s | 150 m |
+| veteran | 0.25 s | 90 % | 60 s | 400 m |
+
+These numbers are guesses for games.
+
+** The page
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-page
+:END:
+- *People* lists all of them with what they do; the bar is their fear. A click selects one: a sentence says what they do and why, another one where their cover is, and under the list are their numbers.
+- *A Fight* lets a copy of the level go on for 30 s and tells what happened: who saw whom, hid, fired how often, reloaded, cleared a jam, was hurt or died, followed prints, fled. A click on a line selects who it is about. The level is not changed; *Stop* ends it.
+- *Problems* is what will not work. A click on a line selects its node.
+- *In View* shows them in the viewport (=life.overlay-fight=).
+- *Look Again* reads the level now. Else it is read when it has been still for a moment, and only when asked when that takes long.
+
+While a level is edited all of this is about two seconds after it begins, in a copy without guns: what they notice and want before a shot is fired. While it plays it is about now.
+
+#+caption: After a run of 20 s: what each of them did, and below it what happened
+[[file:images/fighters-run-latte.png]]
+
+** In the viewport
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-view
+:END:
+| What | Means |
+|------+-------|
+| a box, with a line to where they look | somebody, coloured by what they do: gray waits, yellow watches, orange searches, violet follows prints, red fights, blue keeps down, cyan reloads, green clears a jam, pink flees |
+| red line | the selected one sees somebody; pale: they only think that somebody is there |
+| orange arc | how far the selected one shoots, to where they look |
+| green rings and arrow | their nearest cover, with what it is made of |
+| violet marks | footprints, fainter the less is left of them; only while it plays, with the switch =tracking= on |
+| white rings | puffs of smoke that hide, one and a half sigma wide; only while it plays, with =smoke-hides= on |
+
+** Cover
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-cover
+:END:
+It is what =fighter3d= itself goes by: a place within 8 m that one can walk to straight, where 0.55 m over the ground something stands between them and who they hide from that stops a common bullet of a rifle (9.5 g at 800 m/s).
+
+- What a thing is made of is what =made-of= of its =weight3d= or =failure-panel3d= says. How thick it has to be is tried out with the laws for panels: 75 mm of brick, 375 mm of plywood.
+- Of what nobody says what it is counts as brick, and has to be thicker than 120 mm.
+- They hide from whom they see or think of, else from the nearest one of another team.
+- /Too thin/ names the thing near by that comes closest to it, and does not stop a bullet.
+
+** What a run does
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-run
+:END:
+- A copy of the level is stepped beside the editor, 60 times for each second, without a graphics card. It comes out the same each time, except where the air of the level decides.
+- The copy has creatures, people, guns, walls, ground, lamps, smoke, fires, grenades and what is destructible. Scripts, cars, floods and players are left out.
+- From outside a smoke grenade can smoke somewhere from the start (=smoke=), and a frag grenade lie somewhere with its fuse burning (=throw=).
+- A burst is one line with the time of its first shot. Wounds within half a second are one line, too.
+- People are hurt by bullets only with a =wound3d= and the switch =wounds= on. Else they are frightened, and that is all.
+- /Runs away in fear of what hurt them/ is the creature, not the fighter: who was hurt once fears that, and running comes before what =fighter3d= wants.
+
+** From outside
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-cli
+:END:
+#+begin_src bash
+lrgeditorctl fight list                                  # who, with team, gun and numbers
+lrgeditorctl fight info Ada                              # what they do and why, and their cover
+lrgeditorctl fight give veteran --node Ada team=red
+lrgeditorctl fight run seconds=60 --wait                 # what happened, with times
+lrgeditorctl fight run 'smoke=[0,0,-10]' --wait          # with smoke between them
+lrgeditorctl fight run 'throw=[1,0.1,0]' --wait          # a grenade beside somebody
+lrgeditorctl fight problems
+lrgeditorctl life show fighters overlay=fight            # then take a screenshot
+#+end_src
+
+=fight run= starts a job; =--wait= prints what came of it. The methods are in the [[file:ipc-protocol.org::#ipc-fight][IPC protocol]]; over MCP they are =fight_list=, =fight_info=, =fight_give=, =fight_run= and =fight_problems=.
+
+** What is found
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-problems
+:END:
+| Kind | Severity | What |
+|------+----------+------|
+| =creature= | error | a =fighter3d= without a =creature3d=, which sees, hears and walks for them |
+| =life= | error | the level has no =life3d= |
+| =muzzle= | error | the gun has no =air-gun3d= below it: no bullet comes out |
+| =gun= | warning | no gun on the node, below it or named by its =shooter3d= |
+| =species= | warning | a =person=, who runs from shots; =soldier= does not |
+| =person= | warning | a =shooter3d= without a =person3d=: nobody holds the gun |
+| =sides= | warning | all are of one team, and nobody has =foes= |
+| =smoke-hides= | warning | something smokes, and the switch is not on: they see through it |
+| =tracking= | info | somebody walks (=walker3d=), and the switch is not on: steps are not heard, and prints not followed |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: editor-fighters-limits
+:END:
+- Creatures of one species that do not fear each other notice each other within 60 m only, however far =range= is.
+- In the first moment somebody may look elsewhere than their node does; they turn once they have noticed something.
+- Cover is only looked for on the floor that they stand on, for somebody who kneels.

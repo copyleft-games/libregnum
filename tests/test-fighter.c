@@ -359,8 +359,8 @@ static void
 test_cover (void)
 {
 	g_autoptr(LrgWorld3D) world = load ("", SOLDIER ("A", "0", "0", "red")
-	                                    "  - name: Brick\n    transform: {location: [5, 1, 0]}\n    components:\n      - {type: made-of3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.12, 1, 2]}]}\n"
-	                                    "  - name: Board\n    transform: {location: [-5, 1, 0]}\n    components:\n      - {type: made-of3d, props: {made-of: plywood}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.01, 1, 2]}]}\n");
+	                                    "  - name: Brick\n    transform: {location: [5, 1, 0]}\n    components:\n      - {type: weight3d, props: {made-of: brick}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.12, 1, 2]}]}\n"
+	                                    "  - name: Board\n    transform: {location: [-5, 1, 0]}\n    components:\n      - {type: weight3d, props: {made-of: plywood}}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.01, 1, 2]}]}\n");
 	LrgFighterComponent  *a = part (world, "A", LRG_TYPE_FIGHTER_COMPONENT);
 	const gfloat          here[3] = { 0.0f, 1.0f, 0.0f }, brick[3] = { 9.0f, 1.0f, 0.0f }, board[3] = { -9.0f, 1.0f, 0.0f }, open[3] = { 0.0f, 1.0f, 9.0f }, down[3] = { 0.0f, -3.0f, 6.0f };
 
@@ -437,6 +437,27 @@ test_round (void)
 	g_test_message ("%.1f m aside, ends at %.1f %.1f", widest, (gdouble) at[0], (gdouble) at[2]);
 	g_assert_cmpfloat (widest, >, 2.0);
 	g_assert_cmpfloat (hypotf (at[0] - 10.0f, at[2] - 0.3f), <, 1.6f);
+}
+
+/* Over an open field they see each other from farther than others of one kind look at each other. */
+static void
+test_far (void)
+{
+	g_autoptr(LrgWorld3D) world = load ("", SOLDIER ("A", "0", "0", "red") SOLDIER ("B", "70", "0", "blue"));
+	const gdouble         there[3] = { 70.0, 0.0, 0.0 };
+	LrgFighterView        view;
+	guint                 i, saw = 0;
+
+	run (world, 1.0);
+	for (i = 0; i < 180; i++)
+	{
+		lrg_fighter_component_tell (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), there);
+		lrg_world3d_step (world, DT);
+		lrg_fighter_component_get_view (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &view);
+		saw += view.sees ? 1u : 0u;
+	}
+	g_test_message ("seen in %u of 180 steps, %.0f m off", saw, view.foe[0] - view.at[0]);
+	g_assert_cmpuint (saw, >, 60);
 }
 
 /* An armed grenade beside them: they run. */
@@ -582,6 +603,67 @@ test_fight (void)
 	g_assert_true (loads > 0 || left < 29);
 }
 
+/* What a shooter3d holds is no part of them: their own bullets do not frighten them; they aim at the
+ * body, and between two shots the gun is not empty. */
+static void
+test_held (void)
+{
+	g_autoptr(LrgWorld3D) world = load ("materials: {trajectory: on}\n",
+	                                    "  - name: A\n    components:\n      - {type: creature3d, props: {species: soldier}}\n      - {type: fighter3d, props: {team: red}}\n"
+	                                    "      - {type: shooter3d, props: {gun: Rifle}}\n" SOLDIER ("B", "0", "-25", "blue")
+	                                    "  - name: Rifle\n    transform: {location: [0, 1.4, -0.4]}\n    components:\n      - {type: firearm3d, props: {firearm: rifle-556}}\n"
+	                                    "    children:\n      - name: Muzzle\n        transform: {location: [0, 0.03, -0.6]}\n        components:\n          - {type: air-gun3d, props: {profile: rifle-556}}\n");
+	LrgFirearmComponent  *gun = part (world, "Rifle", LRG_TYPE_FIREARM_COMPONENT);
+	LrgFighterMind        mind;
+	LrgFighterView        view;
+	LrgActionReading      now;
+	guint                 i;
+
+	lrg_action_read (lrg_firearm_component_get_action (gun), &now);
+	for (i = 0; i < 180; i++)
+	{
+		lrg_world3d_step (world, DT);
+		lrg_fighter_component_get_mind (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &mind);
+		lrg_fighter_component_get_view (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &view);
+		g_assert_cmpfloat (mind.fear, ==, 0.0);
+		g_assert_cmpint (mind.does, !=, LRG_FIGHTER_DOES_RELOAD);
+		if (view.sees)
+			g_assert_cmpfloat (fabs (view.foe[1] - 1.1), <, 0.4);
+	}
+	i = now.left;
+	lrg_action_read (lrg_firearm_component_get_action (gun), &now);
+	g_test_message ("%u rounds in 3 s", i - now.left);
+	g_assert_cmpuint (i - now.left, >, 1);
+}
+
+/* A friend beside them shoots with what a shooter3d holds: that is known, and nobody to look for. */
+static void
+test_friend (void)
+{
+	g_autoptr(LrgWorld3D) world = load ("materials: {trajectory: on, tracking: on}\n",
+	                                    SOLDIER ("A", "0", "0", "red") SOLDIER ("C", "4", "0", "red") "      - {type: shooter3d, props: {gun: Rifle}}\n"
+	                                    "  - name: Rifle\n    transform: {location: [4, 1.4, -0.4]}\n    components:\n      - {type: firearm3d, props: {firearm: rifle-556}}\n"
+	                                    "    children:\n      - name: Muzzle\n        transform: {location: [0, 0.03, -0.6]}\n        components:\n          - {type: air-gun3d, props: {profile: rifle-556}}\n");
+	LrgFirearmComponent  *gun = part (world, "Rifle", LRG_TYPE_FIREARM_COMPONENT);
+	LrgActionReading      before, after;
+	LrgFighterMind        mind;
+	guint                 i;
+
+	/* C does not think, so that the trigger stays pulled */
+	lrg_component_set_enabled (part (world, "C", LRG_TYPE_FIGHTER_COMPONENT), FALSE);
+	run (world, 0.5);
+	lrg_action_read (lrg_firearm_component_get_action (gun), &before);
+	lrg_firearm_component_set_trigger (gun, TRUE);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_world3d_step (world, DT);
+		lrg_fighter_component_get_mind (part (world, "A", LRG_TYPE_FIGHTER_COMPONENT), &mind);
+		g_assert_false (mind.knows);
+	}
+	lrg_action_read (lrg_firearm_component_get_action (gun), &after);
+	g_assert_cmpuint (after.left, <, before.left);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -593,9 +675,12 @@ main (int   argc,
 	g_test_add_func ("/fighter/cover", test_cover);
 	g_test_add_func ("/fighter/teams", test_teams);
 	g_test_add_func ("/fighter/round", test_round);
+	g_test_add_func ("/fighter/far", test_far);
 	g_test_add_func ("/fighter/grenade", test_grenade);
 	g_test_add_func ("/fighter/tracking", test_tracking);
 	g_test_add_func ("/fighter/state", test_state);
+	g_test_add_func ("/fighter/held", test_held);
+	g_test_add_func ("/fighter/friend", test_friend);
 	g_test_add_func ("/fighter/fight", test_fight);
 	return g_test_run ();
 }

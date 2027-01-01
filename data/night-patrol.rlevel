@@ -143,37 +143,37 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 2.6, size_y: 1.15, size_z: 0.24}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.3, 0.575, 0.12]}]}
     components:
-      - {type: made-of3d, props: {made-of: brick}}
+      - {type: weight3d, props: {made-of: brick}}
   - name: Wall1
     transform: {location: [-3.2, 0.525, -5.2], rotation: [0, -0.1, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 2.4, size_y: 1.05, size_z: 0.24}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.2, 0.525, 0.12]}]}
     components:
-      - {type: made-of3d, props: {made-of: brick}}
+      - {type: weight3d, props: {made-of: brick}}
   - name: Wall2
     transform: {location: [11.5, 1.050, -9.0], rotation: [0, 1.5708, 0]}
     visual: {kind: primitive, primitive: cube, material: vehicles/stage/wall.rmat, params: {size_x: 3.0, size_y: 2.1, size_z: 0.24}}
     physics: {body: static, shapes: [{kind: box, half_extents: [1.5, 1.05, 0.12]}]}
     components:
-      - {type: made-of3d, props: {made-of: brick}}
+      - {type: weight3d, props: {made-of: brick}}
   - name: Crate0
     transform: {location: [-2.2, 0.35, 2.3], rotation: [0, 0.3, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}
     components:
-      - {type: made-of3d, props: {made-of: pine}}
+      - {type: weight3d, props: {made-of: pine}}
   - name: Crate1
     transform: {location: [-3.1, 0.35, 2.5], rotation: [0, -0.2, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}
     components:
-      - {type: made-of3d, props: {made-of: pine}}
+      - {type: weight3d, props: {made-of: pine}}
   - name: Crate2
     transform: {location: [-2.6, 1.05, 2.4], rotation: [0, 0.1, 0]}
     visual: {kind: primitive, primitive: cube, material: explosives/crate-wood.rmat, params: {size_x: 0.8, size_y: 0.7, size_z: 0.8}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.4, 0.35, 0.4]}]}
     components:
-      - {type: made-of3d, props: {made-of: pine}}
+      - {type: weight3d, props: {made-of: pine}}
   - name: Guard
     transform: {location: [1.1, 0, 1.2]}
     components:
