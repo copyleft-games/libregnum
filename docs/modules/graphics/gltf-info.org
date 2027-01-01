@@ -50,6 +50,8 @@ gboolean     lrg_gltf_info_get_joint_root_transform (LrgGltfInfo *self, guint jo
                                                      gfloat *out_translation, /* [3] or NULL */
                                                      gfloat *out_rotation,    /* [4] x y z w or NULL */
                                                      gfloat *out_scale);      /* [3] or NULL */
+gboolean     lrg_gltf_info_get_skin_mesh_transform (LrgGltfInfo *self, gfloat *t, gfloat *r, gfloat *s);
+gboolean     lrg_gltf_info_fix_bind_pose         (LrgGltfInfo *self, GrlModel *model);
 guint        lrg_gltf_info_fix_animation_roots   (LrgGltfInfo *self,
                                                   GPtrArray *clips); /* GrlModelAnimation */
 #+end_src
@@ -121,6 +123,8 @@ Node =matrix=, =translation=, =rotation= and =scale= arrays must have 16, 3, 4 a
 :PROPERTIES:
 :CUSTOM_ID: multi-root-animation-fix
 :END:
+*Bind poses with raylib 6.2.* raylib multiplies the world transform of a mesh node into the vertices, and since 6.2 reads bind poses from the inverse bind matrices, which belong to the vertices before that. A skinned mesh under a node scaled by 100 (Quaternius and other Blender or FBX exports) was drawn a hundred times too large as soon as it was animated. =lrg_gltf_info_fix_bind_pose()= composes the mesh node's transform (=lrg_gltf_info_get_skin_mesh_transform()=) onto every bone's bind pose; =lrg_asset_manager_load_model()= calls it for =.glb= and =.gltf= files. Models loaded with =grl_model_new_from_file()= directly need the call themselves, once.
+
 *Fixed in raylib 6.2.* raylib 6.2 (#5876) precomputes, per joint, the transform of the non-joint nodes between it and its nearest joint ancestor (all the way to the scene root for a root joint) and applies it to every keyframe before =BuildPoseFromParentJoints()=. That gives every root joint its armature transform, so libregnum, which builds with raylib 6.2, needs no correction: =lrg_gltf_info_fix_animation_roots()= only marks the clips and returns 0 (decided at compile time from =RAYLIB_VERSION_MAJOR= / =RAYLIB_VERSION_MINOR=). The rest of this section describes the raylib 6.0 behaviour the function still corrects when built against it.
 
 *The raylib 6.0 bug.* =LoadModelAnimationsGLTF()= computes the world transform W of the parent node of =skin.joints[0]= and applies it to bone 0 only, before =BuildPoseFromParentJoints()= turns the local poses into model space. Many rigs have several root joints (joints whose parent node is not a joint):

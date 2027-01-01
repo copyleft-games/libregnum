@@ -618,6 +618,170 @@ test_roots_wolf (void)
     g_assert_cmpuint (n_ik, ==, 4);
 }
 
+/* The node that draws the skin: none in a rig without a transform of its
+ * own on the mesh, the armature's scale and turn in a Quaternius export. */
+static void
+test_roots_skin_mesh_transform (void)
+{
+    g_autofree gchar       *path = temp_path ("skin-mesh.glb");
+    g_autofree gchar       *wolf = find_wolf ();
+    g_autoptr(GError)       error = NULL;
+    g_autoptr(LrgGltfInfo)  info = NULL;
+    gfloat                  t[3];
+    gfloat                  r[4];
+    gfloat                  s[3];
+
+    /* "Body" hangs under the armature and has nothing of its own */
+    test_glb_write_multi_root_rig (path, TRUE);
+    info = lrg_gltf_info_new_from_file (path, &error);
+    g_assert_no_error (error);
+    g_assert_true (lrg_gltf_info_get_skin_mesh_transform (info, t, r, s));
+    g_assert_cmpfloat_with_epsilon (t[0], 1.0, EPS);
+    g_assert_cmpfloat_with_epsilon (t[1], 2.0, EPS);
+    g_assert_cmpfloat_with_epsilon (t[2], 3.0, EPS);
+    g_assert_cmpfloat_with_epsilon (fabs (r[0]), 0.70710678, EPS);
+    g_assert_cmpfloat_with_epsilon (s[1], 100.0, 1e-2);
+    g_unlink (path);
+
+    if (wolf != NULL)
+    {
+        g_autoptr(LrgGltfInfo) wolf_info = lrg_gltf_info_new_from_file (wolf, &error);
+
+        g_assert_no_error (error);
+        g_assert_true (lrg_gltf_info_get_skin_mesh_transform (wolf_info, NULL, NULL, s));
+        g_assert_cmpfloat_with_epsilon (s[0], 100.0, 1e-2);
+    }
+}
+
+/* A skin of one joint under @armature (JSON members of the node above the
+ * joint and the mesh), with or without an inverse bind matrix. */
+static LrgGltfInfo *
+one_bone_info (const gchar *armature,
+               gboolean     inverse_binds)
+{
+    static const gfloat    data[25] = { 0, 0, 0, 1, 0, 0, 0, 1, 0,
+                                        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    g_autofree gchar      *path = temp_path ("one-bone.glb");
+    g_autofree gchar      *json = NULL;
+    g_autoptr(GError)      error = NULL;
+    LrgGltfInfo           *info;
+
+    json = g_strdup_printf (
+        "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
+        "\"nodes\":[{\"name\":\"Armature\",\"children\":[1,2]%s},"
+        "{\"name\":\"Bone\"},{\"name\":\"Body\",\"mesh\":0,\"skin\":0}],"
+        "\"meshes\":[{\"name\":\"Body\",\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],"
+        "\"skins\":[{\"joints\":[1]%s}],"
+        "\"buffers\":[{\"byteLength\":100}],"
+        "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},"
+        "{\"buffer\":0,\"byteOffset\":36,\"byteLength\":64}],"
+        "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\","
+        "\"min\":[0,0,0],\"max\":[1,1,0]},"
+        "{\"bufferView\":1,\"componentType\":5126,\"count\":1,\"type\":\"MAT4\"}]}",
+        armature, inverse_binds ? ",\"inverseBindMatrices\":1" : "");
+    test_glb_write (path, json, (const guint8 *)data, sizeof data);
+    info = lrg_gltf_info_new_from_file (path, &error);
+    g_assert_no_error (error);
+    g_unlink (path);
+    return info;
+}
+
+/* The transform of the mesh node goes onto the bind pose, once per call and
+ * only where raylib left it out.  Needs no window: the model is a bare
+ * skeleton. */
+static void
+test_roots_fix_bind_pose (void)
+{
+    static const gchar export_node[] =
+        ",\"translation\":[1,2,3],\"rotation\":[-0.70710678,0,0,0.70710678],\"scale\":[100,100,100]";
+    const Transform          rest = { { 0.01f, 0.02f, 0.03f }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
+    Transform                bind[2];
+    g_autoptr(GrlModel)      model = g_object_new (GRL_TYPE_MODEL, NULL);
+    Model                   *raw = grl_model_get_handle (model);
+    g_autoptr(LrgGltfInfo)   scaled = one_bone_info (export_node, TRUE);
+    g_autoptr(LrgGltfInfo)   unbound = one_bone_info (export_node, FALSE);
+    g_autoptr(LrgGltfInfo)   plain = one_bone_info ("", TRUE);
+
+    /* no skeleton, then one of another rig: nothing to do */
+    g_assert_false (lrg_gltf_info_fix_bind_pose (scaled, model));
+    bind[0] = bind[1] = rest;
+    raw->skeleton.bindPose = bind;
+    raw->skeleton.boneCount = 2;
+    g_assert_false (lrg_gltf_info_fix_bind_pose (scaled, model));
+
+    /* raylib is right without inverse bind matrices or a transform */
+    raw->skeleton.boneCount = 1;
+    g_assert_false (lrg_gltf_info_fix_bind_pose (unbound, model));
+    g_assert_false (lrg_gltf_info_fix_bind_pose (plain, model));
+    g_assert_cmpmem (&bind[0], sizeof rest, &rest, sizeof rest);
+
+    /* scaled by 100, turned -90 degrees about X: (x, y, z) to (x, z, -y) */
+    g_assert_true (lrg_gltf_info_fix_bind_pose (scaled, model));
+    g_assert_cmpfloat_with_epsilon (bind[0].translation.x, 2.0, EPS);
+    g_assert_cmpfloat_with_epsilon (bind[0].translation.y, 5.0, EPS);
+    g_assert_cmpfloat_with_epsilon (bind[0].translation.z, 1.0, EPS);
+    g_assert_cmpfloat_with_epsilon (fabs (bind[0].rotation.x), 0.70710678, EPS);
+    g_assert_cmpfloat_with_epsilon (bind[0].scale.y, 100.0, 1e-2);
+
+    /* the skeleton is the test's own */
+    raw->skeleton.bindPose = NULL;
+    raw->skeleton.boneCount = 0;
+}
+
+/* With a window: the bind pose of a loaded wolf is where its clips are, so
+ * a posed wolf keeps the size of the loaded one. */
+static void
+test_roots_bind_pose_matches_clips (void)
+{
+    g_autofree gchar            *found = find_wolf ();
+    /* the asset manager refuses names that climb out of its folders */
+    g_autofree gchar            *path = found != NULL ? g_canonicalize_filename (found, NULL) : NULL;
+    g_autoptr(GError)            error = NULL;
+    g_autoptr(LrgAssetManager)   manager = NULL;
+    GrlModel                    *model;
+    Model                       *raw;
+    GPtrArray                   *clips;
+    gint                         idle;
+    gint                         b;
+
+    if (path == NULL)
+    {
+        g_test_skip ("wolf.glb not found (set " WOLF_ENV ")");
+        return;
+    }
+    if (g_getenv ("DISPLAY") == NULL && g_getenv ("WAYLAND_DISPLAY") == NULL)
+    {
+        g_test_skip ("no display");
+        return;
+    }
+    SetConfigFlags (FLAG_WINDOW_HIDDEN);
+    InitWindow (64, 64, "bind pose");
+    if (!IsWindowReady ())
+    {
+        g_test_skip ("no graphics context");
+        return;
+    }
+
+    manager = lrg_asset_manager_new ();
+    model = lrg_asset_manager_load_model (manager, path, &error);
+    g_assert_no_error (error);
+    clips = lrg_asset_manager_load_model_animations (manager, path, &error);
+    g_assert_no_error (error);
+    raw = grl_model_get_handle (model);
+    idle = find_clip (clips, WOLF_CLIP);
+    g_assert_cmpint (idle, >=, 0);
+    for (b = 0; b < (gint)raw->skeleton.boneCount; b++)
+    {
+        const Transform *bind = &raw->skeleton.bindPose[b];
+        const Transform *pose = pose_of (clips, (guint)idle, 0, b);
+
+        g_assert_cmpfloat_with_epsilon (bind->scale.x / pose->scale.x, 1.0, 0.05);
+        g_assert_cmpfloat (fabs (bind->translation.y - pose->translation.y), <, 1.0);
+    }
+    g_clear_object (&manager);
+    CloseWindow ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -635,6 +799,9 @@ main (int   argc,
     g_test_add_func ("/gltf-animation-roots/bone-count-mismatch", test_roots_bone_count_mismatch);
     g_test_add_func ("/gltf-animation-roots/asset-manager", test_roots_asset_manager);
     g_test_add_func ("/gltf-animation-roots/wolf", test_roots_wolf);
+    g_test_add_func ("/gltf-animation-roots/skin-mesh-transform", test_roots_skin_mesh_transform);
+    g_test_add_func ("/gltf-animation-roots/fix-bind-pose", test_roots_fix_bind_pose);
+    g_test_add_func ("/gltf-animation-roots/bind-pose", test_roots_bind_pose_matches_clips);
 
     return g_test_run ();
 }
