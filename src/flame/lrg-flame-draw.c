@@ -236,30 +236,51 @@ static const gchar *blend_source =
 	"void main() {\n"
 	"    ivec2 size = ivec2(scatterSize);\n"
 	"    vec2 f = fragUv * scatterSize - 0.5;\n"
-	"    vec2 b = lean ? floor(f + 0.5) : floor(f);\n"
-	"    int n = lean ? 3 : 4;\n"
-	"    vec4 near[16];\n"
-	"    float there_is = 0.0;\n"
-	"    for (int i = 0; i < n * n; i++) {\n"
-	"        near[i] = texelFetch(scatterMap, clamp(ivec2(b) + ivec2(i % n - 1, i / n - 1), ivec2(0), size - 1), 0);\n"
-	"        there_is += near[i].r + near[i].g + near[i].b + 1.0 - near[i].a;\n"
-	"    }\n"
-	/* nothing in front of this one: how far all is need not be found out */
-	"    if (there_is <= 0.0) discard;\n"
-	"    float d0 = dist(texture(depthMap, fragUv).r);\n"
-	"    vec2 w = f - b;\n"
 	"    vec4 sum = vec4(0.0);\n"
 	"    float all = 0.0;\n"
-	/* 4 x 4 about it take the grain of the steps away; 3 x 3 when it has to be cheap, by a curve
-	 * that is smooth where one goes and the next comes (a quadratic B-spline) */
-	"    for (int i = 0; i < n * n; i++) {\n"
-	"        ivec2 c = clamp(ivec2(b) + ivec2(i % n - 1, i / n - 1), ivec2(0), size - 1);\n"
-	"        vec2 away = abs(vec2(float(i % n - 1), float(i / n - 1)) - w);\n"
-	"        vec2 by = mix(0.75 - away * away, 0.5 * (1.5 - away) * (1.5 - away), step(0.5, away));\n"
-	"        float k = (lean ? by.x * by.y : exp(-0.6 * dot(away, away)))\n"
-	"                  / (1e-3 + abs(dist(lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
-	"        sum += near[i] * k;\n"
-	"        all += k;\n"
+	"    if (lean) {\n"
+	/* a smooth curve over 3 x 3 (a quadratic B-spline) by four looks between two each */
+	"        vec2 b = floor(f + 0.5), w = f - b;\n"
+	"        vec2 a = 0.5 * (0.5 - w) * (0.5 - w), c = 0.5 * (0.5 + w) * (0.5 + w), m = 1.0 - a - c;\n"
+	"        vec2 l = a + 0.5 * m, r = c + 0.5 * m;\n"
+	"        vec2 at[2];\n"
+	"        at[0] = b - a / l; at[1] = b + c / r;\n"
+	"        vec4 near[4];\n"
+	"        float there_is = 0.0;\n"
+	"        for (int i = 0; i < 4; i++) {\n"
+	"            near[i] = texture(scatterMap, (vec2(at[i % 2].x, at[i / 2].y) + 0.5) / scatterSize);\n"
+	"            there_is += near[i].r + near[i].g + near[i].b + 1.0 - near[i].a;\n"
+	"        }\n"
+	"        if (there_is <= 1e-5) discard;\n"
+	"        float d0 = dist(texture(depthMap, fragUv).r);\n"
+	"        for (int i = 0; i < 4; i++) {\n"
+	"            vec2 p = vec2(at[i % 2].x, at[i / 2].y);\n"
+	"            ivec2 c2 = clamp(ivec2(floor(p + 0.5)), ivec2(0), size - 1);\n"
+	"            float k = (i % 2 == 0 ? l.x : r.x) * (i / 2 == 0 ? l.y : r.y)\n"
+	"                      / (1e-3 + abs(dist(lrg_coarse_depth(depthMap, c2, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
+	"            sum += near[i] * k;\n"
+	"            all += k;\n"
+	"        }\n"
+	"    }\n"
+	"    else {\n"
+	"        vec2 b = floor(f);\n"
+	"        vec4 near[16];\n"
+	"        float there_is = 0.0;\n"
+	"        for (int i = 0; i < 16; i++) {\n"
+	"            near[i] = texelFetch(scatterMap, clamp(ivec2(b) + ivec2(i % 4 - 1, i / 4 - 1), ivec2(0), size - 1), 0);\n"
+	"            there_is += near[i].r + near[i].g + near[i].b + 1.0 - near[i].a;\n"
+	"        }\n"
+	/* nothing in front of this one: how far all is need not be found out */
+	"        if (there_is <= 0.0) discard;\n"
+	"        float d0 = dist(texture(depthMap, fragUv).r);\n"
+	/* 4 x 4 about it take the grain of the steps away */
+	"        for (int i = 0; i < 16; i++) {\n"
+	"            ivec2 c = clamp(ivec2(b) + ivec2(i % 4 - 1, i / 4 - 1), ivec2(0), size - 1);\n"
+	"            vec2 away = vec2(float(i % 4 - 1), float(i / 4 - 1)) - (f - b);\n"
+	"            float k = exp(-0.6 * dot(away, away)) / (1e-3 + abs(dist(lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
+	"            sum += near[i] * k;\n"
+	"            all += k;\n"
+	"        }\n"
 	"    }\n"
 	"    vec4 s = sum / all;\n"
 	"    if (outputLinear == 0) {\n"
@@ -578,6 +599,9 @@ lrg_flame_render (LrgFlame      *self,
 	set_vec (d->blend, "scatterSize", half, SHADER_UNIFORM_VEC2);
 	rlActiveTextureSlot (DEPTH_UNIT);
 	rlEnableTexture (depth_texture);
+	/* the looks between two of the coarse kind need it */
+	rlTextureParameters (d->target, RL_TEXTURE_MIN_FILTER, self->coarse > 2 ? RL_TEXTURE_FILTER_LINEAR : RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (d->target, RL_TEXTURE_MAG_FILTER, self->coarse > 2 ? RL_TEXTURE_FILTER_LINEAR : RL_TEXTURE_FILTER_NEAREST);
 	rlActiveTextureSlot (SMOKE_UNIT);
 	rlEnableTexture (d->target);
 	rlActiveTextureSlot (0);

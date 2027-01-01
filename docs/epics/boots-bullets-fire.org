@@ -75,3 +75,17 @@ Somebody walks from gravel into mud and is heard, slips, sinks and leaves prints
 | 4 Fire and smoke | [[file:../modules/flame/flames.org][burning gas]] by material, in wind, with light, smoke, embers, sound; [[file:../modules/flame/burning.org][what catches fire]]; [[file:../modules/flame/rooms.org][rooms]] that flash over; [[file:../modules/flame/shimmer.org][shimmer]]; films [[file:../examples/campfire.org][campfire]] and [[file:../examples/house-fire.org][house-fire]] |
 | 5 Explosives and fire fighting | [[file:../modules/explosive/snuffing.org][blasts that blow fires out]], or do not; [[file:../modules/explosive/grenades.org][grenades, casings, shaped charges]]; [[file:../modules/explosive/smoke.org][smoke]] that bullets punch holes in and blasts clear; [[file:../modules/explosive/blowout.org][burning wells]]; [[file:../modules/explosive/firefighting.org][water, powder, foam, carbon dioxide, sand]]; [[file:../editor/explosives.org][the panel Explosives]]; a [[file:../modules/firearm/firearm.org::#firearm-file-machine-gun][belt-fed gun]]; films =smoke-screen=, =oil-well=; 2026-12-31 |
 | 6 Minds and net | [[file:../modules/fight/fighter.org][fighters]] who take cover, track and are kept down; [[file:../modules/fight/tracking.org][steps that are heard, prints that are followed]]; [[file:../modules/fight/smoke-hides.org][smoke that hides]]; [[file:../guides/boots-net.org][host and guests, rollback, servers]]; [[file:../guides/template-player.org][players from templates]]; [[file:../editor/fighters.org][in the editor]]; film =night-patrol=, example =training-yard=; 2026-12-31 |
+
+* Budgets
+:PROPERTIES:
+:CUSTOM_ID: boots-budgets
+:END:
+What the plan wanted and what was measured on the machine of the author, 2027-01-01:
+
+| What | Wanted | Measured |
+|------+--------+----------|
+| somebody who walks on soft ground, with prints | 0.15 ms a step | 0.13 (0.3 until 0.56.0); the step that presses a print 1 to 4 |
+| twenty on hard ground | 1 ms | 0.07 |
+| a gun that fires as fast as it can | 0.1 ms | 0.013, the step of a shot up to 0.8 |
+| a hundred bullets in the air | 0.3 ms | 0.26 |
+| a camp fire, worked out and drawn at 1080p | 4 ms of the graphics card | 5 at the lowest [[file:../modules/flame/flames.org::#flame-flames-detail][detail]], 3 of them without the light that it throws; 55 as in the film. *Not met* |

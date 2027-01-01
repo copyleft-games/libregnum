@@ -268,7 +268,7 @@ look (FlameLevel *self,
       LrgFlame   *flame,
       gfloat      bright)
 {
-	lrg_flame_set_look (flame, bright, 0.7f, (guint) MAX (96.0f * self->detail, 44.0f));
+	lrg_flame_set_look (flame, bright, 0.7f, (guint) MAX (96.0f * self->detail, 36.0f));
 	flame->coarse = self->detail > 0.75f ? 2 : self->detail > 0.5f ? 3 : 4;
 }
 
@@ -960,6 +960,7 @@ fume (FlameLevel          *self,
 		lrg_entity3d_add_component (self->sky, LRG_COMPONENT (self->plume));
 		lrg_world3d_add_entity (self->world, self->sky);
 	}
+	_lrg_flame_plume_set_every (self->plume, self->detail > SECOND_BELOW ? 1u : self->detail > PLAIN_BELOW ? 2u : 3u);
 	_lrg_flame_plume_give (self->plume, box->number, &out, dt);
 }
 

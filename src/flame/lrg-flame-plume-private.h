@@ -38,6 +38,9 @@ G_GNUC_INTERNAL void            _lrg_flame_plume_give      (LrgFlamePlume   *sel
 G_GNUC_INTERNAL void            _lrg_flame_plume_step      (LrgFlamePlume   *self,
                                                             const gfloat    *wind,
                                                             gfloat           dt);
+/* Draws one of so many puffs, as much thicker */
+G_GNUC_INTERNAL void            _lrg_flame_plume_set_every (LrgFlamePlume *self,
+                                                            guint          every);
 G_GNUC_INTERNAL guint           _lrg_flame_plume_get_count (LrgFlamePlume   *self);
 /* The puff that was made last but @back others: FALSE when there is none */
 G_GNUC_INTERNAL gboolean        _lrg_flame_plume_get_puff  (LrgFlamePlume   *self,
