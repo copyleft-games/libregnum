@@ -42,10 +42,15 @@ nodes:
 #+end_src
 
 #+begin_src c
-LrgGrenadeComponent *grenade = LRG_GRENADE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Grenade"), LRG_TYPE_GRENADE_COMPONENT));
-const gfloat         throw_[3] = { 12.0f, 8.0f, 0.0f };
+static void
+throw_it (LrgWorld3D *world)
+{
+	LrgEntity3D         *entity = lrg_world3d_find_by_name (world, "Grenade");
+	LrgGrenadeComponent *grenade = LRG_GRENADE_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_GRENADE_COMPONENT));
+	const gfloat         velocity[3] = { 12.0f, 8.0f, 0.0f };
 
-(void) lrg_grenade_component_throw (grenade, throw_);
+	(void) lrg_grenade_component_throw (grenade, velocity);
+}
 #+end_src
 
 Prefabs of all kinds are in =data/explosives/=.

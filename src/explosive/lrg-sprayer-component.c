@@ -1185,6 +1185,7 @@ lrg_sprayer_component_init (LrgSprayerComponent *self)
 	self->loudness = 1.0f;
 	self->drops = g_array_new (FALSE, FALSE, sizeof (Drop));
 	self->draw = _lrg_smoke_draw_new ();
+	_lrg_smoke_draw_set_as_surfaces (self->draw);
 	self->rng = lrg_dsp_rng_seed (0x7370726179ull);
 	g_weak_ref_init (&self->flow, NULL);
 	lrg_prewarm_track (LRG_PREWARMABLE (self));

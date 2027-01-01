@@ -50,9 +50,13 @@ typedef struct
 
 static void
 on_fired (LrgFirearmComponent *gun,
+          gdouble              speed,
+          gdouble              time,
           gpointer             user_data)
 {
 	(void) gun;
+	(void) speed;
+	(void) time;
 	((Screen *) user_data)->shot++;
 }
 
