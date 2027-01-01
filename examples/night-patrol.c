@@ -222,8 +222,14 @@ step_night (ExampleDrive *drive)
 				night->leg++;
 		}
 	}
-	else if (night->leg > HIDES)
-		(void) walk (night, G_N_ELEMENTS (way) - 1u, 3.0f);
+	else if (night->leg > HIDES && night->at[0] < 100.0f && walk (night, G_N_ELEMENTS (way) - 1u, 3.0f))
+	{
+		/* between the trees nobody finds him */
+		night->at[0] = 400.0f;
+		lrg_entity3d_set_position (night->who[2], night->at);
+		lrg_entity3d_set_visible (night->who[2], FALSE);
+		lrg_entity3d_set_visible (lrg_component_get_entity (LRG_COMPONENT (night->gun[2])), FALSE);
+	}
 }
 
 static void
@@ -245,11 +251,12 @@ look_night (ExampleDrive *drive,
 {
 	Night        *night = (Night *) drive->own;
 	const gdouble clock = drive->clock, since = night->begins > 0.0 ? clock - night->begins : -1.0;
-	gfloat        patrol[3], want[2][3];
+	gfloat        patrol[3], guard[3], want[2][3];
 	guint         scene, k;
 
 	lrg_entity3d_get_world_position (night->who[1], patrol);
-	scene = clock < 6.0 ? 0u : clock < 16.0 ? 1u : since < 0.0 ? (night->tracked > 0.0 && clock > night->tracked + 1.0 ? 3u : 2u) : since < 3.4 ? 4u : since < 12.5 ? 5u : since < 19.0 ? 6u : 7u;
+	lrg_entity3d_get_world_position (night->who[0], guard);
+	scene = clock < 6.0 ? 0u : clock < 16.0 ? 1u : since < 0.0 ? (night->tracked > 0.0 && clock > night->tracked + 1.0 ? 3u : 2u) : since < 3.4 ? 4u : since < 12.5 ? 5u : since < 19.0 || guard[0] < 19.5f ? 6u : 7u;
 	*fov = 42.0f;
 	switch (scene)
 	{
@@ -288,15 +295,10 @@ look_night (ExampleDrive *drive,
 		break;
 	default:
 		/* what is left: a trail into the dark, and who goes along it */
-		{
-			gfloat guard[3];
-
-			lrg_entity3d_get_world_position (night->who[0], guard);
-			if (patrol[0] > guard[0])
-				memcpy (guard, patrol, sizeof guard);
-			put (want[0], guard[0] - 2.6f, 2.1f, guard[2] + 3.6f);
-			put (want[1], guard[0] + 3.2f, 0.45f, guard[2] - 2.0f);
-		}
+		if (patrol[0] > guard[0])
+			memcpy (guard, patrol, sizeof guard);
+		put (want[0], guard[0] - 2.6f, 2.1f, guard[2] + 3.6f);
+		put (want[1], guard[0] + 3.2f, 0.45f, guard[2] - 2.0f);
 		break;
 	}
 	/* a cut from scene to scene, and calm in between */
@@ -362,7 +364,7 @@ main (int   argc,
 {
 	static const ExampleDriveShow show = {
 		"night-patrol", "Two guards, footprints in the snow, and somebody who gets away behind smoke.",
-		"night-patrol.rlevel", 72.0, sizeof (Night), open_night, step_night, look_night, write_night, check_night
+		"night-patrol.rlevel", 76.0, sizeof (Night), open_night, step_night, look_night, write_night, check_night
 	};
 
 	return example_drive_main (argc, argv, &show);
