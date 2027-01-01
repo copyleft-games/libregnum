@@ -90,7 +90,7 @@ void lrg_flame_component_set_fuel (LrgFlameComponent  *self,
  * does not shimmer and their light throws no shadows. What
  * burns, how hot it is and for how long stays the same. Flames that burn begin anew.
  *
- * Since: 0.56.1
+ * Since: 0.56.2
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_flame_component_set_detail (LrgWorld3D *world,
@@ -102,7 +102,7 @@ void lrg_flame_component_set_detail (LrgWorld3D *world,
  *
  * Returns: what lrg_flame_component_set_detail() set, or 1
  *
- * Since: 0.56.1
+ * Since: 0.56.2
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_flame_component_get_detail (LrgWorld3D *world);

@@ -64,6 +64,7 @@ typedef struct _LrgGameTemplatePrivate
     gdouble              fixed_timestep;        /* Default: 1.0/60.0 */
     gdouble              max_frame_time;        /* Default: 0.25 (4 FPS min) */
     gint                 max_updates_per_frame; /* Default: 5 */
+    gint                 steps_per_frame;       /* 0: by the clock */
     gboolean             snap_frame_delta;      /* Default: TRUE */
     gdouble              accumulator;
     gdouble              interpolation_alpha;   /* For render interpolation */
