@@ -414,6 +414,15 @@ touch (LrgGround *self,
 
 	tile->touched[z - tz * TILE] |= 1u << (x - tx * TILE);
 	tile->revision = ++self->revision;
+	/* most have all their neighbours in the same tile */
+	if (tile->sky == NULL && x - tx * TILE > 0 && x - tx * TILE < TILE - 1 && z - tz * TILE > 0 && z - tz * TILE < TILE - 1)
+	{
+		const guint32 bits = 7u << (x - tx * TILE - 1);
+
+		for (i = -1; i <= 1; i++)
+			tile->awake[z - tz * TILE + i] |= bits;
+		return;
+	}
 	for (i = 0; i < 9; i++)
 		wake (self, x + i % 3 - 1, z + i / 3 - 1);
 }
@@ -1271,6 +1280,105 @@ bear_all (LrgGround    *self,
 	return MIN (bears, enough);
 }
 
+#define GUESS_KINDS (4u)        /* soils that a guess tells apart, */
+#define GUESS_NODES (256u)      /* places at which the curve of each is worked out, */
+#define GUESS_OVER  (4.0)       /* and to how many times the mean pressure */
+
+/* What one soil bears by how far something went into it */
+typedef struct
+{
+	gdouble stiffness;
+	gdouble n;
+	gdouble far;                            /* m, where the table ends */
+	gdouble bears[GUESS_NODES + 1u];        /* Pa, at the squares of i / GUESS_NODES */
+} Curve;
+
+/* find_bearing(), read off a curve */
+static inline gdouble
+read_bearing (LrgGround   *self,
+              const Curve *curve,
+              const Below *one,
+              gdouble      by)
+{
+	const gdouble then = MAX (one->now - by, 0.02 * one->now);
+	const gdouble way = one->whole * one->whole / then - one->whole;
+	gdouble       at;
+	guint         node;
+
+	if (!(way < curve->far))
+		return find_bearing (self, one, by);
+	if (!(way > 0.0))
+		return one->borne;
+	at = sqrt (way / curve->far) * GUESS_NODES;
+	node = MIN ((guint) at, GUESS_NODES - 1u);
+	/* straight between two places */
+	at = (at * at - (gdouble) node * node) / (2.0 * node + 1.0);
+	return MAX (curve->bears[node] + at * (curve->bears[node + 1u] - curve->bears[node]), one->borne);
+}
+
+/* About how far a shape goes down until the columns bear @force, or 0 when they are of too
+ * many soils.  The power of each column at each look is what such a search costs, and it is the
+ * same curve for all columns of a soil: it is worked out at some places, closer where it
+ * begins, and read off between them. */
+static gdouble
+guess_way (LrgGround    *self,
+           const GArray *below,
+           gdouble       most,
+           gdouble       force)
+{
+	Curve              curves[GUESS_KINDS];
+	g_autofree guint8 *kind = g_new (guint8, below->len);
+	const gdouble      pressure = GUESS_OVER * force / (self->area * below->len);
+	gdouble            least = 0.0;
+	guint              n = 0;
+	guint              pass;
+	guint              i;
+	guint              k;
+
+	for (i = 0; i < below->len; i++)
+	{
+		const Below *one = &g_array_index (below, Below, i);
+
+		kind[i] = 0;
+		if (!(one->now > 0.0))
+			continue;
+		for (k = 0; k < n; k++)
+			if (curves[k].stiffness == one->stiffness && curves[k].n == one->n)
+				break;
+		kind[i] = (guint8) k;
+		if (k < n)
+			continue;
+		if (n == GUESS_KINDS || !(one->stiffness > 0.0) || !(one->n > 0.0))
+			return 0.0;
+		curves[k].stiffness = one->stiffness;
+		curves[k].n = one->n;
+		curves[k].far = find_power (self, pressure / one->stiffness, 1.0 / one->n);
+		if (!(curves[k].far > 0.0) || !isfinite (curves[k].far))
+			return 0.0;
+		n++;
+		for (pass = 0; pass <= GUESS_NODES; pass++)
+			curves[k].bears[pass] = one->stiffness * lrg_det_pow (curves[k].far * lrg_det_square ((gdouble) pass / GUESS_NODES), one->n);
+	}
+	for (pass = 0; pass < 40u && most - least > 1e-6; pass++)
+	{
+		const gdouble by = 0.5 * (least + most);
+		gdouble       bears = 0.0;
+
+		for (i = 0; i < below->len && bears < force; i++)
+		{
+			const Below *one = &g_array_index (below, Below, i);
+
+			if (by > one->gap)
+				bears += one->now > 0.0 ? one->share * self->area * read_bearing (self, &curves[kind[i]], one, by - one->gap) : force;
+		}
+		if (bears < force)
+			least = by;
+		else
+			most = by;
+	}
+	return 0.5 * (least + most);
+}
+
 /* As spread_pushed(), for columns so fine that a milligram of rounding in each of them would be
  * a tower on the last: each gets what is due up to it, less what those before it got. */
 static void
@@ -1349,6 +1457,7 @@ settle (LrgGround  *self,
 	g_autofree gint64    *comes = g_new (gint64, (gsize) wide * (gsize) deep);
 	g_autofree Column   **columns = g_new (Column *, (gsize) wide * (gsize) deep);
 	g_autofree guint8    *moved = g_new0 (guint8, (gsize) wide * (gsize) deep);
+	g_autofree guint8    *looks = g_new (guint8, (gsize) wide * (gsize) deep);
 	guint                 pass;
 	gint                  x;
 	gint                  z;
@@ -1357,16 +1466,19 @@ settle (LrgGround  *self,
 	for (z = 0; z < deep; z++)
 		for (x = 0; x < wide; x++)
 			columns[z * wide + x] = need_column (self, low[0] + x, low[1] + z);
+	/* Nothing goes from a column when neither it nor one beside it is another than the last
+	 * time: only those are looked at.  Which soil lies on top stays. */
+	memset (looks, 1, (gsize) wide * (gsize) deep);
+	for (z = 0; z < wide * deep; z++)
+	{
+		tops[z] = top_of (columns[z]);
+		steep[z] = columns[z]->n > 0 ? find_steep (self, columns[z]) * self->cell : G_MAXDOUBLE;
+		comes[z] = 0;
+	}
 	for (pass = 0; pass < SETTLES; pass++)
 	{
 		gboolean any = FALSE;
 
-		for (z = 0; z < wide * deep; z++)
-		{
-			tops[z] = top_of (columns[z]);
-			steep[z] = columns[z]->n > 0 ? find_steep (self, columns[z]) * self->cell : G_MAXDOUBLE;
-			comes[z] = 0;
-		}
 		for (z = 0; z < deep; z++)
 			for (x = 0; x < wide; x++)
 			{
@@ -1375,7 +1487,7 @@ settle (LrgGround  *self,
 				const Layer  *layer;
 				gint64        left;
 
-				if (c->n == 0)
+				if (!looks[at] || c->n == 0)
 					continue;
 				layer = &c->layers[c->n - 1u];
 				left = layer->mass / 2;
@@ -1404,6 +1516,7 @@ settle (LrgGround  *self,
 			}
 		if (!any)
 			break;
+		memset (looks, 0, (gsize) wide * (gsize) deep);
 		for (z = 0; z < wide * deep; z++)
 		{
 			Layer *layer;
@@ -1415,6 +1528,17 @@ settle (LrgGround  *self,
 			layer->thickness = (gfloat) ((gdouble) layer->thickness * (gdouble) (layer->mass + comes[z]) / (gdouble) layer->mass);
 			layer->mass += comes[z];
 			moved[z] = 1;
+			comes[z] = 0;
+			tops[z] = top_of (columns[z]);
+			looks[z] = 1;
+			if (z % wide > 0)
+				looks[z - 1] = 1;
+			if (z % wide < wide - 1)
+				looks[z + 1] = 1;
+			if (z >= wide)
+				looks[z - wide] = 1;
+			if (z < wide * (deep - 1))
+				looks[z + wide] = 1;
 		}
 	}
 	for (z = 0; z < wide * deep; z++)
@@ -1490,6 +1614,10 @@ lrg_ground_press_shape (LrgGround          *self,
 			guint         k;
 			guint         in = 0;
 
+			/* most of the square round it is not under it, however it is turned */
+			if (fabs ((ix * self->cell - x) * print.c + (iz * self->cell - z) * print.s) > half_x + self->cell ||
+			    fabs ((iz * self->cell - z) * print.c - (ix * self->cell - x) * print.s) > half_z + self->cell)
+				continue;
 			/* four looks at each */
 			for (k = 0; k < 4u; k++)
 			{
@@ -1549,9 +1677,44 @@ lrg_ground_press_shape (LrgGround          *self,
 	 * which halves the end that stays (Illinois), needs a third of the looks that halving
 	 * the way does. */
 	{
-		gdouble under_it = -force;
-		gdouble over_it = bear_all (self, below, most, 1e3 * force) - force;
-		gint    side = 0;
+		const gdouble guess = guess_way (self, below, most, force);
+		gdouble       under_it = -force;
+		gdouble       over_it = G_MAXDOUBLE;
+		gint          side = 0;
+
+		/* A guess is good when it bears a little below it and does not a little above: two
+		 * looks.  When it is not, the next ones go on from it, each four times as far. */
+		if (guess > 0.0)
+		{
+			gdouble step = 9e-6;
+			gdouble by = guess + step;
+
+			while (by > least && by < most)
+			{
+				const gdouble bears = bear_all (self, below, by, 1e3 * force) - force;
+
+				if (bears < 0.0)
+				{
+					least = by;
+					under_it = bears;
+					if (over_it < G_MAXDOUBLE)
+						break;
+					step *= 4.0;
+					by += step;
+				}
+				else
+				{
+					most = by;
+					over_it = bears;
+					if (least > 0.0)
+						break;
+					by -= by > guess ? 2.0 * step : step;
+					step *= 4.0;
+				}
+			}
+		}
+		if (over_it == G_MAXDOUBLE)
+			over_it = bear_all (self, below, most, 1e3 * force) - force;
 
 		for (i = 0; i < 40u && over_it > 0.0 && most - least > 2e-5; i++)
 		{
@@ -1882,6 +2045,17 @@ _lrg_ground_get_pressed (LrgGround            *self,
 			h[w] -= sink (self, &c, foot, pressure, 1.0, 1.0, NULL, NULL, NULL);
 	}
 	return (h[0] * (1.0 - u) + h[1] * u) * (1.0 - v) + (h[2] * (1.0 - u) + h[3] * u) * v;
+}
+
+void
+_lrg_ground_find_column (LrgGround *self,
+                         gdouble    x,
+                         gdouble    z,
+                         gint      *column,
+                         gint      *row)
+{
+	*column = nearest (self, x);
+	*row = nearest (self, z);
 }
 
 void

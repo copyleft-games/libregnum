@@ -4975,6 +4975,7 @@ typedef struct
 	gdouble low1_fps;
 	gdouble low5_fps;
 	gdouble jitter_ms;
+	gdouble work_mean_ms;
 	gdouble work_median_ms;
 	gdouble work_p99_ms;
 	gdouble work_max_ms;
@@ -5057,6 +5058,9 @@ bench_stats (const gdouble *frames,
 	out->jitter_ms = n > 2
 		? sqrt (MAX (0.0, dsq / (n - 1) - (dsum / (n - 1)) * (dsum / (n - 1))))
 		: 0.0;
+	out->work_mean_ms = 0.0;
+	for (i = 0; i < n; i++)
+		out->work_mean_ms += wsorted[i] / n;
 	out->work_median_ms = wsorted[n / 2];
 	out->work_p99_ms = wsorted[MIN (n - 1, (n * 99) / 100)];
 	out->work_max_ms = wsorted[n - 1];
@@ -5175,22 +5179,22 @@ run_scenario (GrlWindow           *window,
 		         "  fps: %.1f\n  low1_fps: %.1f\n  low5_fps: %.1f\n"
 		         "  mean_ms: %.3f\n  median_ms: %.3f\n  p95_ms: %.3f\n"
 		         "  p99_ms: %.3f\n  max_ms: %.3f\n  jitter_ms: %.3f\n"
-		         "  work_median_ms: %.3f\n  work_p99_ms: %.3f\n  work_max_ms: %.3f\n"
+		         "  work_mean_ms: %.3f\n  work_median_ms: %.3f\n  work_p99_ms: %.3f\n  work_max_ms: %.3f\n"
 		         "  frames_in_flight: %d\n  sync_wait_median_ms: %.3f\n"
 		         "  sync_wait_p99_ms: %.3f\n  sync_wait_max_ms: %.3f\n"
 		         "  latency_samples: %u\n  latency_median_ms: %.3f\n"
 		         "  latency_p99_ms: %.3f\n  latency_max_ms: %.3f\n",
 		         sc->name, n, opt_fps, st.fps, st.low1_fps, st.low5_fps,
 		         st.mean_ms, st.median_ms, st.p95_ms, st.p99_ms, st.max_ms,
-		         st.jitter_ms, st.work_median_ms, st.work_p99_ms, st.work_max_ms,
+		         st.jitter_ms, st.work_mean_ms, st.work_median_ms, st.work_p99_ms, st.work_max_ms,
 		         opt_frames_in_flight, st.sync_median_ms, st.sync_p99_ms,
 		         st.sync_max_ms, st.lat_count, st.lat_median_ms, st.lat_p99_ms,
 		         st.lat_max_ms);
 	else
 		g_print ("%-14s %8.1f fps  1%% low %8.1f  5%% low %8.1f  p99 %7.3f ms"
-		         "  max %7.3f ms  jitter %6.3f ms | work median %7.3f p99 %7.3f max %7.3f ms\n",
+		         "  max %7.3f ms  jitter %6.3f ms | work mean %7.3f median %7.3f p99 %7.3f max %7.3f ms\n",
 		         sc->name, st.fps, st.low1_fps, st.low5_fps, st.p99_ms,
-		         st.max_ms, st.jitter_ms, st.work_median_ms, st.work_p99_ms, st.work_max_ms);
+		         st.max_ms, st.jitter_ms, st.work_mean_ms, st.work_median_ms, st.work_p99_ms, st.work_max_ms);
 	if (!yaml && opt_frames_in_flight > 0)
 		g_print ("%-14s frames in flight %d: GPU wait median %7.3f p99 %7.3f max %7.3f ms\n",
 		         "", opt_frames_in_flight, st.sync_median_ms, st.sync_p99_ms, st.sync_max_ms);

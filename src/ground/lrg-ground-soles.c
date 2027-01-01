@@ -28,6 +28,17 @@ struct _LrgGroundSoles
 	LrgGround *coarse;
 	LrgGround *fine;
 	gdouble    cell;        /* of the coarse one */
+
+	/* What the coarse ground answered last.  A tile of the fine one asks the same few columns
+	 * a thousand times; it is only kept while a print is pressed, when they stay as they are. */
+	gboolean       keeps;
+	gboolean       has_tops;
+	gboolean       has_layers;
+	gint           tops_at[2];
+	gint           layers_at[2];
+	gfloat         tops[4];
+	LrgGroundLayer layers[LRG_GROUND_LAYERS];
+	guint          n_layers;
 };
 
 /* The height of the coarse ground between its columns, along the triangles that it is drawn
@@ -45,7 +56,14 @@ find_height (LrgGroundSoles *self,
 	const gdouble g = v - k;
 	gfloat        h[4];
 
-	_lrg_ground_get_tops (self->coarse, i, k, 2, 2, h);
+	if (!self->keeps || !self->has_tops || self->tops_at[0] != i || self->tops_at[1] != k)
+	{
+		_lrg_ground_get_tops (self->coarse, i, k, 2, 2, self->tops);
+		self->tops_at[0] = i;
+		self->tops_at[1] = k;
+		self->has_tops = TRUE;
+	}
+	memcpy (h, self->tops, sizeof h);
 	if (((i + k) & 1) != 0)
 	{
 		/* cut from (1, 0) to (0, 1) */
@@ -65,14 +83,22 @@ find_cover (gdouble         x,
             LrgGroundCover *out,
             gpointer        user_data)
 {
-	LrgGroundSoles *self = user_data;
-	LrgGroundLayer  layers[LRG_GROUND_LAYERS];
-	const guint     n = lrg_ground_get_layers (self->coarse, x, z, layers);
-	guint           i;
+	LrgGroundSoles       *self = user_data;
+	const LrgGroundLayer *layers = self->layers;
+	gint                  at[2];
+	guint                 i;
 
+	_lrg_ground_find_column (self->coarse, x, z, &at[0], &at[1]);
+	if (!self->keeps || !self->has_layers || self->layers_at[0] != at[0] || self->layers_at[1] != at[1])
+	{
+		self->n_layers = lrg_ground_get_layers (self->coarse, x, z, self->layers);
+		self->layers_at[0] = at[0];
+		self->layers_at[1] = at[1];
+		self->has_layers = TRUE;
+	}
 	out->surface = find_height (self, x, z);
 	out->n_layers = 0;
-	for (i = 0; i < n; i++)
+	for (i = 0; i < self->n_layers; i++)
 	{
 		if (!(layers[i].thickness > 1e-4))
 			continue;
@@ -136,7 +162,11 @@ _lrg_ground_soles_press (LrgGroundSoles     *self,
 	/* a rut has borne more than a foot weighs */
 	if (n == 0 || layers[n - 1u].borne >= force / (2.0 * half_x * half_z))
 		return 0.0;
+	self->keeps = TRUE;
+	self->has_tops = FALSE;
+	self->has_layers = FALSE;
 	deep = lrg_ground_press_shape (self->fine, x, z, half_x, half_z, turn, tilt, func, user_data, force);
+	self->keeps = FALSE;
 	if (deep > 0.0)
 		_lrg_ground_show (self->coarse, x, z, reach);
 	return deep;
