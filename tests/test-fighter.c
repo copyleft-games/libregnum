@@ -306,13 +306,14 @@ load (const gchar *switches,
 	                                        "  - name: Sun\n    transform: {rotation: [-0.9, 0.6, 0]}\n    visual: {kind: light, params: {light_type: directional, intensity: 2.0}}\n"
 	                                        "  - name: Floor\n    transform: {location: [0, -0.25, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [80, 0.25, 80]}]}\n",
 	                                        nodes, NULL);
+	g_autoptr(LrgLevel) level = NULL;
 	g_autoptr(GError)   error = NULL;
 	LrgWorld3D         *world = lrg_world3d_new ();
 
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	g_assert_true (g_file_set_contents (path, text, -1, NULL));
-	(void) lrg_level_load_world3d (path, world, &error);
+	level = lrg_level_load_world3d (path, world, &error);
 	g_assert_no_error (error);
 	g_remove (path);
 	g_rmdir (dir);
