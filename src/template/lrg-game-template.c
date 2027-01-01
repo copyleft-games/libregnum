@@ -63,6 +63,7 @@ enum
     PROP_FIXED_TIMESTEP,
     PROP_MAX_FRAME_TIME,
     PROP_MAX_UPDATES_PER_FRAME,
+    PROP_STEPS_PER_FRAME,
     PROP_SNAP_FRAME_DELTA,
     PROP_INTERPOLATE,
 
@@ -549,6 +550,8 @@ lrg_game_template_update (LrgGameTemplate *self,
     LrgGameTemplatePrivate *priv;
     LrgGameTemplateClass *klass;
     gdouble raw_delta;
+    gdouble slack;
+    gint max_updates;
 
     g_return_if_fail (LRG_IS_GAME_TEMPLATE (self));
 
@@ -556,8 +559,20 @@ lrg_game_template_update (LrgGameTemplate *self,
     klass = LRG_GAME_TEMPLATE_GET_CLASS (self);
 
     /* The host supplies the raw delta; clamp it to the configured max. */
+    max_updates = priv->max_updates_per_frame;
     raw_delta = delta;
     delta = CLAMP (raw_delta, 0.0, priv->max_frame_time);
+
+    /* Not by the clock: a frame is worth a set number of steps. The slack
+     * keeps rounding from leaving a frame one step short. */
+    slack = 0.0;
+    if (priv->steps_per_frame > 0 && priv->use_fixed_timestep)
+    {
+        raw_delta = priv->steps_per_frame * priv->fixed_timestep;
+        delta = raw_delta;
+        max_updates = G_MAXINT;
+        slack = priv->fixed_timestep * 1e-6;
+    }
 
     /* Log frame drops if configured */
     if (priv->log_frame_drops && raw_delta > priv->max_frame_time)
@@ -569,7 +584,7 @@ lrg_game_template_update (LrgGameTemplate *self,
 
     /* Snap timing noise away so a display at the step rate gets exactly
      * one fixed update per frame (see LrgGameTemplate:snap-frame-delta) */
-    if (priv->use_fixed_timestep && priv->snap_frame_delta)
+    if (priv->use_fixed_timestep && priv->snap_frame_delta && priv->steps_per_frame == 0)
         delta = lrg_game_template_snap_delta (delta, priv->fixed_timestep,
                                               priv->max_updates_per_frame);
 
@@ -628,8 +643,8 @@ lrg_game_template_update (LrgGameTemplate *self,
         priv->accumulator += delta;
         updates = 0;
 
-        while (priv->accumulator >= priv->fixed_timestep &&
-               updates < priv->max_updates_per_frame)
+        while (priv->accumulator >= priv->fixed_timestep - slack &&
+               updates < max_updates)
         {
             priv->in_state_transition = TRUE;
 
@@ -652,12 +667,12 @@ lrg_game_template_update (LrgGameTemplate *self,
 
             grl_interpolation_end_step ();
 
-            priv->accumulator -= priv->fixed_timestep;
+            priv->accumulator = MAX (0.0, priv->accumulator - priv->fixed_timestep);
             updates++;
         }
 
         /* Prevent spiral of death */
-        if (updates >= priv->max_updates_per_frame)
+        if (updates >= max_updates)
         {
             lrg_debug (LRG_LOG_DOMAIN_TEMPLATE,
                        "Spiral of death prevented: %d updates, resetting accumulator",
@@ -1126,6 +1141,9 @@ lrg_game_template_get_property (GObject    *object,
     case PROP_MAX_UPDATES_PER_FRAME:
         g_value_set_int (value, priv->max_updates_per_frame);
         break;
+    case PROP_STEPS_PER_FRAME:
+        g_value_set_int (value, priv->steps_per_frame);
+        break;
     case PROP_APP_ID:
         g_value_set_string (value, priv->app_id);
         break;
@@ -1268,6 +1286,9 @@ lrg_game_template_set_property (GObject      *object,
         break;
     case PROP_MAX_UPDATES_PER_FRAME:
         priv->max_updates_per_frame = g_value_get_int (value);
+        break;
+    case PROP_STEPS_PER_FRAME:
+        priv->steps_per_frame = g_value_get_int (value);
         break;
     case PROP_APP_ID:
         g_free (priv->app_id);
@@ -1586,6 +1607,26 @@ lrg_game_template_class_init (LrgGameTemplateClass *klass)
                           G_PARAM_READWRITE |
                           G_PARAM_STATIC_STRINGS |
                           G_PARAM_CONSTRUCT);
+
+    /**
+     * LrgGameTemplate:steps-per-frame:
+     *
+     * With a number above 0 every frame is worth exactly that many fixed
+     * steps, however long it took: the clock no longer matters, so a run
+     * without a person (a test, a self-playing game, a film) goes as fast
+     * as the machine draws and does the same on every machine. Time scale,
+     * hit stop and timers count in that time too. 0, the default, goes by
+     * the clock. Needs #LrgGameTemplate:use-fixed-timestep.
+     *
+     * Since: 0.56
+     */
+    properties[PROP_STEPS_PER_FRAME] =
+        g_param_spec_int ("steps-per-frame",
+                          "Steps Per Frame",
+                          "Fixed updates each frame is worth, 0 to go by the clock",
+                          0, 1000, 0,
+                          G_PARAM_READWRITE |
+                          G_PARAM_STATIC_STRINGS);
 
     /* Application properties */
     properties[PROP_APP_ID] =
