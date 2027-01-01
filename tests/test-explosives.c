@@ -10,6 +10,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-physics-check.h"
+
 #define DT (1.0f / 60.0f)
 
 static LrgWorld3D *
@@ -78,9 +80,9 @@ test_casing (void)
 
 	/* Gurney, worked out by hand: a ball that weighs as much as what is in it */
 	casing.mass = 1.0;
-	g_assert_cmpfloat_with_epsilon (lrg_casing_get_speed (&casing, "tnt", 1.0), 2440.0 / sqrt (1.6), 1.0);
+	physics_check ("explosives", "pieces of a ball that weighs as much as the TNT in it", "Gurney 1943 with 2440 m/s (Cooper 1996), by hand", "m/s", 2440.0 / sqrt (1.6), lrg_casing_get_speed (&casing, "tnt", 1.0), 1.0);
 	casing.shape = LRG_CASING_SHAPE_TUBE;
-	g_assert_cmpfloat_with_epsilon (lrg_casing_get_speed (&casing, "comp-b", 0.5), 2770.0 / sqrt (2.5), 1.0);
+	physics_check ("explosives", "of a tube twice as heavy as the composition B in it", "Gurney 1943 with 2770 m/s (Cooper 1996), by hand", "m/s", 2770.0 / sqrt (2.5), lrg_casing_get_speed (&casing, "comp-b", 0.5), 1.0);
 	/* more to push is slower */
 	casing.mass = 4.0;
 	g_assert_cmpfloat (lrg_casing_get_speed (&casing, "tnt", 1.0), <, 2440.0 / sqrt (1.5));
@@ -427,7 +429,8 @@ test_blowout (void)
 	g_assert_cmpfloat_with_epsilon (jet.oil, 7.9, 0.1);
 	g_assert_cmpfloat_with_epsilon (jet.speed, 0.0092 * 101.0 / (0.25 * G_PI * 0.18 * 0.18), 0.5);
 	g_assert_false (jet.choked);
-	/* Heskestad 1983, and what is told of such wells: flames of 30 to 60 m */
+	physics_check ("explosives", "flames of a well of 5000 barrels a day", "Heskestad 1983 for a narrow source, by hand", "m", 0.235 * pow (1e-3 * jet.watts, 0.4), jet.flame, 2.0);
+	/* and what is told of such wells: flames of 30 to 60 m */
 	g_assert_cmpfloat (jet.flame, >, 25.0);
 	g_assert_cmpfloat (jet.flame, <, 60.0);
 	g_assert_cmpfloat (jet.lift, <, jet.flame);

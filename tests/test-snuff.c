@@ -9,6 +9,8 @@
 #include <glib/gstdio.h>
 #include <math.h>
 
+#include "lrg-physics-check.h"
+
 #define DT (1.0f / 60.0f)
 
 /* A blast that is too small or too far off fails; more never does less. */
@@ -41,7 +43,7 @@ test_charge (void)
 	g_assert_cmpfloat (what.speed, >, what.needs_speed);
 	g_assert_cmpfloat (what.way, >, what.needs_way);
 	/* it is the wind that does it: the oxygen it takes is that of a small room */
-	g_assert_cmpfloat_with_epsilon (what.oxygen, 74.0, 0.1);
+	physics_check ("explosives", "oxygen that 100 kg of TNT lack", "C7H5N3O6 takes 21/4 O2: 168 g for 227 g", "kg", 100.0 * 168.0 / 227.1, what.oxygen, 0.2);
 	g_assert_cmpfloat (what.lacks, >, 0.0);
 	g_assert_cmpfloat (what.lacks, <=, 1.0);
 	g_assert_false (lrg_snuff_blast (&fire, 100.0, 15.0, LRG_BLAST_BURST_GROUND, &what));
