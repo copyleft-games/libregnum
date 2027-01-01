@@ -16,7 +16,7 @@
 
 The page *Fighters* of the [[file:life.org::#editor-life-panel][Life panel]] (=fight.show-page= in the palette) is about people with guns: whoever has a =fighter3d= beside a =creature3d=.
 
-#+caption: Ada is selected: red to whom they see, orange how far they shoot, green their cover behind the bricks
+#+caption: Ada is selected and runs for cover: red to whom they see, orange how far they shoot, green their cover behind the bricks
 [[file:images/fighters.png]]
 
 ** Somebody who fights
@@ -48,6 +48,9 @@ These numbers are guesses for games.
 - *Look Again* reads the level now. Else it is read when it has been still for a moment, and only when asked when that takes long.
 
 While a level is edited all of this is about two seconds after it begins, in a copy without guns: what they notice and want before a shot is fired. While it plays it is about now.
+
+#+caption: After a run of 20 s: what each of them did, and below it what happened
+[[file:images/fighters-run-latte.png]]
 
 ** In the viewport
 :PROPERTIES:

@@ -173,9 +173,7 @@ fill_facts (EditorFightView *self)
 
 		row->bar = (gfloat) one->mind.fear;
 		row->dot = editor_ramp (one->mind.fear);
-		row = editor_rows_add (self->facts, "Health", NULL, "%.0f %%", 100.0 * one->now.health);
-		row->bar = (gfloat) one->now.health;
-		row->dot = editor_ramp (1.0 - one->now.health);
+		editor_rows_add (self->facts, "Health", NULL, "%.0f %%", 100.0 * one->now.health)->dot = editor_ramp (1.0 - one->now.health);
 		if (one->view.sees)
 			(void) editor_rows_add (self->facts, "Sees", one->foe_guid, "%s, %.0f m", one->foe != NULL ? one->foe : "somebody", apart (one->now.position, one->view.foe));
 		else if (one->mind.knows)
@@ -235,7 +233,9 @@ fill_events (EditorFightView *self)
 		EditorRow        *row = editor_rows_add (self->totals, json_object_get_string_member (r, "name"), json_object_get_string_member (r, "node"), "%d rounds, %s",
 		                                         (gint) json_object_get_int_member (r, "shots"), left);
 
-		row->bar = alive ? (gfloat) health : 0.0f;
+		/* how badly they are hurt: nobody has to be told of who is well */
+		if (!alive || health < 1.0)
+			row->bar = (gfloat) (alive ? 1.0 - health : 1.0);
 		row->dot = editor_ramp (alive ? 1.0 - health : 1.0);
 	}
 	editor_rows_end (self->totals);
