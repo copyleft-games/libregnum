@@ -158,7 +158,7 @@ editor_fight_last_run (LrgEditor *editor)
  * Writing it down
  * ========================================================================== */
 
-static void tell (Run         *run,
+static void say (Run         *run,
                   gdouble      time,
                   const gchar *kind,
                   const gchar *guid,
@@ -167,7 +167,7 @@ static void tell (Run         *run,
                   ...) G_GNUC_PRINTF (6, 7);
 
 static void
-tell (Run         *run,
+say (Run         *run,
       gdouble      time,
       const gchar *kind,
       const gchar *guid,
@@ -205,9 +205,9 @@ end_burst (Fighter *one)
 	if (one->burst == 0)
 		return;
 	if (one->burst_at != NULL)
-		tell (one->run, one->burst_from, "fires", one->guid, NULL, "%s fires %u %s at %s", one->name, one->burst, one->burst == 1 ? "round" : "rounds", one->burst_at);
+		say (one->run, one->burst_from, "fires", one->guid, NULL, "%s fires %u %s at %s", one->name, one->burst, one->burst == 1 ? "round" : "rounds", one->burst_at);
 	else
-		tell (one->run, one->burst_from, "fires", one->guid, NULL, "%s fires %u %s", one->name, one->burst, one->burst == 1 ? "round" : "rounds");
+		say (one->run, one->burst_from, "fires", one->guid, NULL, "%s fires %u %s", one->name, one->burst, one->burst == 1 ? "round" : "rounds");
 	one->burst = 0;
 	g_clear_pointer (&one->burst_at, g_free);
 }
@@ -216,7 +216,7 @@ static void
 end_sore (Fighter *one)
 {
 	if (one->sore > 0.005)
-		tell (one->run, one->sore_from, "hurt", one->guid, NULL, "%s is hurt: %.0f %% of their health is left", one->name, 100.0 * one->health);
+		say (one->run, one->sore_from, "hurt", one->guid, NULL, "%s is hurt: %.0f %% of their health is left", one->name, 100.0 * one->health);
 	one->sore = 0.0;
 }
 
@@ -246,7 +246,7 @@ on_jammed (LrgFirearmComponent *gun,
 {
 	(void) gun;
 	one->jams++;
-	tell (one->run, one->run->time, "jammed", one->guid, NULL, "The gun of %s jams: %s", one->name, sp_nick (LRG_TYPE_ACTION_JAM, (gint) jam));
+	say (one->run, one->run->time, "jammed", one->guid, NULL, "The gun of %s jams: %s", one->name, sp_nick (LRG_TYPE_ACTION_JAM, (gint) jam));
 }
 
 static void
@@ -258,7 +258,7 @@ on_died (LrgCreatureComponent *creature,
 	end_burst (one);
 	one->sore = 0.0;
 	one->died = one->run->time;
-	tell (one->run, one->run->time, "died", one->guid, NULL, "%s dies: %s", one->name, cause != NULL && *cause != '\0' ? cause : "nobody knows why");
+	say (one->run, one->run->time, "died", one->guid, NULL, "%s dies: %s", one->name, cause != NULL && *cause != '\0' ? cause : "nobody knows why");
 }
 
 /* ==========================================================================
@@ -348,31 +348,31 @@ tell_does (Run                 *run,
 	switch (does)
 	{
 	case LRG_FIGHTER_DOES_HIDE:
-		tell (run, run->time, "hides", one->guid, NULL, now->view.covered ? "%s stays down behind cover: fear %.0f %%" : now->view.has_cover ? "%s runs for cover: fear %.0f %%" : "%s lies down flat, for there is no cover: fear %.0f %%",
+		say (run, run->time, "hides", one->guid, NULL, now->view.covered ? "%s stays down behind cover: fear %.0f %%" : now->view.has_cover ? "%s runs for cover: fear %.0f %%" : "%s lies down flat, for there is no cover: fear %.0f %%",
 		      one->name, 100.0 * now->mind.fear);
 		break;
 	case LRG_FIGHTER_DOES_RELOAD:
-		tell (run, run->time, "reloads", one->guid, NULL, "%s changes the magazine", one->name);
+		say (run, run->time, "reloads", one->guid, NULL, "%s changes the magazine", one->name);
 		break;
 	case LRG_FIGHTER_DOES_CLEAR:
-		tell (run, run->time, "clears", one->guid, NULL, "%s clears the jam", one->name);
+		say (run, run->time, "clears", one->guid, NULL, "%s clears the jam", one->name);
 		break;
 	case LRG_FIGHTER_DOES_FLEE:
-		tell (run, run->time, "flees", one->guid, NULL, "%s runs from a %s, %.0f m away", one->name, now->danger != NULL ? now->danger : "danger", apart (now->now.position, now->view.danger_at));
+		say (run, run->time, "flees", one->guid, NULL, "%s runs from a %s, %.0f m away", one->name, now->danger != NULL ? now->danger : "danger", apart (now->now.position, now->view.danger_at));
 		break;
 	case LRG_FIGHTER_DOES_TRACK:
-		tell (run, run->time, "tracks", one->guid, NULL, "%s follows footprints", one->name);
+		say (run, run->time, "tracks", one->guid, NULL, "%s follows footprints", one->name);
 		break;
 	case LRG_FIGHTER_DOES_SEARCH:
-		tell (run, run->time, "searches", one->guid, now->foe_guid, "%s goes to look where %s was, %.0f m away", one->name, now->foe != NULL ? now->foe : one->seen_name != NULL ? one->seen_name : "somebody", foe);
+		say (run, run->time, "searches", one->guid, now->foe_guid, "%s goes to look where %s was, %.0f m away", one->name, now->foe != NULL ? now->foe : one->seen_name != NULL ? one->seen_name : "somebody", foe);
 		break;
 	case LRG_FIGHTER_DOES_WAIT:
 		if (did == LRG_FIGHTER_DOES_SEARCH || did == LRG_FIGHTER_DOES_TRACK)
-			tell (run, run->time, "gives-up", one->guid, NULL, "%s gives up and goes back to their post", one->name);
+			say (run, run->time, "gives-up", one->guid, NULL, "%s gives up and goes back to their post", one->name);
 		break;
 	case LRG_FIGHTER_DOES_WATCH:
 		if (!now->view.sees && now->heard != NULL)
-			tell (run, run->time, "hears", one->guid, NULL, "%s hears something: %s, %.0f m away", one->name, now->heard, apart (now->now.position, now->view.heard));
+			say (run, run->time, "hears", one->guid, NULL, "%s hears something: %s, %.0f m away", one->name, now->heard, apart (now->now.position, now->view.heard));
 		break;
 	default:
 		break;
@@ -414,7 +414,7 @@ look_at (Run                 *run,
 		if (isnan (one->saw))
 			one->saw = run->time;
 		if (g_strcmp0 (one->seen_name, who) != 0 || run->time - one->seen_last > AGAIN)
-			tell (run, run->time, "sees", one->guid, now->foe_guid, "%s sees %s, %.0f m away", one->name, who, apart (now->now.position, now->view.foe));
+			say (run, run->time, "sees", one->guid, now->foe_guid, "%s sees %s, %.0f m away", one->name, who, apart (now->now.position, now->view.foe));
 		if (g_strcmp0 (one->seen_name, who) != 0)
 		{
 			g_free (one->seen_name);
@@ -426,7 +426,7 @@ look_at (Run                 *run,
 	if (now->now.action == LRG_LIFE_ACTION_FLEE)
 	{
 		if (run->time - one->panicked > AGAIN)
-			tell (run, run->time, "panics", one->guid, NULL, "%s runs away in fear of %s", one->name, now->dread != NULL ? now->dread : "something");
+			say (run, run->time, "panics", one->guid, NULL, "%s runs away in fear of %s", one->name, now->dread != NULL ? now->dread : "something");
 		one->panicked = run->time;
 		return;
 	}
@@ -539,7 +539,7 @@ arm_thrown (Run *run)
 	LrgComponent *grenade = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_GRENADE_COMPONENT) : NULL;
 
 	if (grenade != NULL && lrg_grenade_component_arm (LRG_GRENADE_COMPONENT (grenade)))
-		tell (run, run->time, "grenade", NULL, NULL, "A grenade lands");
+		say (run, run->time, "grenade", NULL, NULL, "A grenade lands");
 }
 
 static gboolean

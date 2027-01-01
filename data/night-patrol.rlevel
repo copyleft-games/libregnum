@@ -24,7 +24,7 @@ nodes:
   - name: Air
     transform: {location: [0, 6, -4]}
     components:
-      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 50, cell: 1, full-scale: 120, ears: speakers}}
+      - {type: air-sound3d, props: {size-x: 60, size-y: 14, size-z: 50, cell: 1, full-scale: 125, ears: speakers}}
   - name: Life
     components:
       - {type: life3d}
