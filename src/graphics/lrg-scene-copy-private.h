@@ -23,6 +23,7 @@ typedef struct
 	gint     w;
 	gint     h;
 	gboolean told;           /* logged that there is no depth */
+	gboolean only_depth;     /* set by who needs no colour: @color is there and has nothing in it */
 } SceneCopy;
 
 /* Copies colour and depth of the framebuffer @source, and leaves another one

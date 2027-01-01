@@ -129,6 +129,7 @@ struct _LrgFlame
 	gfloat           detail;
 	guint            steps;
 	gint               coarse;         /* pixels of the screen, each way, for one that is looked through */
+	gfloat             ahead;          /* s that the level is before the gas */
 	gpointer         draw;
 };
 

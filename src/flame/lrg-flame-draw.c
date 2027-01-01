@@ -151,7 +151,8 @@ static const gchar *march_body =
 	"    if (to <= from) return;\n"
 	"    float dt = max((to - from) / float(steps), 0.4 * cell);\n"
 	"    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + jitter);\n"
-	/* what is laid over with fewer looks can hide less of it */
+	/* Grain hides steps that are too long.  Those of coarse flames are hardly longer than a cell,
+	 * and what lays them over, with fewer looks, would leave a weave of it. */
 	"    grain = mix(0.5, grain, grainy);\n"
 	"    float c = dot(sunDir, rd);\n"
 	"    float g = 0.6;\n"
@@ -169,7 +170,9 @@ static const gchar *march_body =
 	/* finer than the cells: where it is hot the place is moved a little, by what rises */
 	"        if (detail > 0.0 && m.x > 60.0) {\n"
 	"            vec3 q = (p - vec3(0.0, time * 2.2, 0.0)) / cell;\n"
-	"            vec3 off = noise3(q * vec3(0.42, 0.24, 0.42)) * 1.1 + noise3(q * vec3(0.95, 0.55, 0.95)) * 0.55;\n"
+	"            vec3 off = noise3(q * vec3(0.42, 0.24, 0.42)) * 1.1;\n"
+	/* the finer one is lost between rays that are far apart */
+	"            if (grainy == 1.0) off += noise3(q * vec3(0.95, 0.55, 0.95)) * 0.55;\n"
 	"            uvw += detail * off * cell / boxSize;\n"
 	"            m = smooth_gas(uvw);\n"
 	"        }\n"
@@ -253,11 +256,14 @@ static const gchar *blend_source =
 	"        }\n"
 	"        if (there_is <= 1e-5) discard;\n"
 	"        float d0 = dist(texture(depthMap, fragUv).r);\n"
+	/* lrg_coarse_depth() without its divisions of whole numbers, which cards are slow at */
+	"        ivec2 full = textureSize(depthMap, 0);\n"
+	"        vec2 part = vec2(full) / scatterSize;\n"
 	"        for (int i = 0; i < 4; i++) {\n"
 	"            vec2 p = vec2(at[i % 2].x, at[i / 2].y);\n"
 	"            ivec2 c2 = clamp(ivec2(floor(p + 0.5)), ivec2(0), size - 1);\n"
 	"            float k = (i % 2 == 0 ? l.x : r.x) * (i / 2 == 0 ? l.y : r.y)\n"
-	"                      / (1e-3 + abs(dist(lrg_coarse_depth(depthMap, c2, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
+	"                      / (1e-3 + abs(dist(texelFetch(depthMap, min(ivec2((vec2(c2) + 0.5) * part + 3e-4), full - 1), 0).r) - d0) / max(d0, 1e-3)) + 1e-5;\n"
 	"            sum += near[i] * k;\n"
 	"            all += k;\n"
 	"        }\n"
@@ -447,7 +453,7 @@ lrg_flame_render (LrgFlame      *self,
 	gint               rays[4];        /* the part that is looked through, */
 	gint               over[4];        /* and that which is drawn over */
 	gfloat             jitter;
-	const gfloat       grainy = self->coarse > 2 ? 0.4f : 1.0f;
+	const gfloat       grainy = self->coarse > 2 ? 0.0f : 1.0f;
 	gfloat             length;
 	guint              before;
 	guint              k;
@@ -547,7 +553,7 @@ lrg_flame_render (LrgFlame      *self,
 		set_vec (d->march, "fireAt", at, SHADER_UNIFORM_VEC3);
 		set_vec (d->march, "fireColor", lamp, SHADER_UNIFORM_VEC3);
 	}
-	when = (gfloat) fmod (self->time, 600.0);
+	when = (gfloat) fmod (self->time + (gdouble) self->ahead, 600.0);
 	set_vec (d->march, "time", &when, SHADER_UNIFORM_FLOAT);
 	set_int (d->march, "steps", (gint) self->steps);
 	/* flames have their own light; what is only smoke lives by its shadows */

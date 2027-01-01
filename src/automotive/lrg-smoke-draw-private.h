@@ -24,6 +24,10 @@ G_GNUC_INTERNAL gboolean    _lrg_smoke_draw_prewarm (SmokeDraw       *self);
 /* The brightness of lights is read as a surface does, decoded from the screen's: so it is as dark at
  * night as all else.  Exhaust and the smoke of tires came before that and look as they did. */
 G_GNUC_INTERNAL void        _lrg_smoke_draw_set_as_surfaces (SmokeDraw *self);
+/* Whether it ends softly where it meets something, as it begins.  That costs a copy of how far
+ * all in the picture is; smoke high above the ground can do without. */
+G_GNUC_INTERNAL void _lrg_smoke_draw_set_soft (SmokeDraw *self,
+                                               gboolean   soft);
 /* How much lamps count for it, 1 as made. Below that it is also as dark as the night is: large
  * clouds far over a fire, which a glow near the road would not show. */
 G_GNUC_INTERNAL void        _lrg_smoke_draw_set_lamps (SmokeDraw     *self,

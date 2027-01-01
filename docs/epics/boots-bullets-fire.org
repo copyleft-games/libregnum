@@ -88,4 +88,4 @@ What the plan wanted and what was measured on the machine of the author, 2027-01
 | twenty on hard ground | 1 ms | 0.07 |
 | a gun that fires as fast as it can | 0.1 ms | 0.013, the step of a shot up to 0.8 |
 | a hundred bullets in the air | 0.3 ms | 0.26 |
-| a camp fire, worked out and drawn at 1080p | 4 ms of the graphics card | 5 at the lowest [[file:../modules/flame/flames.org::#flame-flames-detail][detail]], 3 of them without the light that it throws; 55 as in the film. *Not met* |
+| a camp fire, worked out and drawn at 1080p | 4 ms of the graphics card | 3.2 to 3.9 at the lowest [[file:../modules/flame/flames.org::#flame-flames-detail][detail]], 6 and 9 at the next two; 56 as fine as in the film |

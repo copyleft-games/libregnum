@@ -43,7 +43,7 @@ make (SceneCopy *self,
 		return TRUE;
 	_lrg_scene_copy_free (self);
 	self->fbo = rlLoadFramebuffer ();
-	self->color = rlLoadTexture (NULL, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+	self->color = rlLoadTexture (NULL, w, h, self->only_depth ? RL_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE : RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
 	if (self->fbo == 0 || self->color == 0)
 	{
 		_lrg_scene_copy_free (self);
@@ -87,7 +87,8 @@ _lrg_scene_copy_take (SceneCopy *self,
 	rlClearScreenBuffers ();
 	rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
 	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->fbo);
-	rlBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BIT);
+	if (!self->only_depth)
+		rlBlitFramebuffer (0, 0, w, h, 0, 0, w, h, GL_COLOR_BIT);
 	done = self->depth_format != 0 && _lrg_depth_blit (source, self->fbo, w, h);
 	if (!done && copy != NULL && get_error != NULL)
 	{

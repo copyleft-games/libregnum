@@ -67,7 +67,7 @@ typedef struct
 	gdouble            smokes;       /* kg/s of gas without a fire */
 	gdouble            empty;        /* s that nothing was */
 	gfloat             owes;         /* s that its gas has not been moved on by */
-	gboolean           waits;        /* it was left out the last time */
+	guint              waited;       /* steps that it was left out */
 	gfloat             way[3];       /* m in this step */
 	guint              n_way;
 	gfloat             gust[3];      /* m/s that a blast adds to the wind */
@@ -97,6 +97,7 @@ typedef struct
 	LrgEntity3D       *seen;         /* at 0, for what flies out of it */
 	FlameEmbers       *embers;
 	gdouble            owed_embers;
+	gfloat             embers_owe;   /* s that they have not been moved on by */
 	guint64            rng;
 	gdouble            next_roar;    /* s of the level */
 	guint              roars;
@@ -380,7 +381,9 @@ make_box (FlameLevel   *self,
 		cell = (gfloat) CLAMP (MIN (wide / 12.0, MAX (height / 40.0, (gdouble) thin / 2.0)), 0.012, 0.6);
 		cell = MAX (cell, (gfloat) cbrt (cells / MOST_CELLS));
 	}
-	cell /= self->detail;
+	/* Coarser for less detail, but what is fewer than five cells across hardly glows: in each
+	 * of them is more air than flame. */
+	cell = MAX (cell, MIN (cell / self->detail, (gfloat) wide / 5.0f));
 	corner[1] -= 1.5f * cell;
 	box = g_new0 (FlameBox, 1);
 	box->flame = lrg_flame_new (corner, size, cell, self->compute, &error);
@@ -822,11 +825,13 @@ shine (FlameLevel *self,
 	{
 		gfloat range = (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0);
 
-		/* the same for how far it reaches: as far as it did, unless that is a lot off */
-		if (self->detail <= SECOND_BELOW)
+		/* The same for how far it reaches, as long as it throws shadows: as far as it did, until
+		 * that is a sixth off.  A little too far as often as too near, or the level would be
+		 * brighter for who plays with less detail. */
+		if (self->detail <= SECOND_BELOW && self->detail > PLAIN_BELOW)
 		{
-			if (range > box->range || range < 0.6f * box->range)
-				box->range = MIN (1.25f * range, 120.0f);
+			if (fabsf (range - box->range) > 0.16f * range)
+				box->range = range;
 			range = box->range;
 		}
 		lrg_light_component_set_range (box->light, range);
@@ -899,7 +904,14 @@ crackle (FlameLevel   *self,
 		for (; box->owed_embers >= 1.0 && box->n_burners > 0; box->owed_embers -= 1.0)
 			_lrg_flame_embers_throw (box->embers, box->spots[(guint) (lrg_dsp_rng_unit (&box->rng) * 0.999 * box->n_burners)], (gfloat) MAX (kilowatts, 1.0),
 			                         box->low[1] + 1.5f * box->cell, 1u);
-		_lrg_flame_embers_step (box->embers, wind, box->middle, dt);
+		/* with the gas: each step is three new meshes for the card.  The streaks are as long as
+		 * the time that they were on the way. */
+		box->embers_owe += dt;
+		if (!(box->owes > 0.0f))
+		{
+			_lrg_flame_embers_step (box->embers, wind, box->middle, box->embers_owe);
+			box->embers_owe = 0.0f;
+		}
 	}
 	/* a piece every quarter of a second, each in and out softly */
 	if (box->loud > 0.0f && box->now > 0.0)
@@ -960,7 +972,7 @@ fume (FlameLevel          *self,
 		lrg_entity3d_add_component (self->sky, LRG_COMPONENT (self->plume));
 		lrg_world3d_add_entity (self->world, self->sky);
 	}
-	_lrg_flame_plume_set_every (self->plume, self->detail > SECOND_BELOW ? 1u : self->detail > PLAIN_BELOW ? 2u : 3u);
+	_lrg_flame_plume_set_every (self->plume, self->detail > SECOND_BELOW ? 1u : self->detail > PLAIN_BELOW ? 2u : 4u);
 	_lrg_flame_plume_give (self->plume, box->number, &out, dt);
 }
 
@@ -1229,16 +1241,19 @@ _lrg_flame_level_step (FlameLevel *self,
 			box->age += dt;
 			look (self, box->flame, 1.0f + 14.0f * expf (-box->age / 0.035f));
 		}
-		/* coarse gas goes on in every second step, by both of them */
+		/* coarse gas goes on in every second step or, where it goes less than a cell in that
+		 * time, in every third, by all of them */
 		box->owes += dt;
-		if (self->detail > SECOND_BELOW || box->waits || box->owes > 0.05f)
+		if (box->waited >= (self->detail > SECOND_BELOW ? 0u : self->detail > PLAIN_BELOW ? 1u : 2u) || box->owes > 0.06f)
 		{
 			lrg_flame_step (box->flame, box->owes);
 			box->owes = 0.0f;
-			box->waits = FALSE;
+			box->waited = 0;
 		}
 		else
-			box->waits = TRUE;
+			box->waited++;
+		/* what is finer than the cells does not wait */
+		box->flame->ahead = box->owes;
 		shine (self, box, dt);
 		crackle (self, box, wind, dt);
 		smoke_out (self, box, flow, wind, dt);
