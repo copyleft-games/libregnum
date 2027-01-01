@@ -381,7 +381,9 @@ make_box (FlameLevel   *self,
 		cell = (gfloat) CLAMP (MIN (wide / 12.0, MAX (height / 40.0, (gdouble) thin / 2.0)), 0.012, 0.6);
 		cell = MAX (cell, (gfloat) cbrt (cells / MOST_CELLS));
 	}
-	cell /= self->detail;
+	/* Coarser for less detail, but what is fewer than five cells across hardly glows: in each
+	 * of them is more air than flame. */
+	cell = MAX (cell, MIN (cell / self->detail, (gfloat) wide / 5.0f));
 	corner[1] -= 1.5f * cell;
 	box = g_new0 (FlameBox, 1);
 	box->flame = lrg_flame_new (corner, size, cell, self->compute, &error);

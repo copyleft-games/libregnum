@@ -357,7 +357,8 @@ test_detail (void)
 			bright[k] = count_bright (picture, mean[k]);
 		}
 		g_test_message ("detail %.2f: cells of %.0f mm, %.1f kW, %u bright places", (gdouble) details[k], 1e3 * (gdouble) cells[k], 1e-3 * watts[k], bright[k]);
-		g_assert_cmpfloat_with_epsilon (cells[k], 0.03f / details[k], 1e-4f);
+		/* but no larger than a fifth of the fire */
+		g_assert_cmpfloat_with_epsilon (cells[k], MIN (0.03f / details[k], 0.36f / 5.0f), 1e-4f);
 		/* no more than it gets to burn, and most of that; red over green over blue as ever */
 		g_assert_cmpfloat (watts[k], >, 0.6 * 60000.0);
 		g_assert_cmpfloat (watts[k], <, 1.3 * 60000.0);

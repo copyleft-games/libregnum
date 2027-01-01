@@ -175,7 +175,7 @@ The means of half a minute; a tenth to a third low above the flames.
 | 0.35 | three times | in every second step | 4 x 4 | 36 | coarser | yes |
 | 0.25 | four times | in every third step | 4 x 4 | 36 | no | no |
 
-From 0.6 down the lamp of a fire moves ten times a second instead of in each step. A level renderer that may keep shadows then draws them less often:
+Cells never get larger than a fifth of the fire is wide, or nothing of it would glow: small fires, which cost little, stay finer. From 0.6 down the lamp of a fire moves ten times a second instead of in each step. A level renderer that may keep shadows then draws them less often:
 
 #+begin_src c
 static void
@@ -195,7 +195,7 @@ What the camp fire of [[file:../../examples/campfire.org][the example]] costs th
 | 1 | 56 |
 | 0.5 | 8.6 |
 | 0.35 | 6.1 |
-| 0.25 | 3.5 to 3.9 |
+| 0.25 | 3.2 to 3.9 |
 
 Of the last, 2 are the light that it throws on the level (=shine= 0 is without it).
 
