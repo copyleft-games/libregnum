@@ -169,7 +169,9 @@ static const gchar *march_body =
 	/* finer than the cells: where it is hot the place is moved a little, by what rises */
 	"        if (detail > 0.0 && m.x > 60.0) {\n"
 	"            vec3 q = (p - vec3(0.0, time * 2.2, 0.0)) / cell;\n"
-	"            vec3 off = noise3(q * vec3(0.42, 0.24, 0.42)) * 1.1 + noise3(q * vec3(0.95, 0.55, 0.95)) * 0.55;\n"
+	"            vec3 off = noise3(q * vec3(0.42, 0.24, 0.42)) * 1.1;\n"
+	/* the finer one is lost between rays that are far apart */
+	"            if (grainy == 1.0) off += noise3(q * vec3(0.95, 0.55, 0.95)) * 0.55;\n"
 	"            uvw += detail * off * cell / boxSize;\n"
 	"            m = smooth_gas(uvw);\n"
 	"        }\n"
