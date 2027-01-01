@@ -151,7 +151,8 @@ static const gchar *march_body =
 	"    if (to <= from) return;\n"
 	"    float dt = max((to - from) / float(steps), 0.4 * cell);\n"
 	"    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + jitter);\n"
-	/* what is laid over with fewer looks can hide less of it */
+	/* Grain hides steps that are too long.  Those of coarse flames are hardly longer than a cell,
+	 * and what lays them over, with fewer looks, would leave a weave of it. */
 	"    grain = mix(0.5, grain, grainy);\n"
 	"    float c = dot(sunDir, rd);\n"
 	"    float g = 0.6;\n"
@@ -452,7 +453,7 @@ lrg_flame_render (LrgFlame      *self,
 	gint               rays[4];        /* the part that is looked through, */
 	gint               over[4];        /* and that which is drawn over */
 	gfloat             jitter;
-	const gfloat       grainy = self->coarse > 2 ? 0.4f : 1.0f;
+	const gfloat       grainy = self->coarse > 2 ? 0.0f : 1.0f;
 	gfloat             length;
 	guint              before;
 	guint              k;

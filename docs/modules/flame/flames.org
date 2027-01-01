@@ -168,7 +168,7 @@ The means of half a minute; a tenth to a third low above the flames.
 :END:
 =lrg_flame_component_set_detail (world, detail)= says how fine all fires of a level are worked out and drawn. It is a setting for who plays, like the resolution of shadows: what burns, how hot and how long stays the same, and everybody in a game may have another one. Fires that burn begin anew when it changes.
 
-| Detail | Cells | Gas goes on | One ray for | Looks along it | Air over them shimmers | Shadows by their light |
+| Detail | Cells | Gas and embers go on | One ray for | Looks along it | Air over them shimmers | Shadows by their light |
 |--------+-------+-------------+-------------+----------------+------------------------+------------------------|
 | 1, as it begins | as they are set | in each step | 2 x 2 pixels | 96 | yes | yes |
 | 0.5 | twice as large | in every second step | 4 x 4 | 48 | coarser | yes |
@@ -188,16 +188,16 @@ set_up_fires (LrgWorld3D         *world,
 }
 #+end_src
 
-What the camp fire of [[file:../../examples/campfire.org][the example]] costs the graphics card at 1920x1080, from three metres away, in the mean of 200 pictures (Intel Iris Xe at its full 1450 MHz, the same level with and without the fire in turns, 2027-01-01). The level without it takes 35 ms there.
+What the camp fire of [[file:../../examples/campfire.org][the example]] costs the graphics card at 1920x1080 from three metres away, with its light on the level, its embers and its smoke (Intel Iris Xe at its full 1450 MHz; the level with and without the fire in turns, the mean of 400 to 800 pictures, 2027-01-01). The level without it takes 35 ms there.
 
 | Detail | ms a picture |
 |--------+--------------|
-| 1 | 55 |
-| 0.5 | 8 |
-| 0.35 | 6 |
-| 0.25 | 5; 3 without the light that it throws on the level (=shine= 0) |
+| 1 | 56 |
+| 0.5 | 8.6 |
+| 0.35 | 6.1 |
+| 0.25 | 3.5 to 3.9 |
 
-[[file:../../epics/boots-bullets-fire.org::#boots-budgets][The plan]] wanted 4.
+Of the last, 2 are the light that it throws on the level (=shine= 0 is without it).
 
 ** What it does not do
 :PROPERTIES:
