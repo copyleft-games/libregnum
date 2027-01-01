@@ -205,6 +205,8 @@ See the [[file:quickstart.org][Quickstart Guide]] for more detailed examples.
 - *[[file:examples/armor-test.org][Vests and Plates]]* - Aramid, hard steel and ceramic against what gets worse, with gelatine behind (0.53)
 - *[[file:examples/campfire.org][Camp Fire]]* - Burning gas in a wind that rises, turns and drops (0.54)
 - *[[file:examples/house-fire.org][House Fire]]* - A sofa, a window, a flashover: nothing of it is scripted (0.54)
+- *[[file:examples/smoke-screen.org][Smoke Screen]]* - A belt-fed gun punches holes in smoke that one sees through, and a hand grenade opens a clearing (0.55)
+- *[[file:examples/oil-well.org][An Oil Well on Fire]]* - 401 MW, water on the steel, and a wheelbarrow of TNT that puts it out (0.55)
 - *[[file:examples/water-and-sand.org][Water and Sand]]* - Bullets that break in water, a pistol under water, and craters in sand (0.53)
 - *[[file:examples/offroad-run.org][Off the Road]]* - A 4x4 digs itself in on hard tires, and gets through mud and snow on soft ones (0.47)
 - *[[file:examples/bulldozer.org][A Bulldozer Cuts a Slot]]* - Three passes with a blade: a slot, a heap, and the force that it takes (0.47)

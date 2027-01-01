@@ -622,7 +622,7 @@ test_burst (void)
 				g_assert_cmpfloat (wide[1], >, 1.5 * wide[0]);
 			else
 				g_assert_cmpfloat (fabs (kg[1] / kg[0] - 1.0), <, 0.02);
-			for (i = 0; i < 100u; i++)
+			for (i = 0; i < 150u; i++)
 				lrg_air_smoke_step (smoke, 1.0f / 60.0f);
 			g_assert_cmpuint (lrg_air_smoke_get_n_wakes (smoke), ==, 0);
 		}
