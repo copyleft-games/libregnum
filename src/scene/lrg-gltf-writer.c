@@ -22,6 +22,7 @@
 #include "lrg-gltf-writer.h"
 #include "lrg-export-files-private.h"
 #include "../lrg-enums.h"
+#include "../lrg-glib-compat-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 #include "../ecs/lrg-component.h"

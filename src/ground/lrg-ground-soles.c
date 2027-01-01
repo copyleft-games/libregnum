@@ -18,6 +18,7 @@
 #include "../core/lrg-detmath-private.h"
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
+#include "../lrg-glib-compat-private.h"
 #include "lrg-ground-private.h"
 #include "lrg-ground-soles-private.h"
 
