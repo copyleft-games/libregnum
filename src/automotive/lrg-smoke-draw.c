@@ -35,6 +35,7 @@ struct _SmokeDraw
 {
 	gfloat    reach;
 	gfloat    lamps;              /* how much they count, less 1: 0 as made */
+	gboolean        as_surfaces;   /* light is read as the shaders of surfaces read it */
 	GArray   *puffs;
 	guint64   clouds;             /* that there were */
 	guint64   ready;              /* the cloud in the buffer */
@@ -176,6 +177,12 @@ _lrg_smoke_draw_set_lamps (SmokeDraw *self,
 	self->lamps = lamps - 1.0f;
 }
 
+void
+_lrg_smoke_draw_set_as_surfaces (SmokeDraw *self)
+{
+	self->as_surfaces = TRUE;
+}
+
 /* Lamps near it.  The sun is seen to for each pixel. */
 static void
 light_puff (GPtrArray    *lights,
@@ -264,6 +271,8 @@ make_ready (SmokeDraw    *self,
 			puff->thick = puff->radius = 0.0f;
 		else
 			light_puff (lights, ambient, 1.0f + self->lamps, puff);
+		for (k = 0; self->as_surfaces && puff->thick > 0.0f && k < 3; k++)
+			puff->light[k] = powf (MAX (puff->light[k], 0.0f), 2.2f);
 	}
 	for (i = 0; i < cloud->n_groups; i++)
 		qsort (&g_array_index (self->puffs, SmokePuff, cloud->groups[i].first), cloud->groups[i].n, sizeof (SmokePuff), by_distance);
@@ -315,6 +324,8 @@ draw_smoke (const LrgRenderItem *item,
 		{
 			sun[k] = is->direction[k];
 			bright[k] = is->intensity * is->color[k];
+			if (self->as_surfaces)
+				bright[k] = powf (MAX (bright[k], 0.0f), 2.2f);
 		}
 		break;
 	}

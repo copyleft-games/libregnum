@@ -12,7 +12,7 @@
 
 #include "lrg-smoke-threads-private.h"
 
-#define LASTS 1.6f      /* s */
+#define LASTS 2.3f         /* s, a guess: films show such holes for one to three */
 
 GArray *
 _lrg_smoke_threads_new (void)
@@ -114,8 +114,8 @@ _lrg_smoke_threads_upload (GArray       *self,
 			a[i][k] = one->from[k] + (shift != NULL ? shift[k] : 0.0f);
 			b[i][k] = one->to[k] + (shift != NULL ? shift[k] : 0.0f);
 		}
-		a[i][3] = 7.0f * one->radius + 0.15f * sqrtf (one->age);
-		b[i][3] = 0.95f * left * left;
+		a[i][3] = 9.0f * one->radius + 0.17f * sqrtf (one->age);
+		b[i][3] = 0.97f * MIN (1.6f * left, 1.0f);
 		c[i][0] = 0.004f + 0.07f * one->age;
 		c[i][1] = 1.7f * one->seed + 1.5f * one->age;
 		c[i][2] = c[i][3] = 0.0f;

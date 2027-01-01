@@ -36,9 +36,12 @@
 
 #define FLAME_LOG_DOMAIN "Libregnum-Flame"
 #define MOST_BOXES   6u
-/* m that a charge clears of smoke, by the root of its kilograms.  Set by how it should look, 3.2 m
+/* m that a charge clears of smoke, by the root of its kilograms.  Set by how it should look, 3.5 m
  * for a hand grenade: its gas alone would push the smoke 1.3 m away.  Nothing published was found. */
-#define CLEARS (5.5f)
+#define CLEARS (6.0f)
+/* and of the smoke that was there a blast leaves so much; the rest is stirred into so much air that
+ * one sees through it.  By its look as well: with all of it a shell would hide the hole. */
+#define KEEPS (0.08f)
 #define MOST_BURSTS  4u          /* balls of fire besides them */
 #define MOST_CELLS   450000.0    /* of one box, unless somebody asks for finer ones */
 #define EMPTY_FOR    6.0         /* s that a box is kept when nothing in it burns any more */
@@ -493,7 +496,7 @@ _lrg_flame_level_burst (FlameLevel   *self,
 				off += beside * beside;
 			}
 			if (off < hole * hole)
-				lrg_flame_clear (box->flame, at, hole, 0.035f * hole);
+				lrg_flame_clear (box->flame, at, hole, 0.035f * hole, KEEPS);
 			continue;
 		}
 		/* less than a tenth of a metre is not seen; the gas goes that far, but slower than it did:

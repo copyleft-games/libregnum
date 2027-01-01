@@ -205,6 +205,7 @@ _lrg_flame_plume_init (LrgFlamePlume *self)
 	self->puffs = g_array_new (FALSE, FALSE, sizeof (Puff));
 	self->draw = _lrg_smoke_draw_new ();
 	_lrg_smoke_draw_set_lamps (self->draw, 0.12f);
+	_lrg_smoke_draw_set_as_surfaces (self->draw);
 	self->rng = 0x706c756d65ull;
 }
 

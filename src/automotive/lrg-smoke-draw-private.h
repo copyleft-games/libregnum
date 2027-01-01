@@ -21,6 +21,9 @@ G_GNUC_INTERNAL SmokeDraw * _lrg_smoke_draw_new     (void);
 /* On the thread of the window, if there is one. */
 G_GNUC_INTERNAL void        _lrg_smoke_draw_free    (SmokeDraw       *self);
 G_GNUC_INTERNAL gboolean    _lrg_smoke_draw_prewarm (SmokeDraw       *self);
+/* The brightness of lights is read as a surface does, decoded from the screen's: so it is as dark at
+ * night as all else.  Exhaust and the smoke of tires came before that and look as they did. */
+G_GNUC_INTERNAL void        _lrg_smoke_draw_set_as_surfaces (SmokeDraw *self);
 /* How much lamps count for it, 1 as made. Below that it is also as dark as the night is: large
  * clouds far over a fire, which a glow near the road would not show. */
 G_GNUC_INTERNAL void        _lrg_smoke_draw_set_lamps (SmokeDraw     *self,
