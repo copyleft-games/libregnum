@@ -160,14 +160,14 @@ set_rounded (JsonObject  *o,
 		json_object_set_double_member (o, key, round (v * parts) / parts);
 }
 
-static void tell (Run         *run,
+static void say (Run         *run,
                   const gchar *kind,
                   const gchar *guid,
                   const gchar *format,
                   ...) G_GNUC_PRINTF (4, 5);
 
 static void
-tell (Run         *run,
+say (Run         *run,
       const gchar *kind,
       const gchar *guid,
       const gchar *format,
@@ -241,7 +241,7 @@ on_exploded (LrgAirChargeComponent *charge,
 		return;
 	thing->off = run->time;
 	thing->tnt = tnt;
-	tell (run, "exploded", thing->guid, "%s goes off, worth %s of TNT", thing->name, much);
+	say (run, "exploded", thing->guid, "%s goes off, worth %s of TNT", thing->name, much);
 	/* it says so when it is done with the fires, but it was the first of all that */
 	if (json_array_get_length (run->events) > run->told + 1u)
 	{
@@ -273,7 +273,7 @@ on_goes_off (LrgGrenadeComponent *grenade,
 	g_object_get (grenade, "kind", &kind, NULL);
 	/* one with a charge is told of when that explodes */
 	if ((guint) kind < G_N_ELEMENTS (does) && does[kind] != NULL)
-		tell (run, "goes-off", thing->guid, "%s %s", thing->name, does[kind]);
+		say (run, "goes-off", thing->guid, "%s %s", thing->name, does[kind]);
 }
 
 static void
@@ -283,7 +283,7 @@ on_ended (LrgSmokeComponent *smoke,
 	Thing *thing = find (run->things, smoke);
 
 	if (thing != NULL)
-		tell (run, "ended", thing->guid, "%s gives no more smoke", thing->name);
+		say (run, "ended", thing->guid, "%s gives no more smoke", thing->name);
 }
 
 static void
@@ -296,7 +296,7 @@ on_broke (LrgAirPaneComponent *part,
 	if (pane == NULL)
 		return;
 	pane->broke = run->time;
-	tell (run, "broke", pane->guid, "%s breaks at %.1f kPa", pane->name, 1e-3 * fabs (pressure));
+	say (run, "broke", pane->guid, "%s breaks at %.1f kPa", pane->name, 1e-3 * fabs (pressure));
 }
 
 static void
@@ -311,11 +311,11 @@ burn_again (Run      *run,
 	if (isnan (fire->out))
 	{
 		fire->caught = run->time;
-		tell (run, "caught", fire->guid, "%s burns", fire->name);
+		say (run, "caught", fire->guid, "%s burns", fire->name);
 		return;
 	}
 	fire->again = run->time;
-	tell (run, "again", fire->guid, by_steel ? "The hot steel of %s lights it again" : "%s burns again", fire->name);
+	say (run, "again", fire->guid, by_steel ? "The hot steel of %s lights it again" : "%s burns again", fire->name);
 }
 
 static void
@@ -345,12 +345,12 @@ on_out (LrgFlameComponent *flame,
 	/* put_out() makes it cold; what has no air glows on */
 	if (burnt || lrg_flame_component_get_phase (flame) == LRG_BURN_PHASE_STARVED)
 	{
-		tell (run, burnt ? "burnt-out" : "starved", fire->guid, burnt ? "%s is burnt out" : "%s has no air left for flames", fire->name);
+		say (run, burnt ? "burnt-out" : "starved", fire->guid, burnt ? "%s is burnt out" : "%s has no air left for flames", fire->name);
 		return;
 	}
 	fire->out = run->time;
 	fire->again = NAN;
-	tell (run, "out", fire->guid, "%s is blown out", fire->name);
+	say (run, "out", fire->guid, "%s is blown out", fire->name);
 }
 
 static void
@@ -363,7 +363,7 @@ on_well_out (LrgBlowoutComponent *well,
 		return;
 	fire->out = run->time;
 	fire->again = NAN;
-	tell (run, "out", fire->guid, "%s is blown out, and gushes on", fire->name);
+	say (run, "out", fire->guid, "%s is blown out, and gushes on", fire->name);
 }
 
 static void
@@ -546,9 +546,9 @@ look (Run *run)
 		if (isnan (panel->first))
 			panel->first = run->time;
 		if (panel->now == 1)
-			tell (run, "struck", panel->guid, panel->now_through > 0 ? "%s is struck and broken through" : "%s is struck and holds", panel->name);
+			say (run, "struck", panel->guid, panel->now_through > 0 ? "%s is struck and broken through" : "%s is struck and holds", panel->name);
 		else
-			tell (run, "struck", panel->guid, "%s is struck %u times, %u of them go through", panel->name, panel->now, panel->now_through);
+			say (run, "struck", panel->guid, "%s is struck %u times, %u of them go through", panel->name, panel->now, panel->now_through);
 		panel->hits += panel->now;
 		panel->through += panel->now_through;
 		panel->now = panel->now_through = 0;
@@ -556,7 +556,7 @@ look (Run *run)
 	if (run->debris_now > 0)
 	{
 		run->debris += run->debris_now;
-		tell (run, "debris", NULL, run->debris_now == 1 ? "%u piece comes off what is destructible" : "%u pieces come off what is destructible", run->debris_now);
+		say (run, "debris", NULL, run->debris_now == 1 ? "%u piece comes off what is destructible" : "%u pieces come off what is destructible", run->debris_now);
 		run->debris_now = 0;
 	}
 	for (i = 0; i < run->bodies->len; i++)
@@ -578,7 +578,7 @@ look (Run *run)
 		if (isnan (body->thrown) && change > THROWS * THROWS && speed > before && speed > THROWN * THROWN)
 		{
 			body->thrown = run->time;
-			tell (run, "thrown", body->guid, "%s is thrown with %.1f m/s", body->name, (gdouble) sqrtf (speed));
+			say (run, "thrown", body->guid, "%s is thrown with %.1f m/s", body->name, (gdouble) sqrtf (speed));
 		}
 		if (!isnan (body->thrown))
 			body->fastest = MAX (body->fastest, (gdouble) sqrtf (speed));
@@ -602,7 +602,7 @@ go_on (Run *run)
 	cells = bang ? lrg_fire_component_find (run->world) : NULL;
 	left = cells != NULL ? lrg_fire_system_get_burning_count (cells) : burnt;
 	if (left < burnt)
-		tell (run, "cells", NULL, "%u of %u burning cells go out", burnt - left, burnt);
+		say (run, "cells", NULL, "%u of %u burning cells go out", burnt - left, burnt);
 }
 
 static gboolean
@@ -623,7 +623,7 @@ set_off (Run     *run,
 		else
 			(void) lrg_grenade_component_arm (LRG_GRENADE_COMPONENT (part));
 		g_object_get (part, "fuse", &fuse, NULL);
-		tell (run, "armed", run->what, run->throws ? "%s is thrown, its fuse burns for %.1f s" : "The fuse of %s burns for %.1f s", thing != NULL ? thing->name : "It", fuse);
+		say (run, "armed", run->what, run->throws ? "%s is thrown, its fuse burns for %.1f s" : "The fuse of %s burns for %.1f s", thing != NULL ? thing->name : "It", fuse);
 		return TRUE;
 	}
 	if (entity != NULL && (part = lrg_entity3d_get_component (entity, LRG_TYPE_AIR_CHARGE_COMPONENT)) != NULL)
@@ -638,7 +638,7 @@ set_off (Run     *run,
 		lrg_smoke_component_start (LRG_SMOKE_COMPONENT (part));
 		if (thing != NULL)
 			thing->off = run->time;
-		tell (run, "goes-off", run->what, "%s gives off smoke", thing != NULL ? thing->name : "It");
+		say (run, "goes-off", run->what, "%s gives off smoke", thing != NULL ? thing->name : "It");
 		return TRUE;
 	}
 	if (entity != NULL && (part = lrg_entity3d_get_component (entity, LRG_TYPE_BLOWOUT_COMPONENT)) != NULL)
