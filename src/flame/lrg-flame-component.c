@@ -1147,6 +1147,25 @@ lrg_flame_component_set_fuel (LrgFlameComponent  *self,
 }
 
 void
+lrg_flame_component_set_detail (LrgWorld3D *world,
+                                gfloat      detail)
+{
+	g_return_if_fail (LRG_IS_WORLD3D (world));
+	g_return_if_fail (isfinite (detail));
+	_lrg_flame_level_set_detail (_lrg_flame_level_of (world, TRUE), detail);
+}
+
+gfloat
+lrg_flame_component_get_detail (LrgWorld3D *world)
+{
+	FlameLevel *level;
+
+	g_return_val_if_fail (LRG_IS_WORLD3D (world), 1.0f);
+	level = _lrg_flame_level_of (world, FALSE);
+	return level != NULL ? _lrg_flame_level_get_detail (level) : 1.0f;
+}
+
+void
 lrg_flame_component_set_offline (LrgWorld3D *world,
                                  gboolean    offline)
 {

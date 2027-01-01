@@ -805,6 +805,52 @@ find_stamp (gdouble   along,
 }
 
 /* What is pressed has the shape of what pressed it, bears the force, and loses nothing. */
+/* Prints over and beside each other, as somebody leaves who turns round: what a change of how it
+ * is worked out must not change.  The numbers are those of a search that goes on until it has each depth to
+ * 0.02 mm, without a guess to begin with. */
+static void
+test_shape_walk (void)
+{
+	static const struct { LrgGroundSoilKind kind; gdouble first; gdouble deep; gdouble height; } was[] = {
+		{ LRG_GROUND_SOIL_SAND, 0.0166738, 0.2344167, 0.0193381 },
+		{ LRG_GROUND_SOIL_LOAM, 0.0019792, 0.1008311, 0.0093006 },
+		{ LRG_GROUND_SOIL_SNOW, 0.1572112, 2.4283623, 0.1586901 },
+	};
+	guint k;
+
+	for (k = 0; k < G_N_ELEMENTS (was); k++)
+	{
+		g_autoptr(LrgGround) ground = lrg_ground_new (0.005);
+		LrgGroundSoil        soil;
+		gdouble              deep = 0.0, height = 0.0;
+		guint                asked = 0, i;
+		gint                 x, z;
+
+		lrg_ground_soil_init (&soil, was[k].kind);
+		g_assert_true (lrg_ground_add_soil (ground, &soil, NULL, NULL));
+		lrg_ground_set_cover_func (ground, cover_deep, NULL, NULL);
+		for (i = 0; i < 12u; i++)
+		{
+			const gdouble one = lrg_ground_press_shape (ground, 0.13 * (i % 4u), 0.04 * (i / 4u), 0.11, 0.06, 0.4 * i, 0.02 * (i % 3u), find_stamp, &asked, 300.0 + 40.0 * i);
+
+			if (i == 0)
+				g_assert_cmpfloat_with_epsilon (one, was[k].first, 2e-5);
+			deep += one;
+		}
+		for (z = -20; z < 40; z++)
+			for (x = -20; x < 100; x++)
+				height += fabs (lrg_ground_get_height (ground, 0.005 * x, 0.005 * z));
+		height /= 60.0 * 120.0;
+		g_assert_true (lrg_ground_balances (ground));
+		g_test_message ("soil %u: %.9f m down in all, %.9f m from flat in the mean", was[k].kind, deep, height);
+		/* Each is found to 0.02 mm, but it lies on those before it: where they gave a little
+		 * more or less it goes some tenths of a millimetre further or not so far, in deep snow
+		 * one or two whole ones. */
+		g_assert_cmpfloat_with_epsilon (deep, was[k].deep, 12.0 * 1e-4 + 1e-2 * was[k].deep);
+		g_assert_cmpfloat_with_epsilon (height, was[k].height, 1e-4 + 5e-3 * was[k].height);
+	}
+}
+
 static void
 test_shape (void)
 {
@@ -884,6 +930,7 @@ main (int    argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/ground/soils", test_soils);
 	g_test_add_func ("/ground/shape", test_shape);
+	g_test_add_func ("/ground/shape-walk", test_shape_walk);
 	g_test_add_func ("/ground/tilted", test_tilted);
 	g_test_add_func ("/ground/natural", test_natural);
 	g_test_add_func ("/ground/press", test_press);

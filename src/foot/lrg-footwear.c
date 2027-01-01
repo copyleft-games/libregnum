@@ -603,16 +603,19 @@ lrg_footwear_get_friction (LrgFootwear *self,
 	return friction;
 }
 
-/* what soil bears of the sole when its lowest part is @sunk below the ground, N */
+/* What soil bears of the sole when its lowest part is @sunk below the ground, N; @slope: gets
+ * how much more that is for each metre further. */
 static gdouble
 find_bearing (LrgFootwear         *self,
               gdouble              depth,
               const LrgGroundSoil *soil,
-              gdouble              sunk)
+              gdouble              sunk,
+              gdouble             *slope)
 {
 	const gdouble stiffness = soil->k_c / self->spec.width + soil->k_phi;
 	const gdouble lugs = find_lugs (self, depth);
 	gdouble       sum = 0.0;
+	gdouble       more = 0.0;
 	guint         i;
 
 	for (i = 0; i < self->n_layers; i++)
@@ -623,10 +626,21 @@ find_bearing (LrgFootwear         *self,
 		if (!(self->layers[i].area > 0.0))
 			continue;
 		if (lug > 0.0)
-			sum += self->layers[i].area * lugs * lrg_det_pow (lug, soil->n);
+		{
+			const gdouble bears = self->layers[i].area * lugs * lrg_det_pow (lug, soil->n);
+
+			sum += bears;
+			more += bears / lug;
+		}
 		if (groove > 0.0 && lugs < 1.0)
-			sum += self->layers[i].area * (1.0 - lugs) * lrg_det_pow (groove, soil->n);
+		{
+			const gdouble bears = self->layers[i].area * (1.0 - lugs) * lrg_det_pow (groove, soil->n);
+
+			sum += bears;
+			more += bears / groove;
+		}
 	}
+	*slope = stiffness * soil->n * more;
 	return stiffness * sum;
 }
 
@@ -637,11 +651,12 @@ lrg_footwear_sink (LrgFootwear         *self,
                    gdouble              load)
 {
 	gdouble depth;
+	gdouble lugs;
+	gdouble area = 0.0;
+	gdouble stiffness;
 	gdouble low = 0.0;
 	gdouble high = DEEPEST;
-	gdouble under = -load;
-	gdouble over;
-	gint    side = 0;
+	gdouble sunk;
 	guint   i;
 
 	g_return_val_if_fail (LRG_IS_FOOTWEAR (self), 0.0);
@@ -650,38 +665,38 @@ lrg_footwear_sink (LrgFootwear         *self,
 	if (!(load > 0.0))
 		return 0.0;
 	depth = find_depth (&self->spec, state);
-	over = find_bearing (self, depth, soil, DEEPEST) - load;
-	if (over <= 0.0)
+	lugs = find_lugs (self, depth);
+	stiffness = soil->k_c / self->spec.width + soil->k_phi;
+	for (i = 0; i < self->n_layers; i++)
+		area += self->layers[i].area;
+	if (!(area > 0.0) || !(stiffness > 0.0))
 		return DEEPEST;
-	/* It bears more the deeper it is.  First the halves, for the curve is steep where the lugs
-	 * go in; then along the line between the two ends, where an end that stays counts half
-	 * (Illinois), to a hundredth of a micrometre. */
-	for (i = 0; i < 60u && high - low > 1e-8; i++)
+	/* To begin with, as far as a plate goes: one of the lugs alone, or of the whole sole once
+	 * they are in, whichever is less. */
+	sunk = MIN (lrg_det_pow (load / (stiffness * area * lugs), 1.0 / soil->n),
+	            depth + lrg_det_pow (load / (stiffness * area), 1.0 / soil->n));
+	if (!(sunk < DEEPEST))
+		sunk = 0.5 * DEEPEST;
+	/* From there along the slope (Newton), which has it after three or four looks.  It bears
+	 * more the deeper it is, so each look is an end that it does not go over; where the slope
+	 * leads out of them, as it may where the lugs go in, half of what is between is next. */
+	for (i = 0; i < 80u && high - low > 1e-9; i++)
 	{
-		gdouble middle = i < 5u ? 0.5 * (low + high) : (low * over - high * under) / (over - under);
-		gdouble off;
+		gdouble       slope;
+		const gdouble off = find_bearing (self, depth, soil, sunk, &slope) - load;
+		gdouble       next = slope > 0.0 ? sunk - off / slope : -1.0;
 
-		/* the end of the line may lie on one of the two */
-		middle = CLAMP (middle, low + 0.4e-8, high - 0.4e-8);
-		off = find_bearing (self, depth, soil, middle) - load;
 		if (off < 0.0)
-		{
-			low = middle;
-			under = off;
-			if (side < 0)
-				over *= 0.5;
-			side = -1;
-		}
+			low = sunk;
 		else
-		{
-			high = middle;
-			over = off;
-			if (side > 0)
-				under *= 0.5;
-			side = 1;
-		}
+			high = sunk;
+		if (!(next >= low && next <= high))
+			next = 0.5 * (low + high);
+		else if (fabs (next - sunk) < 1e-9)
+			return next;
+		sunk = next;
 	}
-	return 0.5 * (low + high);
+	return sunk < DEEPEST - 1e-8 ? sunk : DEEPEST;
 }
 
 gdouble

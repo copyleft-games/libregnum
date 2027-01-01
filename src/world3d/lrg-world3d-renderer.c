@@ -404,6 +404,9 @@ struct _LrgWorld3DRenderer
 	guint                    shadow_passes;
 	gboolean                 smoke_failed;     /* and that was said */
 	gboolean                 flames_failed;
+	guint                    seen_depth;       /* texture: how far what is drawn is, for what floats in front of it */
+	gint                     seen_size[2];
+	guint8                   seen_works[2];    /* of the window and of other targets: 0 not tried, 1 it does, 2 not */
 	LrgShimmer              *shimmer;          /* made with the first thing that is hot */
 	gboolean                 shimmer_failed;
 	guint                    batched;
@@ -1225,6 +1228,11 @@ release_resources (LrgWorld3DRenderer *self,
 		lrg_light_set_set_shadow_renderer (self->lights, NULL);
 	g_clear_object (&self->lights);
 	self->lights = lrg_light_set_new ();
+
+	if (gl && self->seen_depth != 0)
+		rlUnloadTexture (self->seen_depth);
+	self->seen_depth = 0;
+	self->seen_works[0] = self->seen_works[1] = 0;
 
 	if (!self->has_gl)
 		return;
@@ -3784,6 +3792,70 @@ render_prepass (LrgWorld3DRenderer   *self,
 	return ok;
 }
 
+/* from this detail of its flames on, the air over them bends what is behind it */
+#define FLAMES_SHIMMER (0.3f)
+
+/*
+ * Copies how far things are in what is bound as the target into a texture of its own, for smoke,
+ * flames and warm air.  To have it from a prepass is to draw the whole scene twice.
+ *
+ * Returns: the texture, or 0 where the driver does not do that (OpenGL ES, samples)
+ */
+static guint
+copy_depth (LrgWorld3DRenderer *self,
+            gint                w,
+            gint                h)
+{
+#ifdef LRG_PLATFORM_ANDROID
+	return 0;
+#else
+	static void  (*copy) (guint, gint, gint, gint, gint, gint, gint, gint);
+	static guint (*get_error) (void);
+	guint          i;
+
+	if (copy == NULL)
+	{
+		copy = (void (*) (guint, gint, gint, gint, gint, gint, gint, gint)) rlGetProcAddress ("glCopyTexSubImage2D");
+		get_error = (guint (*) (void)) rlGetProcAddress ("glGetError");
+	}
+	if (copy == NULL || get_error == NULL)
+		return 0;
+	rlDrawRenderBatchActive ();
+	if (self->seen_depth == 0 || self->seen_size[0] != w || self->seen_size[1] != h)
+	{
+		if (self->seen_depth != 0)
+			rlUnloadTexture (self->seen_depth);
+		self->seen_depth = rlLoadTextureDepth (w, h, FALSE);
+		self->seen_size[0] = w;
+		self->seen_size[1] = h;
+		if (self->seen_depth == 0)
+			return 0;
+	}
+	/* errors of others are not ours; a lost context has no end of them */
+	for (i = 0; i < 16u && get_error () != 0; i++)
+		;
+	rlActiveTextureSlot (0);
+	rlEnableTexture (self->seen_depth);
+	copy (0x0DE1, 0, 0, 0, 0, 0, w, h);
+	rlDisableTexture ();
+	return get_error () == 0 ? self->seen_depth : 0;
+#endif
+}
+
+/* Whether copy_depth() works on the target that is bound now; tried once for each kind. */
+static gboolean
+can_copy_depth (LrgWorld3DRenderer *self,
+                guint               target,
+                gint                w,
+                gint                h)
+{
+	guint8 *works = &self->seen_works[target != 0 ? 1 : 0];
+
+	if (*works == 0)
+		*works = copy_depth (self, w, h) != 0 ? 1 : 2;
+	return *works == 1;
+}
+
 /* Puts a depth texture in place of @rt's depth renderbuffer, so effects
  * can sample it.  FALSE (and @rt as it was) when the driver cannot. */
 static gboolean
@@ -5487,6 +5559,8 @@ render_core (LrgWorld3DRenderer   *self,
 	gboolean          filled = FALSE;
 	gboolean          wire, lit_mode, lights_mode, perspective, shadows_ok = FALSE, batched = FALSE;
 	gboolean          want_ssao, want_volumetric = FALSE, prepass_ok = FALSE, ssao_ok = FALSE;
+	gboolean          floats, copies;        /* something floats in front of the scene; the depth for it is a copy */
+	guint             far_map = 0;           /* and that is the texture */
 	LrgAirSmoke      *smoke;
 	FlameLevel       *flames;
 	gboolean          shimmers;
@@ -5624,8 +5698,11 @@ render_core (LrgWorld3DRenderer   *self,
 	if (flames != NULL && !_lrg_flame_level_is_seen (flames))
 		flames = NULL;
 	/* warm air bends what is behind it */
-	shimmers = self->gpu && lit_mode && perspective && self->frame_world != NULL && !self->shimmer_failed && (_lrg_shimmer_is_seen (self->frame_world) || flames != NULL);
-	if (want_ssao || want_volumetric || smoke != NULL || flames != NULL || shimmers || (self->rt.active && self->rt.prepass))
+	shimmers = self->gpu && lit_mode && perspective && self->frame_world != NULL && !self->shimmer_failed && (_lrg_shimmer_is_seen (self->frame_world) || (flames != NULL && _lrg_flame_level_get_detail (flames) > FLAMES_SHIMMER));
+	floats = smoke != NULL || flames != NULL || shimmers;
+	/* when nobody else needs the depth, that of the scene does once it is drawn */
+	copies = floats && !want_ssao && !want_volumetric && !self->rt.active && self->capture == NULL && can_copy_depth (self, outer, iw, ih);
+	if (want_ssao || want_volumetric || (floats && !copies) || (self->rt.active && self->rt.prepass))
 	{
 		prof_begin ("world3d.prepass");
 		prepass_ok = render_prepass (self, list, &v, proj_m, want_ssao, outer, iw, ih, &ssao_ok);
@@ -5856,7 +5933,9 @@ render_core (LrgWorld3DRenderer   *self,
 		prof_end ("world3d.volumetric");
 	}
 
-	if (shimmers && prepass_ok)
+	if (floats)
+		far_map = prepass_ok ? lrg_depth_prepass_get_depth_texture_id (self->prepass) : copies ? copy_depth (self, iw, ih) : 0;
+	if (shimmers && far_map != 0)
 	{
 		g_autoptr(GPtrArray) hot = g_ptr_array_new ();
 		g_autoptr(GError)    error = NULL;
@@ -5871,7 +5950,7 @@ render_core (LrgWorld3DRenderer   *self,
 			lrg_light_set_get_origin (self->lights, &origin[0], &origin[1], &origin[2]);
 		EndMode3D ();
 		enter_target (target, iw, ih);
-		if (!_lrg_shimmer_render (self->shimmer, self->frame_world, hot, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m, origin,
+		if (!_lrg_shimmer_render (self->shimmer, self->frame_world, hot, far_map, iw, ih, self->cur_view, proj_m, origin,
 		                          lrg_world3d_get_time (self->frame_world), &error))
 		{
 			g_log (RENDER_LOG_DOMAIN, G_LOG_LEVEL_MESSAGE, "Shimmer: %s", error->message);
@@ -5882,7 +5961,7 @@ render_core (LrgWorld3DRenderer   *self,
 		prof_end ("world3d.shimmer");
 	}
 
-	if ((smoke != NULL || flames != NULL) && prepass_ok)
+	if ((smoke != NULL || flames != NULL) && far_map != 0)
 	{
 		g_autoptr(GError) error = NULL;
 		gfloat            around[3] = { 0.25f, 0.25f, 0.25f };
@@ -5909,7 +5988,7 @@ render_core (LrgWorld3DRenderer   *self,
 				around[k] = powf (MAX (around[k], 0.0f), 2.2f) * much * exp2f (lrg_environment_get_exposure (env));
 		}
 		EndMode3D ();
-		if (smoke != NULL && !lrg_air_smoke_render (smoke, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, self->cur_view, proj_m,
+		if (smoke != NULL && !lrg_air_smoke_render (smoke, far_map, iw, ih, self->cur_view, proj_m,
 		                           self->lights, around, &error))
 		{
 			/* once, and not in every frame until it goes again */
@@ -5923,7 +6002,7 @@ render_core (LrgWorld3DRenderer   *self,
 		if (flames != NULL)
 		{
 			enter_target (target, iw, ih);
-			if (!_lrg_flame_level_render (flames, lrg_depth_prepass_get_depth_texture_id (self->prepass), iw, ih, v.position, self->cur_view, proj_m,
+			if (!_lrg_flame_level_render (flames, far_map, iw, ih, v.position, self->cur_view, proj_m,
 			                              self->lights, around, &error))
 			{
 				if (!self->flames_failed)

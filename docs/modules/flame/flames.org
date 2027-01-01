@@ -125,6 +125,7 @@ With an =air-sound3d= in the level fires are heard: a roar by heat and width (=l
 | =lrg_flame_component_new()= | a =flame3d= of a kind and so many watts |
 | =lrg_flame_component_get_flame()= | the box it burns in, some steps after it was lit; =NULL= without a graphics card |
 | =lrg_flame_component_set_fuel()= | an =LrgFlameFuel= of the game's own instead of kind and material |
+| =lrg_flame_component_set_detail()=, =get_detail()= | 0.25 to 1: how fine all fires of a level are, see [[#flame-flames-detail][below]] |
 | =lrg_flame_component_set_offline()= | all fires of a level wait for the card in each step: for films |
 | =lrg_flame_get_box()= | its corners and its cells |
 | =lrg_flame_set_solid()= | a box, cylinder or ball that gas goes round, by number; =NULL= takes it away |
@@ -161,13 +162,50 @@ The means of half a minute; a tenth to a third low above the flames.
 - *The air round a fire is never still*: small eddies of 0.18 m/s on a calm day and a tenth of the wind besides. That number is set so that the plume fits the table above.
 - Guesses: how fast gas burns in eddies, how much soot glows, how strong salts colour, how bright the lamp of a fire is.
 
+** Detail
+:PROPERTIES:
+:CUSTOM_ID: flame-flames-detail
+:END:
+=lrg_flame_component_set_detail (world, detail)= says how fine all fires of a level are worked out and drawn. It is a setting for who plays, like the resolution of shadows: what burns, how hot and how long stays the same, and everybody in a game may have another one. Fires that burn begin anew when it changes.
+
+| Detail | Cells | Gas goes on | One ray for | Looks along it | Air over them shimmers | Shadows by their light |
+|--------+-------+-------------+-------------+----------------+------------------------+------------------------|
+| 1, as it begins | as they are set | in each step | 2 x 2 pixels | 96 | yes | yes |
+| 0.5 | twice as large | in every second step | 4 x 4 | 48 | coarser | yes |
+| 0.35 | three times | in every second step | 4 x 4 | 36 | coarser | yes |
+| 0.25 | four times | in every second step | 4 x 4 | 36 | no | no |
+
+From 0.6 down the lamp of a fire moves ten times a second instead of in each step. A level renderer that may keep shadows then draws them less often:
+
+#+begin_src c
+static void
+set_up_fires (LrgWorld3D         *world,
+              LrgWorld3DRenderer *renderer)
+{
+	lrg_flame_component_set_detail (world, 0.35f);
+	/* shadows of lamps that stay where they are: six pictures old at the most, or a little more */
+	lrg_shadow_renderer_set_refresh (lrg_world3d_renderer_get_shadow_renderer (renderer), 6);
+}
+#+end_src
+
+What the camp fire of [[file:../../examples/campfire.org][the example]] costs the graphics card at 1920x1080, from three metres away, in the mean of 200 pictures (Intel Iris Xe at its full 1450 MHz, the same level with and without the fire in turns, 2027-01-01). The level without it takes 35 ms there.
+
+| Detail | ms a picture |
+|--------+--------------|
+| 1 | 55 |
+| 0.5 | 8 |
+| 0.35 | 6 |
+| 0.25 | 5; 3 without the light that it throws on the level (=shine= 0) |
+
+[[file:../../epics/boots-bullets-fire.org::#boots-budgets][The plan]] wanted 4.
+
 ** What it does not do
 :PROPERTIES:
 :CUSTOM_ID: flame-flames-limits
 :END:
 - It is for looks: two graphics cards give two flames. What decides a game is in [[file:burning.org][Burning]].
 - Without a graphics card that computes (OpenGL 4.3) nothing is seen of a =flame3d=, and a =fire3d= shows its small pictures as before 0.54.
-- Cost goes by cells: some 6 ms a step for 150,000 on an Intel Iris Xe, 40 for 450,000.
+- Cost goes by cells: some 6 ms a step for 150,000 on an Intel Iris Xe, 40 for 450,000. A game that cannot pay that sets a lower [[#flame-flames-detail][detail]].
 
 ** Troubleshooting
 :PROPERTIES:

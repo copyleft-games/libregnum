@@ -1756,4 +1756,5 @@ lrg_flame_init (LrgFlame *self)
 	self->brightness = 1.0f;
 	self->detail = 0.7f;
 	self->steps = 96;
+	self->coarse = 2;
 }

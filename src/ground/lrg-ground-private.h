@@ -68,6 +68,13 @@ G_GNUC_INTERNAL guint _lrg_ground_get_soil_at_height (LrgGround *self,
                                                       gdouble    y,
                                                       gdouble   *tight);
 
+/* The column that is nearest to a place */
+G_GNUC_INTERNAL void _lrg_ground_find_column (LrgGround *self,
+                                              gdouble    x,
+                                              gdouble    z,
+                                              gint      *column,
+                                              gint      *row);
+
 /* The tops of @n_x by @n_z columns, row by row */
 G_GNUC_INTERNAL void _lrg_ground_get_tops (LrgGround *self,
                                            gint       x,

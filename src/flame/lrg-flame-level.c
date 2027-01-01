@@ -42,6 +42,8 @@
 /* and of the smoke that was there a blast leaves so much; the rest is stirred into so much air that
  * one sees through it.  By its look as well: with all of it a shell would hide the hole. */
 #define KEEPS (0.08f)
+#define SECOND_BELOW 0.6f        /* of the detail, from which the gas goes on in every second step */
+#define PLAIN_BELOW  0.3f        /* and from which their lamps throw no shadows */
 #define MOST_BURSTS  4u          /* balls of fire besides them */
 #define MOST_CELLS   450000.0    /* of one box, unless somebody asks for finer ones */
 #define EMPTY_FOR    6.0         /* s that a box is kept when nothing in it burns any more */
@@ -64,6 +66,8 @@ typedef struct
 	gboolean           burning;      /* somebody who gives to it is lit */
 	gdouble            smokes;       /* kg/s of gas without a fire */
 	gdouble            empty;        /* s that nothing was */
+	gfloat             owes;         /* s that its gas has not been moved on by */
+	gboolean           waits;        /* it was left out the last time */
 	gfloat             way[3];       /* m in this step */
 	guint              n_way;
 	gfloat             gust[3];      /* m/s that a blast adds to the wind */
@@ -83,6 +87,8 @@ typedef struct
 	LrgEntity3D       *entity;       /* carries the light */
 	LrgLightComponent *light;
 	gdouble            lit;          /* W, smoothed */
+	gfloat             stays;        /* s that the light has not been moved */
+	gfloat             range;        /* m, of a light that keeps it */
 	gfloat             middle[3];
 	GPtrArray         *keys;         /* what burns in it */
 	gfloat             spots[FLAME_BURNERS][3];
@@ -108,6 +114,7 @@ struct _FlameLevel
 	FlamePrograms *programs;         /* held, so that they stay when no fire burns */
 	gboolean       tried;
 	gboolean       offline;
+	gfloat         detail;           /* 1: all there is */
 	GWeakRef       air;
 	guint          air_wait;
 	guint          round;
@@ -159,6 +166,7 @@ _lrg_flame_level_of (LrgWorld3D *world,
 	if (self == NULL && make)
 	{
 		self = g_new0 (FlameLevel, 1);
+		self->detail = 1.0f;
 		self->world = world;
 		self->round = 1;
 		self->givers = g_array_new (FALSE, FALSE, sizeof (FlameGiver));
@@ -252,6 +260,16 @@ is_within (const FlameBox *box,
 		if (at[k] < box->low[k] + (k == 1 ? -0.5f * margin : margin) || at[k] > box->high[k] - margin)
 			return FALSE;
 	return TRUE;
+}
+
+/* As fine as the level wants its flames */
+static void
+look (FlameLevel *self,
+      LrgFlame   *flame,
+      gfloat      bright)
+{
+	lrg_flame_set_look (flame, bright, 0.7f, (guint) MAX (96.0f * self->detail, 36.0f));
+	flame->coarse = self->detail > 0.75f ? 2 : self->detail > 0.5f ? 3 : 4;
 }
 
 /* A box for @first and for what burns like it near by and has none yet. */
@@ -362,6 +380,7 @@ make_box (FlameLevel   *self,
 		cell = (gfloat) CLAMP (MIN (wide / 12.0, MAX (height / 40.0, (gdouble) thin / 2.0)), 0.012, 0.6);
 		cell = MAX (cell, (gfloat) cbrt (cells / MOST_CELLS));
 	}
+	cell /= self->detail;
 	corner[1] -= 1.5f * cell;
 	box = g_new0 (FlameBox, 1);
 	box->flame = lrg_flame_new (corner, size, cell, self->compute, &error);
@@ -386,7 +405,7 @@ make_box (FlameLevel   *self,
 	lrg_flame_set_offline (box->flame, self->offline);
 	box->fuel = one->fuel;
 	lrg_flame_set_fuel (box->flame, &one->fuel);
-	lrg_flame_set_look (box->flame, one->bright, 0.7f, 96);
+	look (self, box->flame, one->bright);
 	box->flame->shaded = one->blows;
 	lrg_flame_set_wind (box->flame, wind);
 	g_ptr_array_add (self->boxes, box);
@@ -778,7 +797,7 @@ shine (FlameLevel *self,
 		lrg_entity3d_add_component (box->entity, LRG_COMPONENT (surface));
 		box->light = lrg_light_component_new_with_kind (LRG_LIGHT3D_POINT);
 		lrg_light_component_set_color (box->light, 1.0f, 0.50f, 0.17f);
-		lrg_light_component_set_cast_shadows (box->light, TRUE);
+		lrg_light_component_set_cast_shadows (box->light, self->detail > PLAIN_BELOW);
 		lrg_entity3d_add_component (box->entity, LRG_COMPONENT (box->light));
 		lrg_world3d_add_entity (self->world, box->entity);
 		for (k = 0; k < 3; k++)
@@ -787,13 +806,31 @@ shine (FlameLevel *self,
 	memcpy (at, box->middle, sizeof at);
 	if (!(state.watts > 0.0))
 		at[1] = box->low[1] + 0.3f;
-	lrg_entity3d_set_position (box->entity, at);
+	/* A lamp that stays where it is keeps its shadows, and to draw them is most of what a lamp
+	 * costs: where flames may be coarse it goes on ten times a second. */
+	box->stays += dt;
+	if (self->detail > SECOND_BELOW || box->stays > 0.1f)
+	{
+		lrg_entity3d_set_position (box->entity, at);
+		box->stays = 0.0f;
+	}
 	kilowatts = 1e-3 * gather_light (self, box);
 	lrg_entity3d_set_active (box->entity, kilowatts > 0.0);
 	/* a lamp of the engine does not get weaker by the square of the way: a house that burns lights all
 	 * that is near it as much as anything can */
 	lrg_light_component_set_intensity (box->light, box->shine * MIN (_lrg_flame_get_lamp (1e3 * kilowatts), 14.0f));
-	lrg_light_component_set_range (box->light, (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0));
+	{
+		gfloat range = (gfloat) CLAMP (4.0 + 2.2 * pow (MAX (kilowatts, 0.0), 0.42), 4.0, 120.0);
+
+		/* the same for how far it reaches: as far as it did, unless that is a lot off */
+		if (self->detail <= SECOND_BELOW)
+		{
+			if (range > box->range || range < 0.6f * box->range)
+				box->range = MIN (1.25f * range, 120.0f);
+			range = box->range;
+		}
+		lrg_light_component_set_range (box->light, range);
+	}
 }
 
 /* Embers that a fire throws up all the time. */
@@ -923,6 +960,7 @@ fume (FlameLevel          *self,
 		lrg_entity3d_add_component (self->sky, LRG_COMPONENT (self->plume));
 		lrg_world3d_add_entity (self->world, self->sky);
 	}
+	_lrg_flame_plume_set_every (self->plume, self->detail > SECOND_BELOW ? 1u : self->detail > PLAIN_BELOW ? 2u : 3u);
 	_lrg_flame_plume_give (self->plume, box->number, &out, dt);
 }
 
@@ -1189,9 +1227,18 @@ _lrg_flame_level_step (FlameLevel *self,
 			 * So a young ball is drawn as much brighter as eyes would see it, which is white; it
 			 * is as cool as its cells after a tenth of a second (a guess). */
 			box->age += dt;
-			lrg_flame_set_look (box->flame, 1.0f + 14.0f * expf (-box->age / 0.035f), 0.7f, 96);
+			look (self, box->flame, 1.0f + 14.0f * expf (-box->age / 0.035f));
 		}
-		lrg_flame_step (box->flame, dt);
+		/* coarse gas goes on in every second step, by both of them */
+		box->owes += dt;
+		if (self->detail > SECOND_BELOW || box->waits || box->owes > 0.05f)
+		{
+			lrg_flame_step (box->flame, box->owes);
+			box->owes = 0.0f;
+			box->waits = FALSE;
+		}
+		else
+			box->waits = TRUE;
 		shine (self, box, dt);
 		crackle (self, box, wind, dt);
 		smoke_out (self, box, flow, wind, dt);
@@ -1281,6 +1328,24 @@ _lrg_flame_level_find (FlameLevel    *self,
 			return box->flame;
 	}
 	return NULL;
+}
+
+gfloat
+_lrg_flame_level_get_detail (FlameLevel *self)
+{
+	return self->detail;
+}
+
+void
+_lrg_flame_level_set_detail (FlameLevel *self,
+                             gfloat      detail)
+{
+	detail = CLAMP (detail, 0.25f, 1.0f);
+	if (detail == self->detail)
+		return;
+	self->detail = detail;
+	/* the cells are others: what burns makes a new one in the next step */
+	g_ptr_array_set_size (self->boxes, 0);
 }
 
 void

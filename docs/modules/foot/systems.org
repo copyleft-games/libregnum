@@ -1,0 +1,35 @@
+#+title: What can be switched off
+#+description: The three switches of people on foot and what takes their place
+#+authors: Zach Podbielniak
+#+categories: libregnum foot
+#+created: 2027-01-01T03:30:00-05:00
+#+updated: 2027-01-01T03:30:00-05:00
+#+version: 0.56
+
+* What can be switched off
+:PROPERTIES:
+:CUSTOM_ID: foot-systems
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][On foot]]* > Switches
+#+end_quote
+
+Nothing of this is there without a =walker3d=. With one, =materials:= of a project, a level or a person [[file:../substance/parts.org][says]] which parts of it count, each by itself.
+
+| Switch | Nobody says anything | Off | On | Cost |
+|--------+----------------------+-----+----+------|
+| =footing= | on where there is a =walker3d= | the animation walks as if there were none, to the last bit | [[file:walker.org][feet are planted]], slip, sink and leave prints | [[file:walker.org::#walker-cost][0.003 ms a step, 0.13 on soft ground]] |
+| =footsteps= | on where there is an =air-sound3d= | no step is heard: the game plays its own | [[file:footsteps.org][sound of sole, ground and force]] | paid in the step of a footfall |
+| =effort= | off | nobody gets tired | [[file:effort.org][speed, breath and pulse by slope, load and ground]] | nothing to speak of |
+
+#+begin_src yaml
+materials: {footing: true, footsteps: false, effort: true}
+#+end_src
+
+Smaller things have keys of their own: marks of dirty and wet soles on hard floors go with =max-marks= 0 of a [[file:walker.org][=walker3d=]], prints in soft ground with =sole-cell= 0 of a =ground3d=, and falls need a =living3d=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: foot-systems-see-also
+:END:
+- The switches of [[file:../firearm/systems.org][firearms]], [[file:../flame/systems.org][fire]], [[file:../explosive/systems.org][explosives]] and [[file:../fight/systems.org][fighters]]

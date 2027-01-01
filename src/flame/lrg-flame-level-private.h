@@ -98,6 +98,10 @@ G_GNUC_INTERNAL LrgFlame *   _lrg_flame_level_get_box (FlameLevel       *self,
 G_GNUC_INTERNAL LrgFlame *   _lrg_flame_level_find    (FlameLevel       *self,
                                                        gconstpointer     key);
 /* Films and tests wait for the card. */
+G_GNUC_INTERNAL gfloat       _lrg_flame_level_get_detail (FlameLevel *self);
+/* 1 for all there is; less is coarser and cheaper.  Boxes that are there are made anew. */
+G_GNUC_INTERNAL void         _lrg_flame_level_set_detail (FlameLevel *self,
+                                                          gfloat      detail);
 G_GNUC_INTERNAL void         _lrg_flame_level_set_offline (FlameLevel   *self,
                                                        gboolean          offline);
 /* The switch `flames` for @thing: fires of an LrgFireSystem ask it. */

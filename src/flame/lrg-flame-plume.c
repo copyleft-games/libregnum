@@ -34,6 +34,7 @@ typedef struct
 	gfloat smoke;             /* kg/s */
 	gfloat dark;
 	gfloat seed;
+	guint  number;          /* of all there were */
 	gfloat sway[2];
 	gfloat thick;
 } Puff;
@@ -43,6 +44,8 @@ struct _LrgFlamePlume
 	LrgComponent parent_instance;
 
 	GArray    *puffs;         /* Puff, the oldest first */
+	guint          given;       /* puffs there were */
+	guint          every;       /* 1: each is drawn; else one of so many, as much thicker */
 	SmokeDraw *draw;
 	guint64    rng;
 	gfloat     due[SOURCES];
@@ -93,6 +96,7 @@ _lrg_flame_plume_give (LrgFlamePlume   *self,
 	puff.at[2] += 1.1f * puff.radius * (luck (self) - 0.5f);
 	puff.sway[0] = 2.0f * luck (self) - 1.0f;
 	puff.sway[1] = 2.0f * luck (self) - 1.0f;
+	puff.number = self->given++;
 	if (self->puffs->len >= MOST)
 		g_array_remove_index (self->puffs, 0);
 	g_array_append_val (self->puffs, puff);
@@ -130,6 +134,13 @@ _lrg_flame_plume_step (LrgFlamePlume *self,
 		if (puff->age > LASTS || puff->thick < 0.004f)
 			g_array_remove_index (self->puffs, i);
 	}
+}
+
+void
+_lrg_flame_plume_set_every (LrgFlamePlume *self,
+                            guint          every)
+{
+	self->every = MAX (every, 1u);
 }
 
 guint
@@ -170,11 +181,13 @@ collect_render (LrgComponent  *component,
 		const gfloat in = CLAMP (one->age / 0.15f, 0.0f, 1.0f), out = CLAMP ((LASTS - one->age) / 15.0f, 0.0f, 1.0f);
 		SmokePuff    puff;
 
+		if (one->number % self->every != 0)
+			continue;
 		memset (&puff, 0, sizeof puff);
 		memcpy (puff.place, one->at, sizeof puff.place);
 		puff.radius = 1.25f * one->radius;
 		/* a puff is thinner beside its middle than there: together as much as the plume has */
-		puff.thick = MIN (1.7f * one->thick, one->dark < 0.2f ? 1.3f : 1.7f) * in * out;
+		puff.thick = MIN (1.7f * one->thick * (gfloat) self->every, one->dark < 0.2f ? 1.3f : 1.7f) * in * out;
 		puff.dark = one->dark;
 		puff.seed = one->seed + 0.12f * one->age;
 		_lrg_smoke_draw_add (self->draw, &puff);
@@ -203,6 +216,7 @@ static void
 _lrg_flame_plume_init (LrgFlamePlume *self)
 {
 	self->puffs = g_array_new (FALSE, FALSE, sizeof (Puff));
+	self->every = 1;
 	self->draw = _lrg_smoke_draw_new ();
 	_lrg_smoke_draw_set_lamps (self->draw, 0.12f);
 	_lrg_smoke_draw_set_as_surfaces (self->draw);

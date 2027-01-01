@@ -195,4 +195,15 @@ G_GNUC_INTERNAL void _lrg_air_smoke_show (LrgAirSmoke  *self,
                                           gfloat        joules,
                                           const gfloat *color);
 
+/* The part of a picture of @width x @height, x y w h from below, that a box may be seen in, and
+ * @more pixels round it; all of it when the eye is in the box or beside it.  @vp: projection times
+ * view.  Returns FALSE when nothing of it is in the picture. */
+G_GNUC_INTERNAL gboolean _lrg_air_smoke_find_part (const gfloat *vp,
+                                                   const gfloat *lo,
+                                                   const gfloat *hi,
+                                                   gint          width,
+                                                   gint          height,
+                                                   gint          more,
+                                                   gint         *part);
+
 G_END_DECLS

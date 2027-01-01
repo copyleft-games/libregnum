@@ -133,10 +133,11 @@ Without =living3d= only the signal =fell= comes: what a fall is, the game decide
 |-+-----------|
 | somebody on a hard floor | 0.003 |
 | twenty of them | 0.07 |
-| one on loam, between two prints | 0.07 |
-| the same in a step that presses a print, three for each footfall | 1 to 4 |
+| one on loam, between two prints | 0.03 |
+| the same in a step that presses a print | 1 to 4 |
+| one on loam that nobody has walked on, the average of all steps | 0.13 |
 
-On soft ground that nobody has walked on it is 0.3 on the average: twice what [[file:../../epics/boots-bullets-fire.org][the plan]] wanted. Give people far away =max-marks= 0 and a ground with =sole-cell= 0, or a coarser =sole-cell=: with 0.01 a print takes a third of the time.
+The step with a print is the one to spread out when many walk: give people far away =max-marks= 0 and a ground with =sole-cell= 0, or a coarser =sole-cell=: with 0.01 a print takes a third of the time.
 
 ** Saving
 :PROPERTIES:
