@@ -875,6 +875,60 @@ step_template_init (StepTemplate *self)
 {
 }
 
+/* With steps-per-frame the clock does not matter: every frame, short or
+ * long, is worth the same number of steps, and 0 goes by the clock again */
+static void
+test_game_template_steps_per_frame (void)
+{
+    static const gdouble      deltas[] = { 0.0001, 1.0 / 60.0, 0.2, 5.0, 0.0 };
+    StepTemplate             *game;
+    g_autoptr(GObject)        host = NULL;
+    g_autoptr(GError)         error = NULL;
+    guint                     frame;
+    gint                      steps;
+
+    game = g_object_new (step_template_get_type (),
+                         "fixed-timestep", 1.0 / 60.0, NULL);
+    g_object_get (game, "steps-per-frame", &steps, NULL);
+    g_assert_cmpint (steps, ==, 0);
+
+    host = g_object_new (input_host_get_type (), NULL);
+    g_assert_true (lrg_engine_startup (lrg_engine_get_default (), &error));
+    g_assert_no_error (error);
+    g_test_expect_message (LRG_LOG_DOMAIN_TEMPLATE, G_LOG_LEVEL_WARNING,
+                           "*No initial state created*");
+    g_assert_true (lrg_game_template_startup (LRG_GAME_TEMPLATE (game),
+                                              LRG_GAME_HOST (host), &error));
+    g_test_assert_expected_messages ();
+
+    g_object_set (game, "steps-per-frame", 7, NULL);
+    for (frame = 0; frame < 5000; frame++)
+    {
+        guint before = game->fixed_calls;
+
+        lrg_game_template_update (LRG_GAME_TEMPLATE (game),
+                                  deltas[frame % G_N_ELEMENTS (deltas)]);
+        g_assert_cmpuint (game->fixed_calls - before, ==, 7);
+    }
+
+    /* half speed: half the steps */
+    lrg_game_template_set_time_scale (LRG_GAME_TEMPLATE (game), 0.5);
+    game->fixed_calls = 0;
+    for (frame = 0; frame < 100; frame++)
+        lrg_game_template_update (LRG_GAME_TEMPLATE (game), 0.001);
+    g_assert_cmpuint (game->fixed_calls, ==, 350);
+
+    lrg_game_template_set_time_scale (LRG_GAME_TEMPLATE (game), 1.0);
+    g_object_set (game, "steps-per-frame", 0, NULL);
+    game->fixed_calls = 0;
+    lrg_game_template_update (LRG_GAME_TEMPLATE (game), 1.0 / 60.0);
+    g_assert_cmpuint (game->fixed_calls, ==, 1);
+
+    lrg_game_template_shutdown_game (LRG_GAME_TEMPLATE (game));
+    g_object_unref (game);
+    lrg_engine_shutdown (lrg_engine_get_default ());
+}
+
 /* A 60 Hz display delivers frames 16.5-16.8 ms apart, not exactly 1/60 s.
  * With snapping (the default) every frame runs exactly one fixed update;
  * without it the accumulator drifts across the step boundary and some
@@ -1105,6 +1159,8 @@ main (int   argc,
     /* Focus tests */
     g_test_add_func ("/template/base/snap-frame-delta",
                      test_game_template_snap_frame_delta);
+    g_test_add_func ("/template/base/steps-per-frame",
+                     test_game_template_steps_per_frame);
     g_test_add_func ("/template/base/max-frames-in-flight",
                      test_game_template_max_frames_in_flight);
     g_test_add_func ("/template/base/pace-fps",

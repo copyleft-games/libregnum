@@ -17,6 +17,7 @@
 #include "../lrg-log.h"
 
 #include <graylib.h>
+#include <rlgl.h>
 #include <math.h>
 
 #ifndef G_PI
@@ -835,7 +836,17 @@ lrg_game_2d_template_post_draw (LrgGameTemplate *self)
             white.b = 255;
             white.a = 255;
 
+            /*
+             * The canvas replaces what is below it. What was drawn
+             * translucent on it left its own alpha there; blended by that
+             * once more, every such pixel would come out darker than it
+             * was painted.
+             */
+            rlDrawRenderBatchActive ();
+            rlDisableColorBlend ();
             grl_draw_texture_pro (rt_texture, &src_rect, &dst_rect, &origin, 0.0f, &white);
+            rlDrawRenderBatchActive ();
+            rlEnableColorBlend ();
             template_draw_letterbox (template, priv);
         }
     }

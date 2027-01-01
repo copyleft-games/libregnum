@@ -16,6 +16,13 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.56.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-56-1
+:END:
+- =LrgGameTemplate:steps-per-frame= ([[file:modules/template/templates/game-template.org][page]]): every frame is worth a set number of fixed steps, whatever the clock says, for self-playing games, tests and recordings that have to run fast and come out the same. 0, the default, goes by the clock as before.
+- Fixed: =LrgGame2DTemplate= drew its canvas to the window through the canvas's own alpha, so everything translucent in a game (panels, washes, shadows) came out darker than it was painted.
+
 ** 0.56.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-56-0

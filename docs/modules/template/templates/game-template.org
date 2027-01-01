@@ -134,6 +134,7 @@ my_game_class_init (MyGameClass *klass)
 | =target-fps=         | =gint=       | 60               | Target frame rate, 0 to 1000 (0: no limit); with =vsync= the standalone host rounds it to the nearest even divisor of the refresh rate (72 for 60 on 144 Hz, see =lrg_game_template_pace_fps()=) |
 | =max-frames-in-flight= | =guint=    | 2                | Frames in flight bounded with GL fences, 0-4 (0: driver default; [[#input-latency][details]]) |
 | =fixed-timestep=     | =gdouble=    | 1.0/60.0         | Physics update interval                   |
+| =steps-per-frame=    | =gint=       | 0                | Fixed steps each frame is worth, whatever the clock says; 0 goes by the clock |
 | =snap-frame-delta=   | =gboolean=   | TRUE             | Snap deltas within 0.2 ms of whole fixed steps |
 | =interpolate=        | =gboolean=   | TRUE             | Render interpolation between fixed steps ([[#render-interpolation][details]]) |
 | =auto-save-interval= | =gint=       | 300              | Seconds between auto-saves (0 = disabled) |
@@ -361,6 +362,8 @@ gfloat render_x = prev_x + (curr_x - prev_x) * alpha;
 #+end_src
 
 *GLib main context.* Each frame the standalone loop dispatches what the default =GMainContext= has ready (up to 8 iterations, never blocking) before updating, so =g_timeout_add()=, idles, GIO/GTask async completions, =GFileMonitor= callbacks and background-save notifications run on the game thread. Earlier versions never iterated it, so none of those fired in standalone games.
+
+*Not by the clock.* With =steps-per-frame= above 0 each frame runs exactly that many fixed steps, and frame time, timers and hit stop count in that time. A test, a film or a game that plays itself then runs as fast as the machine draws and does the same on every machine; =deterministic= makes its input the same as well.
 
 *Delta snapping.* A display (or frame cap) at the step rate delivers frames 16.6--16.8 ms apart, not exactly 1/60 s. Fed raw to the accumulator that noise makes some frames run no =fixed_update= and the next run two: visible stutter at a steady frame rate. With =snap-frame-delta= (the default) a delta within 0.2 ms of a whole number of steps (1 to =max-updates-per-frame=) is snapped to it, so a 60 Hz display gets exactly one update per frame and a missed vblank exactly two. Deltas further from a multiple (a 144 Hz display, a slow frame) are used unchanged, and timers advance by the same snapped delta as the simulation. Turn it off for frame-exact real-time measurement.
 
