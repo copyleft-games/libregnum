@@ -35,9 +35,9 @@
 #include "internal.h"
 #include "xdg-shell-client-protocol.h"
 
-/* The window, when it is a Wayland one with a role; NULL otherwise */
+/* The window, when it is a Wayland one; NULL otherwise */
 static _GLFWwindow *
-wayland_window (void)
+any_wayland_window (void)
 {
 	_GLFWwindow *window;
 
@@ -47,7 +47,17 @@ wayland_window (void)
 	if (window == NULL || _glfw.wl.display != glfwGetWaylandDisplay () ||
 	    window->wl.surface != glfwGetWaylandWindow ((GLFWwindow *) window))
 		return NULL;
-	return window->wl.xdg.toplevel != NULL && _glfw.wl.seat != NULL ? window : NULL;
+	return window;
+}
+
+/* The same when it has a role that GLFW gave it itself, and not libdecor,
+ * which keeps the role to itself */
+static _GLFWwindow *
+wayland_window (void)
+{
+	_GLFWwindow *window = any_wayland_window ();
+
+	return window != NULL && window->wl.xdg.toplevel != NULL && _glfw.wl.seat != NULL ? window : NULL;
 }
 
 /* From here on the compositor has the pointer: the button is let go there,
@@ -212,10 +222,10 @@ lrg_window_frame_set_app_id (const gchar *app_id)
 
 #ifdef LRG_HAS_WAYLAND_INPUT
 	{
-		_GLFWwindow *window = wayland_window ();
+		_GLFWwindow *window = any_wayland_window ();
 		char        *copy;
 
-		if (window == NULL)
+		if (window == NULL || (window->wl.xdg.toplevel == NULL && window->wl.libdecor.frame == NULL))
 			return FALSE;
 		/* the window library says it again whenever it makes the window's
 		 * role anew, and frees it with the window */
@@ -224,7 +234,11 @@ lrg_window_frame_set_app_id (const gchar *app_id)
 			return FALSE;
 		_glfw_free (window->wl.appId);
 		window->wl.appId = copy;
-		xdg_toplevel_set_app_id (window->wl.xdg.toplevel, app_id);
+		/* where libdecor draws the frame, it has the window's role */
+		if (window->wl.libdecor.frame != NULL)
+			libdecor_frame_set_app_id (window->wl.libdecor.frame, app_id);
+		else
+			xdg_toplevel_set_app_id (window->wl.xdg.toplevel, app_id);
 		return TRUE;
 	}
 #else

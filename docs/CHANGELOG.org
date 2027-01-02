@@ -21,6 +21,9 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 :CUSTOM_ID: changelog-0-56-5
 :END:
 - *Shafts of light for renderers of their own* ([[file:modules/lighting/volumetric-fog.org::#volumetric-fog-example-host][page]]): =LrgVolumetricFog= takes a sun (=lrg_volumetric_fog_set_sun()=), a shadow atlas with its cascades (=lrg_volumetric_fog_set_shadow_atlas()=) and another way up (=lrg_volumetric_fog_set_up()=), adds linear light (=lrg_volumetric_fog_set_output_linear()=), and can hold its noise still (=lrg_volumetric_fog_set_still()=). Without them it is as before.
+- *Fixed*: =lrg_window_frame_set_app_id()= did nothing where libdecor draws the window's frame, which is wherever it is installed.
+- *Fixed* (graylib 0.56.1): a window that is drawn offscreen (=grl_window_set_offscreen()=) with a least height was never higher than that, so a game's picture came out 360 pixels high. A =GrlMusic= that is freed while it plays no longer lets its sound through without its processors for a moment.
+- *Fixed*: =build-aux/check-glsl.sh= took a shader whose =main= stands on the line below its type for an include piece, and never compiled it.
 
 ** 0.56.4
 :PROPERTIES:
