@@ -111,6 +111,18 @@ cached_free (gpointer data)
     g_free (cached);
 }
 
+static gboolean
+cached_expired (gpointer key,
+                gpointer value,
+                gpointer user_data)
+{
+    const Cached           *cached = value;
+    const LrgDecisionBrain *self = user_data;
+
+    (void) key;
+    return (gdouble)(g_get_monotonic_time () - cached->at) / (gdouble)G_USEC_PER_SEC > self->cache_seconds;
+}
+
 static void
 lrg_decision_brain_dispose (GObject *object)
 {
@@ -415,6 +427,10 @@ answered (GObject      *source,
 
         cached->judgments = g_object_ref (judgments);
         cached->at = g_get_monotonic_time ();
+        /* what is too old to answer anything goes: requests that carry the
+         * state of a game are hardly ever asked twice, and nobody else
+         * would take them out */
+        g_hash_table_foreach_remove (self->cache, cached_expired, self);
         g_hash_table_replace (self->cache, g_strdup (topic->request), cached);
     }
     journal_write (self, topic->name, topic->request, judgments, NULL, seconds, FALSE);

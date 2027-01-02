@@ -81,6 +81,8 @@ typedef struct
 	RenderTexture2D  targets[2];
 	guint            target_w;
 	guint            target_h;
+	guint            failed_w;     /* the size no target could be made at */
+	guint            failed_h;
 	gboolean         has_capture;      /* target[0] holds this frame's scene */
 	guint            outer_fbo;        /* bound before the capture */
 	guint            outer_w;
@@ -340,6 +342,9 @@ ensure_targets (LrgPostProcessorPrivate *priv)
 	if (priv->targets[0].id != 0 && priv->target_w == priv->width &&
 	    priv->target_h == priv->height)
 		return TRUE;
+	/* not tried (and told) again every frame */
+	if (priv->failed_w == priv->width && priv->failed_h == priv->height && priv->failed_w != 0)
+		return FALSE;
 
 	rlDrawRenderBatchActive ();
 	unload_targets (priv);
@@ -367,10 +372,13 @@ ensure_targets (LrgPostProcessorPrivate *priv)
 				g_warning ("post processor: cannot create a %ux%u render target",
 				           priv->width, priv->height);
 				unload_targets (priv);
+				priv->failed_w = priv->width;
+				priv->failed_h = priv->height;
 				return FALSE;
 			}
 		}
 	}
+	priv->failed_w = priv->failed_h = 0;
 	priv->hdr_active = hdr_ok;
 	priv->target_w = priv->width;
 	priv->target_h = priv->height;

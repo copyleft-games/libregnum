@@ -386,6 +386,36 @@ test_bt_conditions (void)
     g_assert_cmpint (lrg_bt_node_tick (LRG_BT_NODE (choice), board, 0.016f), ==, LRG_BT_STATUS_SUCCESS);
 }
 
+/* an answer too old to be given again is let go of when the next one comes,
+ * though nobody asks its question a second time */
+static void
+test_brain_cache_expires (void)
+{
+    Script script = { 0, FALSE, NULL };
+    g_autoptr(LrgDecider) decider = lrg_decider_new_scripted (script_answer, &script, NULL);
+    g_autoptr(LrgDecisionBrain) brain = lrg_decision_brain_new (decider);
+    g_autoptr(LrgDecisionRequest) request = make_request ();
+    g_autoptr(LrgDecisionRequest) other = make_request ();
+    g_autoptr(GError) error = NULL;
+    LrgJudgments *old;
+
+    g_assert_true (lrg_decision_request_set_state_json (other, "{\"target\": {\"name\": \"Another\"}}", &error));
+    lrg_decision_brain_set_cache_seconds (brain, 0.02);
+    g_assert_true (lrg_decision_brain_ask (brain, "combat", request, NULL, &error));
+    wait_for (brain, "combat");
+    old = lrg_decision_brain_get_latest (brain, "combat", NULL);
+    g_assert_nonnull (old);
+    g_object_add_weak_pointer (G_OBJECT (old), (gpointer *) &old);
+
+    g_usleep (40000);
+    g_assert_true (lrg_decision_brain_ask (brain, "combat", other, NULL, &error));
+    wait_for (brain, "combat");
+    g_assert_no_error (error);
+    g_assert_cmpuint (script.calls, ==, 2);
+    g_assert_null (old);
+    g_free (script.last_request);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -396,6 +426,7 @@ main (int    argc,
     g_test_add_func ("/ai/decision/judgments", test_judgments);
     g_test_add_func ("/ai/decision/decider-names", test_decider_names);
     g_test_add_func ("/ai/decision/brain", test_brain);
+    g_test_add_func ("/ai/decision/brain-cache-expires", test_brain_cache_expires);
     g_test_add_func ("/ai/decision/bt-conditions", test_bt_conditions);
     return g_test_run ();
 }
