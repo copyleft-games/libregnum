@@ -205,10 +205,12 @@ out vec4 finalColor;
 void main() { finalColor = texture(layers, vec3(fragTexCoord, 0.0)); }
 GLSL
 
-# no stage in the name: writes gl_Position, so a vertex shader
+# no stage in the name: writes gl_Position, so a vertex shader (its main
+# on a line of its own, which once passed for an include piece)
 cat > "${good}/fullscreen.glsl" <<'GLSL'
 in vec3 vertexPosition;
-void main() { gl_Position = vec4(vertexPosition, 1.0); }
+void
+main() { gl_Position = vec4(vertexPosition, 1.0); }
 GLSL
 
 # an include piece: no main, skipped

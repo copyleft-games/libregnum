@@ -320,7 +320,8 @@ do
 	fi
 
 	# 2. include pieces have no entry point
-	if ! grep -Eq 'void[[:space:]]+main[[:space:]]*\(' -- "${file}"
+	# (main may be on a line of its own, below its type)
+	if ! tr '\n' ' ' < "${file}" | grep -E 'void[[:space:]]+main[[:space:]]*\(' > /dev/null
 	then
 		skipped=$((skipped + 1))
 		[[ "${quiet}" -eq 1 ]] || printf '  skip  %s (no main: include piece)\n' "${file}"
