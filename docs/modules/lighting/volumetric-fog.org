@@ -69,6 +69,14 @@ void   lrg_volumetric_fog_set_resolution_scale (LrgVolumetricFog *self, gfloat s
 gfloat lrg_volumetric_fog_get_resolution_scale (LrgVolumetricFog *self);
 gboolean lrg_volumetric_fog_set_from_environment (LrgVolumetricFog *self, LrgEnvironment *environment);
 
+/* for a renderer of its own (0.56.5) */
+void   lrg_volumetric_fog_set_up            (LrgVolumetricFog *self, const gfloat *up);
+void   lrg_volumetric_fog_set_sun           (LrgVolumetricFog *self, const gfloat *direction, const gfloat *rgb);
+void   lrg_volumetric_fog_set_shadow_atlas  (LrgVolumetricFog *self, guint depth_texture, guint n_cascades,
+                                             const gfloat *matrices, const gfloat *tiles, gfloat bias);
+void   lrg_volumetric_fog_set_output_linear (LrgVolumetricFog *self, gboolean linear);
+void   lrg_volumetric_fog_set_still         (LrgVolumetricFog *self, gboolean still);
+
 /* headless mirror of the march (no shadows, no jitter) */
 gfloat lrg_volumetric_fog_sample (LrgVolumetricFog *self, const gfloat *from, const gfloat *to,
                                   const gfloat *sun_direction, const gfloat *sun_rgb,
@@ -138,6 +146,28 @@ gfloat t = lrg_volumetric_fog_sample (fog, eye, far_wall, sun_dir, sun, glow);
 
 g_print ("the wall keeps %.0f%% of its colour and gains %.3f\n", t * 100.0f, glow[0]);
 #+end_src
+
+*** In a renderer without a light set
+:PROPERTIES:
+:CUSTOM_ID: volumetric-fog-example-host
+:END:
+A game with lighting and shadows of its own needs no =LrgLightSet= and no =LrgShadowRenderer= (0.56.5). It hands in its sun and the depth texture its cascades are in, and says where its world differs:
+
+#+begin_src C
+const gfloat z_up[3] = { 0, 0, 1 };
+gfloat matrices[3][16];                /* the world to (u, v, depth) of the atlas, 0 .. 1 */
+gfloat tiles[3][4];                    /* u from, v from, u to, v to of each cascade */
+
+lrg_volumetric_fog_set_up (fog, z_up);               /* heights are measured along Z */
+lrg_volumetric_fog_set_output_linear (fog, TRUE);    /* the picture is linear HDR, tone mapped later */
+lrg_volumetric_fog_set_still (fog, TRUE);            /* no average over frames: no flicker either */
+
+lrg_volumetric_fog_set_sun (fog, sun_direction, sun_linear_rgb);
+lrg_volumetric_fog_set_shadow_atlas (fog, atlas, 3, &matrices[0][0], &tiles[0][0], 0.0005f);
+lrg_volumetric_fog_render (fog, depth, width, height, view, projection, NULL, &error);
+#+end_src
+
+Both win over what the light set says. A point belongs to the first cascade whose tile holds it, so the finest comes first; beyond all of them it is lit.
 
 ** Performance
 :PROPERTIES:

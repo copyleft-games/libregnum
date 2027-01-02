@@ -37,6 +37,15 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LRG_VOLUMETRIC_FOG_MAX_CASCADES:
+ *
+ * The most cascades lrg_volumetric_fog_set_shadow_atlas() takes.
+ *
+ * Since: 0.56.5
+ */
+#define LRG_VOLUMETRIC_FOG_MAX_CASCADES (4)
+
 #define LRG_TYPE_VOLUMETRIC_FOG (lrg_volumetric_fog_get_type ())
 
 LRG_AVAILABLE_IN_ALL
@@ -212,6 +221,127 @@ lrg_volumetric_fog_set_resolution_scale (LrgVolumetricFog *self,
 LRG_AVAILABLE_IN_ALL
 gfloat
 lrg_volumetric_fog_get_resolution_scale (LrgVolumetricFog *self);
+
+/**
+ * lrg_volumetric_fog_set_up:
+ * @self: an #LrgVolumetricFog
+ * @up: (array fixed-size=3): the way up in the world, of any length
+ *
+ * Which way the height of lrg_volumetric_fog_set_height() is measured,
+ * (0, 1, 0) at first; (0, 0, 1) for a world whose Z points up.  What is no
+ * direction is ignored.
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_volumetric_fog_set_up (LrgVolumetricFog *self,
+                           const gfloat     *up);
+
+/**
+ * lrg_volumetric_fog_set_output_linear:
+ * @self: an #LrgVolumetricFog
+ * @linear: whether the picture the fog is drawn over holds linear light
+ *
+ * With %TRUE the light the fog scatters is added as it is, for an HDR
+ * picture that is tone mapped later; with %FALSE (the default) it is
+ * display encoded first.
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_volumetric_fog_set_output_linear (LrgVolumetricFog *self,
+                                      gboolean          linear);
+
+/**
+ * lrg_volumetric_fog_get_output_linear:
+ * @self: an #LrgVolumetricFog
+ *
+ * Returns: whether the fog is added as linear light
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_volumetric_fog_get_output_linear (LrgVolumetricFog *self);
+
+/**
+ * lrg_volumetric_fog_set_still:
+ * @self: an #LrgVolumetricFog
+ * @still: whether the noise of the march stays the same every frame
+ *
+ * The march begins at another place in every pixel, and by default in
+ * every frame, which a renderer that averages frames turns into a smooth
+ * fog.  Without such an average it flickers: %TRUE keeps it still.
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_volumetric_fog_set_still (LrgVolumetricFog *self,
+                              gboolean          still);
+
+/**
+ * lrg_volumetric_fog_get_still:
+ * @self: an #LrgVolumetricFog
+ *
+ * Returns: whether the noise of the march stays the same every frame
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_volumetric_fog_get_still (LrgVolumetricFog *self);
+
+/**
+ * lrg_volumetric_fog_set_sun:
+ * @self: an #LrgVolumetricFog
+ * @direction: (nullable) (array fixed-size=3): the way the light travels,
+ *   of any length, or %NULL to take the light set's sun again
+ * @rgb: (nullable) (array fixed-size=3): its linear colour times its
+ *   strength; needed with a @direction
+ *
+ * A sun for a renderer without an #LrgLightSet.  It wins over that of the
+ * light set given to lrg_volumetric_fog_render().
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_volumetric_fog_set_sun (LrgVolumetricFog *self,
+                            const gfloat     *direction,
+                            const gfloat     *rgb);
+
+/**
+ * lrg_volumetric_fog_set_shadow_atlas: (skip)
+ * @self: an #LrgVolumetricFog
+ * @depth_texture: GL id of a depth texture with the sun's shadow maps, 0
+ *   for none
+ * @n_cascades: how many it holds, up to %LRG_VOLUMETRIC_FOG_MAX_CASCADES,
+ *   the finest first
+ * @matrices: (nullable): @n_cascades column-major matrices of 16 numbers
+ *   each, from the world to (u, v, depth) of the texture, all 0 .. 1
+ * @tiles: (nullable): @n_cascades times (u from, v from, u to, v to): the
+ *   part of the texture each cascade lies in
+ * @bias: how much nearer to the sun a point is taken to be, in depth
+ *
+ * Shadows for a renderer that draws its own, without an
+ * #LrgShadowRenderer: the shafts of light come from these.  A point
+ * belongs to the first cascade whose tile holds it, and is lit when none
+ * does.  The numbers are copied, the texture has to live until the next
+ * lrg_volumetric_fog_render().  It wins over the light set's shadows.
+ *
+ * Since: 0.56.5
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_volumetric_fog_set_shadow_atlas (LrgVolumetricFog *self,
+                                     guint             depth_texture,
+                                     guint             n_cascades,
+                                     const gfloat     *matrices,
+                                     const gfloat     *tiles,
+                                     gfloat            bias);
 
 /**
  * lrg_volumetric_fog_set_from_environment:

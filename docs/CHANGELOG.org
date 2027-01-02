@@ -16,6 +16,12 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.56.5
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-56-5
+:END:
+- *Shafts of light for renderers of their own* ([[file:modules/lighting/volumetric-fog.org::#volumetric-fog-example-host][page]]): =LrgVolumetricFog= takes a sun (=lrg_volumetric_fog_set_sun()=), a shadow atlas with its cascades (=lrg_volumetric_fog_set_shadow_atlas()=) and another way up (=lrg_volumetric_fog_set_up()=), adds linear light (=lrg_volumetric_fog_set_output_linear()=), and can hold its noise still (=lrg_volumetric_fog_set_still()=). Without them it is as before.
+
 ** 0.56.4
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-56-4

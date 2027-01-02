@@ -693,6 +693,21 @@ test_fog_cpu (void)
 		g_assert_cmpfloat (t, >, 0.999f);
 	}
 
+	/* height counts along another up: 10 along Z is high, along Y not */
+	{
+		const gfloat zup[3] = { 0, 0, 3 };
+		const gfloat none[3] = { 0, 0, 0 };
+		const gfloat hf[3] = { 0, 0, 10 };
+		const gfloat ht[3] = { 50, 0, 10 };
+
+		t = lrg_volumetric_fog_sample (fog, hf, ht, NULL, NULL, rgb);
+		g_assert_cmpfloat_with_epsilon (t, expf (-1.0f), 1e-4);
+		lrg_volumetric_fog_set_up (fog, zup);
+		lrg_volumetric_fog_set_up (fog, none);
+		t = lrg_volumetric_fog_sample (fog, hf, ht, NULL, NULL, rgb);
+		g_assert_cmpfloat (t, >, 0.999f);
+	}
+
 	/* the march is cut at the max distance */
 	lrg_volumetric_fog_set_height (fog, 0.0f, 0.0f);
 	lrg_volumetric_fog_set_max_distance (fog, 10.0f);
@@ -1008,6 +1023,104 @@ test_gpu_volumetric_fog (void)
 	rlUnloadFramebuffer (fbo);	/* frees the attached depth texture too */
 }
 
+/* A host's own sun and shadow atlas: a lit fog glows, one in the shadow
+ * of the atlas does not, and with the output linear the glow is added
+ * without the display's curve. */
+static guchar
+host_fog_pixel (LrgVolumetricFog *fog,
+                guint             depth,
+                const gfloat     *view,
+                const gfloat     *proj)
+{
+	g_autoptr(GError) error = NULL;
+	RenderTexture2D   rt;
+	Image             shot;
+	Color             c;
+
+	rt = LoadRenderTexture (16, 16);
+	BeginTextureMode (rt);
+	ClearBackground ((Color){ 0, 0, 0, 255 });
+	g_assert_true (lrg_volumetric_fog_render (fog, depth, 16, 16, view, proj, NULL, &error));
+	g_assert_no_error (error);
+	EndTextureMode ();
+	shot = LoadImageFromTexture (rt.texture);
+	c = GetImageColor (shot, 8, 8);
+	UnloadImage (shot);
+	UnloadRenderTexture (rt);
+	return c.r;
+}
+
+static void
+test_gpu_volumetric_fog_host (void)
+{
+	g_autoptr(LrgVolumetricFog) fog = lrg_volumetric_fog_new ();
+	const gfloat                sun_dir[3] = { 0, 0, 2 };
+	const gfloat                sun_rgb[3] = { 1.2f, 1.2f, 1.2f };
+	const gfloat                eye[3] = { 0, 0, 0 };
+	const gfloat                at[3] = { 0, 0, -1 };
+	const gfloat                up[3] = { 0, 1, 0 };
+	const gfloat                tile[4] = { 0, 0, 1, 1 };
+	gfloat                      matrix[16] = { 0 };
+	guint                       depth;
+	guint                       fbo;
+	gfloat                      view[16];
+	gfloat                      proj[16];
+	guchar                      lit;
+	guchar                      dark;
+	guchar                      linear;
+
+	if (!gpu_ready ())
+		return;
+
+	/* one cleared depth texture is the scene (all sky) and the atlas */
+	depth = rlLoadTextureDepth (16, 16, false);
+	fbo = rlLoadFramebuffer ();
+	rlFramebufferAttach (fbo, depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
+	rlEnableFramebuffer (fbo);
+	rlViewport (0, 0, 16, 16);
+	rlClearScreenBuffers ();
+	rlDisableFramebuffer ();
+	lrg_math3d_look_at (eye, at, up, view);
+	lrg_math3d_perspective (1.0f, 1.0f, 0.1f, 100.0f, proj);
+
+	lrg_volumetric_fog_set_density (fog, 0.05f);
+	lrg_volumetric_fog_set_height (fog, 0.0f, 0.0f);
+	lrg_volumetric_fog_set_max_distance (fog, 40.0f);
+	lrg_volumetric_fog_set_anisotropy (fog, 0.3f);
+	lrg_volumetric_fog_set_still (fog, TRUE);
+	g_assert_true (lrg_volumetric_fog_get_still (fog));
+	lrg_volumetric_fog_set_sun (fog, sun_dir, sun_rgb);
+
+	/* every point of the world is in the middle of the atlas, at half its
+	 * depth: before the cleared 1 it is lit, 2 further on it is not */
+	matrix[12] = 0.5f;
+	matrix[13] = 0.5f;
+	matrix[14] = 0.5f;
+	matrix[15] = 1.0f;
+	lrg_volumetric_fog_set_shadow_atlas (fog, depth, 1, matrix, tile, 0.0f);
+	lit = host_fog_pixel (fog, depth, view, proj);
+	lrg_volumetric_fog_set_shadow_atlas (fog, depth, 1, matrix, tile, -2.0f);
+	dark = host_fog_pixel (fog, depth, view, proj);
+	/* no atlas: all of it is lit */
+	lrg_volumetric_fog_set_shadow_atlas (fog, 0, 0, NULL, NULL, 0.0f);
+	g_assert_cmpint (ABS ((gint) host_fog_pixel (fog, depth, view, proj) - (gint) lit), <=, 1);
+	g_test_message ("lit %u dark %u", lit, dark);
+	g_assert_cmpuint (lit, >, 90);
+	g_assert_cmpuint (dark, <=, 1);
+
+	lrg_volumetric_fog_set_output_linear (fog, TRUE);
+	g_assert_true (lrg_volumetric_fog_get_output_linear (fog));
+	linear = host_fog_pixel (fog, depth, view, proj);
+	g_assert_cmpfloat_with_epsilon (powf ((gfloat) lit / 255.0f, 2.2f), (gfloat) linear / 255.0f, 0.02f);
+
+	/* no direction: the light set's sun again, and there is none */
+	lrg_volumetric_fog_set_sun (fog, NULL, NULL);
+	g_assert_cmpuint (host_fog_pixel (fog, depth, view, proj), <=, 1);
+
+	lrg_volumetric_fog_release_gpu (fog);
+	rlUnloadFramebuffer (fbo);	/* frees the attached depth texture too */
+}
+
 static void
 test_fog_sky (void)
 {
@@ -1048,6 +1161,7 @@ main (int   argc,
 	g_test_add_func ("/environment/gpu/sky-dome-and-draw", test_gpu_sky_dome_and_draw);
 	g_test_add_func ("/environment/gpu/lit-hook", test_gpu_lit_hook);
 	g_test_add_func ("/volumetric-fog/gpu/composite", test_gpu_volumetric_fog);
+	g_test_add_func ("/volumetric-fog/gpu/host", test_gpu_volumetric_fog_host);
 	g_test_add_func ("/environment/fog-sky", test_fog_sky);
 
 	result = g_test_run ();

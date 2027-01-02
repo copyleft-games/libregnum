@@ -28,6 +28,8 @@
 /* texture units of the two passes (the shadow atlases use theirs) */
 #define FOG_DEPTH_UNIT   (1)
 #define FOG_SCATTER_UNIT (2)
+/* the shadow atlas of a host (lrg_volumetric_fog_set_shadow_atlas()) */
+#define FOG_ATLAS_UNIT   (3)
 
 struct _LrgVolumetricFog
 {
@@ -43,6 +45,19 @@ struct _LrgVolumetricFog
 	gfloat   tint[3];
 	gfloat   ambient[3];
 	gfloat   scale;
+
+	/* for a renderer of its own: see lrg_volumetric_fog_set_up() and on */
+	gfloat   up[3];
+	gboolean output_linear;
+	gboolean still;
+	gboolean has_sun;
+	gfloat   sun_direction[3];
+	gfloat   sun_rgb[3];
+	guint    atlas;
+	guint    n_cascades;
+	gfloat   atlas_matrix[LRG_VOLUMETRIC_FOG_MAX_CASCADES][16];
+	gfloat   atlas_tile[LRG_VOLUMETRIC_FOG_MAX_CASCADES][4];
+	gfloat   atlas_bias;
 
 	/* GPU */
 	gboolean           shaders_ok;
@@ -107,6 +122,7 @@ lrg_volumetric_fog_init (LrgVolumetricFog *self)
 	self->falloff = 0.1f;
 	self->tint[0] = self->tint[1] = self->tint[2] = 1.0f;
 	self->scale = 0.5f;
+	self->up[1] = 1.0f;
 }
 
 LrgVolumetricFog *
@@ -237,6 +253,102 @@ lrg_volumetric_fog_get_resolution_scale (LrgVolumetricFog *self)
 	return self->scale;
 }
 
+void
+lrg_volumetric_fog_set_up (LrgVolumetricFog *self,
+                           const gfloat     *up)
+{
+	gfloat len;
+	guint  i;
+
+	g_return_if_fail (LRG_IS_VOLUMETRIC_FOG (self));
+	g_return_if_fail (up != NULL);
+
+	len = sqrtf (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+	/* what is no direction (NaN included) changes nothing */
+	if (!(len > 1e-6f) || !isfinite (len))
+		return;
+	for (i = 0; i < 3; i++)
+		self->up[i] = up[i] / len;
+}
+
+void
+lrg_volumetric_fog_set_output_linear (LrgVolumetricFog *self,
+                                      gboolean          linear)
+{
+	g_return_if_fail (LRG_IS_VOLUMETRIC_FOG (self));
+	self->output_linear = linear != FALSE;
+}
+
+gboolean
+lrg_volumetric_fog_get_output_linear (LrgVolumetricFog *self)
+{
+	g_return_val_if_fail (LRG_IS_VOLUMETRIC_FOG (self), FALSE);
+	return self->output_linear;
+}
+
+void
+lrg_volumetric_fog_set_still (LrgVolumetricFog *self,
+                              gboolean          still)
+{
+	g_return_if_fail (LRG_IS_VOLUMETRIC_FOG (self));
+	self->still = still != FALSE;
+}
+
+gboolean
+lrg_volumetric_fog_get_still (LrgVolumetricFog *self)
+{
+	g_return_val_if_fail (LRG_IS_VOLUMETRIC_FOG (self), FALSE);
+	return self->still;
+}
+
+void
+lrg_volumetric_fog_set_sun (LrgVolumetricFog *self,
+                            const gfloat     *direction,
+                            const gfloat     *rgb)
+{
+	gfloat len;
+	guint  i;
+
+	g_return_if_fail (LRG_IS_VOLUMETRIC_FOG (self));
+	g_return_if_fail (direction == NULL || rgb != NULL);
+
+	self->has_sun = FALSE;
+	if (direction == NULL)
+		return;
+	len = sqrtf (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+	if (!(len > 1e-6f) || !isfinite (len))
+		return;
+	for (i = 0; i < 3; i++)
+	{
+		self->sun_direction[i] = direction[i] / len;
+		self->sun_rgb[i] = MAX (rgb[i], 0.0f);
+	}
+	self->has_sun = TRUE;
+}
+
+void
+lrg_volumetric_fog_set_shadow_atlas (LrgVolumetricFog *self,
+                                     guint             depth_texture,
+                                     guint             n_cascades,
+                                     const gfloat     *matrices,
+                                     const gfloat     *tiles,
+                                     gfloat            bias)
+{
+	g_return_if_fail (LRG_IS_VOLUMETRIC_FOG (self));
+	g_return_if_fail (n_cascades <= LRG_VOLUMETRIC_FOG_MAX_CASCADES);
+	g_return_if_fail (depth_texture == 0 || n_cascades == 0 || (matrices != NULL && tiles != NULL));
+
+	self->atlas = 0;
+	self->n_cascades = 0;
+	if (depth_texture == 0 || n_cascades == 0)
+		return;
+	memcpy (self->atlas_matrix, matrices, n_cascades * sizeof (self->atlas_matrix[0]));
+	memcpy (self->atlas_tile, tiles, n_cascades * sizeof (self->atlas_tile[0]));
+	self->atlas = depth_texture;
+	self->n_cascades = n_cascades;
+	self->atlas_bias = bias;
+}
+
 gboolean
 lrg_volumetric_fog_set_from_environment (LrgVolumetricFog *self,
                                          LrgEnvironment   *environment)
@@ -338,7 +450,8 @@ lrg_volumetric_fog_sample (LrgVolumetricFog *self,
 	for (i = 0; i < self->steps; i++)
 	{
 		gfloat t = ((gfloat)i + 0.5f) * dt;
-		gfloat y = from[1] + rd[1] * t;
+		gfloat y = (from[0] + rd[0] * t) * self->up[0] + (from[1] + rd[1] * t) * self->up[1] +
+		           (from[2] + rd[2] * t) * self->up[2];
 		gfloat sigma = self->density * expf (-self->falloff * MAX (y - self->base_height, 0.0f));
 		gfloat step_t = expf (-sigma * dt);
 
@@ -391,13 +504,31 @@ static const gchar *march_fs_head =
 	"uniform vec3 fogSunColor;\n"
 	"uniform vec3 fogAmbient;\n"
 	"uniform vec3 fogTint;\n"
-	"uniform float fogJitter;\n";
+	"uniform float fogJitter;\n"
+	"uniform vec3 fogUp;\n"
+	"uniform int atlasCascades;\n"	/* of a host's shadow atlas, 0: none */
+	"uniform sampler2D atlasMap;\n"
+	"uniform mat4 atlasMatrix[4];\n"
+	"uniform vec4 atlasTile[4];\n"
+	"uniform float atlasBias;\n";
 
 static const gchar *march_fs_body =
 	"const float FOG_PI = 3.14159265;\n"
 	"float fog_phase(float g, float c) {\n"
 	"    float d = 1.0 + g * g - 2.0 * g * c;\n"
 	"    return (1.0 - g * g) / (4.0 * FOG_PI * pow(max(d, 1e-6), 1.5));\n"
+	"}\n"
+	/* lit 1 .. 0 by the first cascade that holds the point */
+	"float fog_atlas(vec3 p) {\n"
+	"    for (int i = 0; i < 4; i++) {\n"
+	"        if (i >= atlasCascades) break;\n"
+	"        vec4 c = atlasMatrix[i] * vec4(p, 1.0);\n"
+	"        vec3 s = c.xyz / c.w;\n"
+	"        vec4 t = atlasTile[i];\n"
+	"        if (s.x < t.x || s.y < t.y || s.x > t.z || s.y > t.w || s.z > 1.0) continue;\n"
+	"        return s.z - atlasBias <= textureLod(atlasMap, s.xy, 0.0).r ? 1.0 : 0.0;\n"
+	"    }\n"
+	"    return 1.0;\n"
 	"}\n"
 	"void main() {\n"
 	"    float depth = lrg_coarse_depth(depthMap, ivec2(gl_FragCoord.xy), ivec2(scatterSize));\n"
@@ -416,9 +547,9 @@ static const gchar *march_fs_body =
 	"        if (i >= fogSteps) break;\n"
 	"        float t = (float(i) + noise) * dt;\n"
 	"        vec3 p = eye + rd * t;\n"
-	"        float sigma = fogParams.x * exp(-fogHeight.y * max(p.y - fogHeight.x, 0.0));\n"
+	"        float sigma = fogParams.x * exp(-fogHeight.y * max(dot(p, fogUp) - fogHeight.x, 0.0));\n"
 	"        float st = exp(-sigma * dt);\n"
-	"        float vis = lrg_sun_shadow_f(p, vec3(0.0), 0);\n"
+	"        float vis = atlasCascades > 0 ? fog_atlas(p) : lrg_sun_shadow_f(p, vec3(0.0), 0);\n"
 	"        vec3 l = (fogSunColor * (ph * vis) + fogAmbient / (4.0 * FOG_PI)) * fogTint * fogParams.w;\n"
 	"        scat += trans * (1.0 - st) * l;\n"
 	"        trans *= st;\n"
@@ -573,7 +704,8 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 	gfloat jitter;
 	gint   steps;
 	gint   unit;
-	gint   linear = 0;
+	gint   linear;
+	gint   cascades;
 	gint   hw;
 	gint   hh;
 	guint  prev_fbo;
@@ -625,6 +757,15 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 		shadows = lrg_light_set_get_shadow_renderer (lights);
 	}
 
+	/* a host's own sun and shadows win over the light set's */
+	if (self->has_sun)
+	{
+		memcpy (sun_dir, self->sun_direction, sizeof (sun_dir));
+		memcpy (sun_rgb, self->sun_rgb, sizeof (sun_rgb));
+	}
+	cascades = (gint)self->n_cascades;
+	linear = self->output_linear ? 1 : 0;
+
 	params[0] = self->density;
 	params[1] = self->anisotropy;
 	params[2] = self->max_distance;
@@ -633,7 +774,7 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 	hgt[1] = self->falloff;
 	steps = (gint)self->steps;
 	self->frame++;
-	jitter = (gfloat)(self->frame % 16) * 0.618034f;
+	jitter = self->still ? 0.0f : (gfloat)(self->frame % 16) * 0.618034f;
 
 	/* 1. march into the reduced target */
 	rlEnableFramebuffer (self->fbo);
@@ -657,7 +798,28 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 	ssize[0] = (gfloat)hw;
 	ssize[1] = (gfloat)hh;
 	SetShaderValue (self->march, GetShaderLocation (self->march, "scatterSize"), ssize, SHADER_UNIFORM_VEC2);
-	lrg_shadow_renderer_upload (shadows, self->march, &self->shadow_locs);
+	SetShaderValue (self->march, GetShaderLocation (self->march, "fogUp"), self->up, SHADER_UNIFORM_VEC3);
+	SetShaderValue (self->march, GetShaderLocation (self->march, "atlasCascades"), &cascades, SHADER_UNIFORM_INT);
+	unit = FOG_ATLAS_UNIT;
+	SetShaderValue (self->march, GetShaderLocation (self->march, "atlasMap"), &unit, SHADER_UNIFORM_INT);
+	lrg_shadow_renderer_upload (cascades > 0 ? NULL : shadows, self->march, &self->shadow_locs);
+	if (cascades > 0)
+	{
+		for (c = 0; c < self->n_cascades; c++)
+		{
+			gchar name[24];
+
+			g_snprintf (name, sizeof (name), "atlasMatrix[%u]", c);
+			SetShaderValueMatrix (self->march, GetShaderLocation (self->march, name),
+			                      to_matrix (self->atlas_matrix[c]));
+		}
+		SetShaderValueV (self->march, GetShaderLocation (self->march, "atlasTile"), self->atlas_tile,
+		                 SHADER_UNIFORM_VEC4, cascades);
+		SetShaderValue (self->march, GetShaderLocation (self->march, "atlasBias"), &self->atlas_bias,
+		                SHADER_UNIFORM_FLOAT);
+		rlActiveTextureSlot (FOG_ATLAS_UNIT);
+		rlEnableTexture (self->atlas);
+	}
 	rlActiveTextureSlot (FOG_DEPTH_UNIT);
 	rlEnableTexture (depth_texture);
 	rlActiveTextureSlot (0);
@@ -693,6 +855,8 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 	rlActiveTextureSlot (FOG_DEPTH_UNIT);
 	rlDisableTexture ();
 	rlActiveTextureSlot (FOG_SCATTER_UNIT);
+	rlDisableTexture ();
+	rlActiveTextureSlot (FOG_ATLAS_UNIT);
 	rlDisableTexture ();
 	rlActiveTextureSlot (0);
 	rlEnableDepthTest ();
