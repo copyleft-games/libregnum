@@ -768,10 +768,10 @@ apply (LrgHull      *self,
        gdouble      *water,
        gdouble       dt)
 {
-	gdouble *out = g_newa (gdouble, 2 * MAX (s->n, 1u));
-	gdouble *old = g_newa (gdouble, LRG_AIR_N_SPECIES * MAX (s->n, 1u));
-	gdouble *total = g_newa (gdouble, MAX (s->n, 1u));
-	gdouble *heat = g_newa (gdouble, MAX (s->n, 1u));
+	gdouble  out[2 * HULL_ROOMS];
+	gdouble  old[LRG_AIR_N_SPECIES * HULL_ROOMS];
+	gdouble  total[HULL_ROOMS];
+	gdouble  heat[HULL_ROOMS];
 	guint    i;
 	guint    k;
 	guint    e;

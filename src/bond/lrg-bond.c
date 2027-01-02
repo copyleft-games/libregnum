@@ -3463,10 +3463,10 @@ clear_save (BondSave *save)
 	guint i;
 
 	for (i = 0; i < N_SAVED; i++)
-		g_array_unref (save->things[i]);
-	g_array_unref (save->clouds);
-	g_array_unref (save->slicks);
-	g_array_unref (save->fogs);
+		g_clear_pointer (&save->things[i], g_array_unref);
+	g_clear_pointer (&save->clouds, g_array_unref);
+	g_clear_pointer (&save->slicks, g_array_unref);
+	g_clear_pointer (&save->fogs, g_array_unref);
 }
 
 G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (BondSave, clear_save)
@@ -3608,7 +3608,7 @@ gboolean
 _lrg_bond_is_save (LrgBond     *self,
                    const gchar *text)
 {
-	g_auto(BondSave) save;
+	g_auto(BondSave) save = { 0 };
 
 	return read_save (self, text, &save);
 }
@@ -3739,7 +3739,7 @@ lrg_bond_load (LrgBond     *self,
                const gchar *text,
                GStrv       *out_unfit)
 {
-	g_auto(BondSave)     save;
+	g_auto(BondSave)     save = { 0 };
 	g_autoptr(GPtrArray) unfit = NULL;
 	LrgBondLedger        before;
 	gboolean             fine;

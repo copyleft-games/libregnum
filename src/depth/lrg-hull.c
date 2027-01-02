@@ -945,7 +945,7 @@ lrg_hull_step (LrgHull *self,
 		_lrg_hull_room_settle (self, g_ptr_array_index (self->rooms, i), TRUE);
 	make_links (self);
 	{
-		gdouble *was = g_newa (gdouble, 2 * HULL_ROOMS);
+		gdouble was[2 * HULL_ROOMS];
 
 		for (i = 0; i < self->rooms->len; i++)
 		{

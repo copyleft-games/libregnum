@@ -306,7 +306,7 @@ _lrg_life_notice (LrgLife  *self,
 	const gdouble *numbers = LIFE_NUMBERS (self, c);
 	/* a hundred times as loud as a walk is still heard no further */
 	const gdouble  most = MAX (numbers[SPECIES_SIGHT] * 10.0, 100.0);
-	gboolean      *minds = g_newa (gboolean, self->species->len);
+	g_autofree gboolean *minds = g_new (gboolean, self->species->len);
 	guint          i;
 
 	forget (self, c, dt);

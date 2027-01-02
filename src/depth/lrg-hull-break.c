@@ -871,8 +871,8 @@ bear (LrgHull  *self,
 static void
 jam_doors (LrgHull *self)
 {
-	gdouble *moved = g_newa0 (gdouble, HULL_ROOMS + 1u);
-	guint    i;
+	gdouble moved[HULL_ROOMS + 1u] = { 0.0 };
+	guint   i;
 
 	for (i = 0; i < self->parts->len; i++)
 	{

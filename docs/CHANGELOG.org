@@ -22,6 +22,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 :END:
 - *Fixed*: =LrgDecisionBrain= kept every answer it ever cached unless the very same question came again, so a game whose questions carry its state grew for as long as it ran. Answers older than =set_cache_seconds()= go when the next one comes.
 - *Fixed*: =LrgPostProcessor= tried, and warned, every frame where a card has no memory for its targets. Now once for each size.
+- *Fixed*: it builds with GCC 13 (Ubuntu 24.04) again, whose stack protector refuses =g_newa()=. =lrg_bond_load()= no longer frees what it never read when it is called wrongly.
 
 ** 0.56.5
 :PROPERTIES:
